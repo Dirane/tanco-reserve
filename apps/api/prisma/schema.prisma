@@ -61,30 +61,30 @@ enum NotificationStatus {
 }
 
 model Restaurant {
-  id               String           @id @default(cuid())
-  slug             String           @unique
-  name             String
-  description      String?
-  address          String?
-  phone            String?
-  email            String?
-  timeZone         String           @default("America/Chicago")
-  status           RestaurantStatus @default(DRAFT)
-  templateVersion  String?
-  publicKey        String           @unique
-  allowedOrigins   String[]         @default([])
-  accentColor      String           @default("#0F766E")
-  logoUrl          String?
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  memberships      Membership[]
-  areas            Area[]
-  tables           DiningTable[]
-  servicePeriods   ServicePeriod[]
-  closures         Closure[]
-  bookingRules     BookingRules?
-  guests           Guest[]
-  reservations     Reservation[]
+  id              String           @id @default(cuid())
+  slug            String           @unique
+  name            String
+  description     String?
+  address         String?
+  phone           String?
+  email           String?
+  timeZone        String           @default("America/Chicago")
+  status          RestaurantStatus @default(DRAFT)
+  templateVersion String?
+  publicKey       String           @unique
+  allowedOrigins  String[]         @default([])
+  accentColor     String           @default("#0F766E")
+  logoUrl         String?
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  memberships     Membership[]
+  areas           Area[]
+  tables          DiningTable[]
+  servicePeriods  ServicePeriod[]
+  closures        Closure[]
+  bookingRules    BookingRules?
+  guests          Guest[]
+  reservations    Reservation[]
 }
 
 model User {
@@ -94,7 +94,7 @@ model User {
   passwordHash String?
   externalId   String?      @unique // subject from the OIDC provider (Auth0) when live
   mfaEnabled   Boolean      @default(false)
-  createdAt    DateTime     @default(now())
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
   memberships  Membership[]
 }
 
@@ -103,7 +103,7 @@ model Membership {
   restaurantId String
   userId       String
   role         Role
-  createdAt    DateTime   @default(now())
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
   restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -111,13 +111,13 @@ model Membership {
 }
 
 model MfaChallenge {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   userId    String
   codeHash  String
-  expiresAt DateTime
-  usedAt    DateTime?
-  attempts  Int      @default(0)
-  createdAt DateTime @default(now())
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  attempts  Int       @default(0)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 model Area {
@@ -183,7 +183,7 @@ model BookingRules {
   currency             String     @default("USD")
   turnTimes            Json
   revision             Int        @default(1)
-  updatedAt            DateTime   @updatedAt
+  updatedAt            DateTime   @updatedAt @db.Timestamptz(3)
   restaurant           Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
 }
 
@@ -200,8 +200,8 @@ model Guest {
   marketingConsent Boolean       @default(false)
   smsConsent       Boolean       @default(false)
   emailInvalid     Boolean       @default(false)
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
   restaurant       Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   reservations     Reservation[]
 
@@ -216,22 +216,22 @@ model Reservation {
   tableId        String?
   areaId         String?
   partySize      Int
-  startAt        DateTime
-  endAt          DateTime
+  startAt        DateTime          @db.Timestamptz(3)
+  endAt          DateTime          @db.Timestamptz(3)
   status         ReservationStatus
   source         BookingSource     @default(WIDGET)
   note           String?
   holdToken      String?           @unique
   manageToken    String            @unique
-  holdExpiresAt  DateTime?
+  holdExpiresAt  DateTime?         @db.Timestamptz(3)
   consentVersion String?
   cancelReason   String?
-  seatedAt       DateTime?
-  completedAt    DateTime?
-  cancelledAt    DateTime?
+  seatedAt       DateTime?         @db.Timestamptz(3)
+  completedAt    DateTime?         @db.Timestamptz(3)
+  cancelledAt    DateTime?         @db.Timestamptz(3)
   version        Int               @default(1)
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
   restaurant     Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   guest          Guest?            @relation(fields: [guestId], references: [id])
   allocations    TableAllocation[]
@@ -242,14 +242,14 @@ model Reservation {
 }
 
 model TableAllocation {
-  id            String                    @id @default(cuid())
+  id            String                   @id @default(cuid())
   restaurantId  String
   reservationId String
   tableId       String
   period        Unsupported("tstzrange")
-  active        Boolean                   @default(true)
-  createdAt     DateTime                  @default(now())
-  reservation   Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  active        Boolean                  @default(true)
+  createdAt     DateTime                 @default(now()) @db.Timestamptz(3)
+  reservation   Reservation              @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
   @@index([restaurantId, tableId])
 }
@@ -259,8 +259,8 @@ model OutboxEvent {
   restaurantId String
   type         String
   payload      Json
-  createdAt    DateTime  @default(now())
-  processedAt  DateTime?
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt  DateTime? @db.Timestamptz(3)
 
   @@index([processedAt, createdAt])
 }
@@ -275,7 +275,7 @@ model AuditLog {
   entityId     String?
   before       Json?
   after        Json?
-  at           DateTime @default(now())
+  at           DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([restaurantId, at])
 }
@@ -291,8 +291,8 @@ model Notification {
   attempts          Int                @default(0)
   providerMessageId String?
   lastError         String?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(3)
 
   @@unique([reservationId, type, channel, version])
 }
@@ -305,7 +305,7 @@ model IdempotencyKey {
   requestHash  String
   statusCode   Int
   responseBody Json
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
 
   @@unique([restaurantId, scope, key])
 }
@@ -321,21 +321,21 @@ model Payment {
   status           PaymentStatus @default(REQUIRES_PAYMENT)
   refundedMinor    Int           @default(0)
   providerEventIds String[]      @default([])
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
   reservation      Reservation   @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 }
 
 model CalendarConnection {
-  id             String   @id @default(cuid())
-  restaurantId   String   @unique
+  id             String    @id @default(cuid())
+  restaurantId   String    @unique
   provider       String // ics | google
   calendarId     String?
   secretRef      String? // pointer to encrypted token (Secrets Manager in production)
   encryptedToken String? // local/dev only, AES-GCM
-  status         String   @default("CONNECTED")
-  lastSyncAt     DateTime?
-  createdAt      DateTime @default(now())
+  status         String    @default("CONNECTED")
+  lastSyncAt     DateTime? @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
 }
 
 model CalendarEventLink {
@@ -357,7 +357,7 @@ model SimMessage {
   html         String?
   status       String   @default("DELIVERED")
   meta         Json?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([createdAt])
 }
@@ -373,5 +373,5 @@ model SimCheckoutSession {
   cancelUrl    String
   status       String   @default("OPEN") // OPEN | PAID | DECLINED | EXPIRED
   metadata     Json
-  createdAt    DateTime @default(now())
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
 }

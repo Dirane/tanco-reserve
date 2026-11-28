@@ -39,6 +39,8 @@ export interface PaymentProvider {
   readonly name: 'simulated' | 'stripe';
   createCheckout(req: CheckoutRequest): Promise<CheckoutSession>;
   refund(args: { sessionId: string; amountMinor: number; reason?: string }): Promise<{ refundId: string }>;
+  /** Optional: hosted checkout URL for an existing session (used by the deposit-link email). */
+  getCheckoutUrl?(sessionId: string): Promise<string | null>;
   /** Verify signature over the raw body; return the parsed event or throw. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): PaymentWebhookEvent;
 }
@@ -78,6 +80,10 @@ export interface CalendarEvent {
   end: Date;
   timeZone: string;
   url?: string;
+  /** Optional: CANCELLED produces an .ics that removes the event from the diner's calendar. */
+  status?: 'CONFIRMED' | 'CANCELLED';
+  /** Optional: bump on every change so calendar apps replace the earlier copy (use Reservation.version). */
+  sequence?: number;
 }
 
 export interface CalendarProvider {

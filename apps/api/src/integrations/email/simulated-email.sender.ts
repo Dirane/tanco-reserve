@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../db/prisma.service';
 import type { EmailMessage, EmailSender } from '../ports';
@@ -9,7 +9,7 @@ export class SimulatedEmailSender implements EmailSender {
   readonly name = 'simulated' as const;
   private readonly log = new Logger('SimEmail');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async send(msg: EmailMessage) {
     const row = await this.prisma.system.simMessage.create({
@@ -20,7 +20,12 @@ export class SimulatedEmailSender implements EmailSender {
         subject: msg.subject,
         body: msg.text,
         html: msg.html,
-        meta: { tags: msg.tags ?? {}, attachments: (msg.attachments ?? []).map((a) => a.filename) } as Prisma.InputJsonValue,
+        meta: {
+          tags: msg.tags ?? {},
+          attachments: (msg.attachments ?? []).map((a) => a.filename),
+          // Full attachment content so the Dev Inbox can show / download the .ics.
+          attachmentFiles: (msg.attachments ?? []).map((a) => ({ filename: a.filename, contentType: a.contentType, content: a.content })),
+        } as Prisma.InputJsonValue,
       },
     });
     this.log.log(`email to ${msg.to}: ${msg.subject}`);

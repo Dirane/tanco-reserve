@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject } from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 import { env } from '../../config/env';
 import { PrismaService } from '../../db/prisma.service';
@@ -17,7 +17,7 @@ import type { CheckoutRequest, CheckoutSession, PaymentProvider, PaymentWebhookE
 export class SimulatedPaymentProvider implements PaymentProvider {
   readonly name = 'simulated' as const;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async createCheckout(req: CheckoutRequest): Promise<CheckoutSession> {
     const sessionId = `cs_sim_${randomToken(18)}`;
@@ -34,6 +34,10 @@ export class SimulatedPaymentProvider implements PaymentProvider {
       },
     });
     return { sessionId, checkoutUrl: `${env().PUBLIC_BOOKING_URL}/sim/checkout/${sessionId}` };
+  }
+
+  async getCheckoutUrl(sessionId: string): Promise<string | null> {
+    return `${env().PUBLIC_BOOKING_URL}/sim/checkout/${sessionId}`;
   }
 
   async refund(args: { sessionId: string; amountMinor: number }) {

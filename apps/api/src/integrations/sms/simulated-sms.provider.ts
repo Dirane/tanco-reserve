@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Inject } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service';
 import type { SmsMessage, SmsProvider } from '../ports';
 
@@ -8,7 +8,7 @@ export class SimulatedSmsProvider implements SmsProvider {
   readonly name = 'simulated' as const;
   private readonly log = new Logger('SimSms');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
 
   async send(msg: SmsMessage) {
     const row = await this.prisma.system.simMessage.create({
