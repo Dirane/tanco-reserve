@@ -1,0 +1,23 @@
+{
+  "name": "tanco-reserve",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tanco Reserve: multi-tenant restaurant reservations platform (MVP)",
+  "packageManager": "pnpm@12.23.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter ./apps/* dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:setup": "bash scripts/db-setup.sh",
+    "db:migrate": "pnpm --filter @tanco/api db:migrate",
+    "db:seed": "pnpm --filter @tanco/api db:seed",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "^3.6.0",
+    "typescript": "^5.9.0"
+  }
+}

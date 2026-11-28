@@ -1,0 +1,377 @@
+// Tanco Reserve data model (MVP, restaurants).
+// Rules: every tenant table has restaurantId; times are UTC timestamptz;
+// money is integer minor units + ISO currency.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [btree_gist, citext]
+}
+
+enum RestaurantStatus {
+  DRAFT
+  LIVE
+  SUSPENDED
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  HOST
+}
+
+enum ReservationStatus {
+  HELD
+  PENDING_PAYMENT
+  CONFIRMED
+  SEATED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  EXPIRED
+}
+
+enum BookingSource {
+  WIDGET
+  HOSTED
+  PHONE
+  WALK_IN
+  STAFF
+}
+
+enum PaymentStatus {
+  REQUIRES_PAYMENT
+  SUCCEEDED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  EXPIRED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model Restaurant {
+  id               String           @id @default(cuid())
+  slug             String           @unique
+  name             String
+  description      String?
+  address          String?
+  phone            String?
+  email            String?
+  timeZone         String           @default("America/Chicago")
+  status           RestaurantStatus @default(DRAFT)
+  templateVersion  String?
+  publicKey        String           @unique
+  allowedOrigins   String[]         @default([])
+  accentColor      String           @default("#0F766E")
+  logoUrl          String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  memberships      Membership[]
+  areas            Area[]
+  tables           DiningTable[]
+  servicePeriods   ServicePeriod[]
+  closures         Closure[]
+  bookingRules     BookingRules?
+  guests           Guest[]
+  reservations     Reservation[]
+}
+
+model User {
+  id           String       @id @default(cuid())
+  email        String       @unique @db.Citext
+  name         String
+  passwordHash String?
+  externalId   String?      @unique // subject from the OIDC provider (Auth0) when live
+  mfaEnabled   Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  memberships  Membership[]
+}
+
+model Membership {
+  id           String     @id @default(cuid())
+  restaurantId String
+  userId       String
+  role         Role
+  createdAt    DateTime   @default(now())
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, userId])
+}
+
+model MfaChallenge {
+  id        String   @id @default(cuid())
+  userId    String
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
+model Area {
+  id             String        @id @default(cuid())
+  restaurantId   String
+  name           String
+  onlineBookable Boolean       @default(true)
+  sortOrder      Int           @default(0)
+  restaurant     Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tables         DiningTable[]
+
+  @@unique([restaurantId, name])
+}
+
+model DiningTable {
+  id             String     @id @default(cuid())
+  restaurantId   String
+  areaId         String
+  name           String
+  minSeats       Int
+  maxSeats       Int
+  onlineBookable Boolean    @default(true)
+  active         Boolean    @default(true)
+  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  area           Area       @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, name])
+}
+
+model ServicePeriod {
+  id           String     @id @default(cuid())
+  restaurantId String
+  name         String
+  weekday      Int // ISO weekday 1 = Monday ... 7 = Sunday
+  startTime    String // HH:mm first seating, local time
+  endTime      String // HH:mm last seating, local time
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, weekday])
+}
+
+model Closure {
+  id           String     @id @default(cuid())
+  restaurantId String
+  date         String // YYYY-MM-DD local date
+  reason       String?
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  @@unique([restaurantId, date])
+}
+
+model BookingRules {
+  id                   String     @id @default(cuid())
+  restaurantId         String     @unique
+  slotMinutes          Int        @default(15)
+  maxDaysAhead         Int        @default(60)
+  minNoticeMinutes     Int        @default(120)
+  minParty             Int        @default(1)
+  maxParty             Int        @default(6)
+  cancelCutoffMinutes  Int        @default(120)
+  depositFromPartySize Int?
+  depositPerGuestMinor Int        @default(0)
+  currency             String     @default("USD")
+  turnTimes            Json
+  revision             Int        @default(1)
+  updatedAt            DateTime   @updatedAt
+  restaurant           Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+}
+
+model Guest {
+  id               String        @id @default(cuid())
+  restaurantId     String
+  name             String
+  email            String?       @db.Citext
+  phone            String?
+  notes            String?
+  tags             String[]      @default([])
+  visitCount       Int           @default(0)
+  noShowCount      Int           @default(0)
+  marketingConsent Boolean       @default(false)
+  smsConsent       Boolean       @default(false)
+  emailInvalid     Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  restaurant       Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  reservations     Reservation[]
+
+  @@unique([restaurantId, email])
+  @@index([restaurantId, phone])
+}
+
+model Reservation {
+  id             String            @id @default(cuid())
+  restaurantId   String
+  guestId        String?
+  tableId        String?
+  areaId         String?
+  partySize      Int
+  startAt        DateTime
+  endAt          DateTime
+  status         ReservationStatus
+  source         BookingSource     @default(WIDGET)
+  note           String?
+  holdToken      String?           @unique
+  manageToken    String            @unique
+  holdExpiresAt  DateTime?
+  consentVersion String?
+  cancelReason   String?
+  seatedAt       DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  restaurant     Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  guest          Guest?            @relation(fields: [guestId], references: [id])
+  allocations    TableAllocation[]
+  payments       Payment[]
+
+  @@index([restaurantId, startAt])
+  @@index([status, holdExpiresAt])
+}
+
+model TableAllocation {
+  id            String                    @id @default(cuid())
+  restaurantId  String
+  reservationId String
+  tableId       String
+  period        Unsupported("tstzrange")
+  active        Boolean                   @default(true)
+  createdAt     DateTime                  @default(now())
+  reservation   Reservation               @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, tableId])
+}
+
+model OutboxEvent {
+  id           String    @id @default(cuid())
+  restaurantId String
+  type         String
+  payload      Json
+  createdAt    DateTime  @default(now())
+  processedAt  DateTime?
+
+  @@index([processedAt, createdAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  restaurantId String
+  actorId      String? // user id, or null for diner/system
+  actorType    String   @default("USER") // USER | GUEST | SYSTEM
+  action       String
+  entity       String
+  entityId     String?
+  before       Json?
+  after        Json?
+  at           DateTime @default(now())
+
+  @@index([restaurantId, at])
+}
+
+model Notification {
+  id                String             @id @default(cuid())
+  restaurantId      String
+  reservationId     String
+  type              String
+  channel           String             @default("email")
+  version           Int
+  status            NotificationStatus @default(PENDING)
+  attempts          Int                @default(0)
+  providerMessageId String?
+  lastError         String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@unique([reservationId, type, channel, version])
+}
+
+model IdempotencyKey {
+  id           String   @id @default(cuid())
+  key          String
+  restaurantId String
+  scope        String
+  requestHash  String
+  statusCode   Int
+  responseBody Json
+  createdAt    DateTime @default(now())
+
+  @@unique([restaurantId, scope, key])
+}
+
+model Payment {
+  id               String        @id @default(cuid())
+  restaurantId     String
+  reservationId    String
+  provider         String // simulated | stripe
+  sessionId        String        @unique
+  amountMinor      Int
+  currency         String
+  status           PaymentStatus @default(REQUIRES_PAYMENT)
+  refundedMinor    Int           @default(0)
+  providerEventIds String[]      @default([])
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  reservation      Reservation   @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+}
+
+model CalendarConnection {
+  id             String   @id @default(cuid())
+  restaurantId   String   @unique
+  provider       String // ics | google
+  calendarId     String?
+  secretRef      String? // pointer to encrypted token (Secrets Manager in production)
+  encryptedToken String? // local/dev only, AES-GCM
+  status         String   @default("CONNECTED")
+  lastSyncAt     DateTime?
+  createdAt      DateTime @default(now())
+}
+
+model CalendarEventLink {
+  id              String @id @default(cuid())
+  restaurantId    String
+  reservationId   String @unique
+  externalEventId String
+  provider        String
+}
+
+/// Simulated email/SMS captured for the Dev Inbox (no real message is sent).
+model SimMessage {
+  id           String   @id @default(cuid())
+  restaurantId String?
+  channel      String // email | sms
+  to           String
+  subject      String?
+  body         String
+  html         String?
+  status       String   @default("DELIVERED")
+  meta         Json?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+/// Simulated payment provider sessions (the "Stripe test mode" stand-in).
+model SimCheckoutSession {
+  id           String   @id
+  restaurantId String
+  amountMinor  Int
+  currency     String
+  description  String
+  successUrl   String
+  cancelUrl    String
+  status       String   @default("OPEN") // OPEN | PAID | DECLINED | EXPIRED
+  metadata     Json
+  createdAt    DateTime @default(now())
+}

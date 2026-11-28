@@ -1,0 +1,25 @@
+{
+  "name": "@tanco/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared domain types, validation schemas, templates and the availability engine",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "luxon": "^3.7.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/luxon": "^3.7.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

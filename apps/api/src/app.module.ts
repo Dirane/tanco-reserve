@@ -1,0 +1,35 @@
+import { Module } from '@nestjs/common';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { AllExceptionsFilter } from './common/http-exception.filter';
+import { CoreModule } from './core/core.module';
+import { DbModule } from './db/db.module';
+import { HealthController } from './health/health.controller';
+import { IntegrationsModule } from './integrations/integrations.module';
+import { PublicModule } from './public/public.module';
+import { AdminModule } from './admin/admin.module';
+import { AuthModule } from './auth/auth.module';
+import { DevModule } from './dev/dev.module';
+import { PaymentsModule } from './payments/payments.module';
+
+@Module({
+  imports: [
+    ThrottlerModule.forRoot({
+      throttlers: [{ name: 'default', ttl: 60_000, limit: process.env.NODE_ENV === 'test' ? 100_000 : 300 }],
+    }),
+    DbModule,
+    CoreModule,
+    IntegrationsModule,
+    AuthModule,
+    PublicModule,
+    PaymentsModule,
+    AdminModule,
+    DevModule,
+  ],
+  controllers: [HealthController],
+  providers: [
+    { provide: APP_FILTER, useClass: AllExceptionsFilter },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+  ],
+})
+export class AppModule {}
