@@ -56,7 +56,7 @@ function widgetView(r: Restaurant) {
     allowedOrigins: r.allowedOrigins,
     accentColor: r.accentColor,
     logoUrl: r.logoUrl,
-    snippet: `<script src="${src}" data-tenant="${escapeHtml(r.slug)}" data-public-key="${escapeHtml(r.publicKey)}" async></script>`,
+    snippet: `<div id="tanco-reserve"></div>\n<script src="${src}" data-tenant="${escapeHtml(r.slug)}" data-public-key="${escapeHtml(r.publicKey)}" async></script>`,
   };
 }
 

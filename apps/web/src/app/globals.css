@@ -1,26 +1,126 @@
 @import "tailwindcss";
 
+/*
+ * Tanco Reserve design tokens.
+ * Warm hospitality palette: cream canvas, warm ink, terracotta brand.
+ * Restaurant pages override --accent / --accent-ink / --accent-soft at runtime.
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --canvas: #faf7f2;
+  --surface: #ffffff;
+  --surface-muted: #f4efe8;
+  --ink: #1f1a17;
+  --ink-muted: #5f564f; /* 6.6:1 on canvas */
+  --ink-subtle: #7a7068; /* 4.6:1 on white */
+  --line: #e6ded3;
+  --line-strong: #cfc4b6;
+
+  --brand: #a3402a; /* 5.9:1 on white */
+  --brand-hover: #8a3522;
+  --brand-ink: #ffffff;
+  --brand-soft: #f8e9e3;
+
+  --accent: var(--brand);
+  --accent-hover: var(--brand-hover);
+  --accent-ink: var(--brand-ink);
+  --accent-soft: var(--brand-soft);
+
+  --success: #1f6f43;
+  --success-soft: #e3f3e9;
+  --warning: #8a5a00;
+  --warning-soft: #fdf1d8;
+  --danger: #b42318;
+  --danger-soft: #fdeceb;
+  --info: #1d4f91;
+  --info-soft: #e6eefa;
+
+  --focus: #1d4f91;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-focus: var(--focus);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: var(--font-fraunces), ui-serif, Georgia, serif;
+
+  --radius-card: 1rem;
+  --shadow-card: 0 1px 2px rgb(31 26 23 / 0.04), 0 4px 16px rgb(31 26 23 / 0.06);
+  --shadow-pop: 0 8px 32px rgb(31 26 23 / 0.16);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes tanco-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes tanco-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-slide-in { animation: tanco-slide-in 200ms ease-out; }
+.animate-fade-in { animation: tanco-fade-in 180ms ease-out; }
+
+/* Embedded widget: transparent-ish canvas, no page scroll bars from chrome. */
+.embed-mode body,
+body.embed-mode {
+  background: var(--surface);
 }

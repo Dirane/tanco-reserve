@@ -213,7 +213,7 @@ describe('admin: restaurant setup', () => {
     const w = await http().get('/v1/admin/widget').set(auth(owner)).expect(200);
     expect(w.body.publicKey).toBe(fx.restaurant.publicKey);
     expect(w.body.snippet).toBe(
-      `<script src="http://localhost:3000/widget/v1.js" data-tenant="${fx.restaurant.slug}" data-public-key="${fx.restaurant.publicKey}" async></script>`,
+      `<div id="tanco-reserve"></div>\n<script src="http://localhost:3000/widget/v1.js" data-tenant="${fx.restaurant.slug}" data-public-key="${fx.restaurant.publicKey}" async></script>`,
     );
     const bad1 = await http().put('/v1/admin/widget').set(auth(owner)).send({ allowedOrigins: ['not a url'], accentColor: '#112233' }).expect(400);
     expect(bad1.body.error.code).toBe('VALIDATION_ERROR');

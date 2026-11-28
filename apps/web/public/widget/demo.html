@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bella Trattoria — Widget demo host page</title>
+  <style>
+    :root { --ink:#2b2420; --muted:#6b5f57; --cream:#f7f1e8; --olive:#4d5a2c; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: Georgia, 'Times New Roman', serif; color:var(--ink); background:var(--cream); }
+    .demo-bar { background:#1f1a17; color:#f4efe8; font:14px/1.4 system-ui, sans-serif; padding:10px 16px; display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+    .demo-bar strong { background:#fdf1d8; color:#8a5a00; border:2px dashed #8a5a00; padding:2px 8px; border-radius:6px; font-size:12px; letter-spacing:.08em; }
+    .demo-bar a { color:#f6c9b8; }
+    header.site { text-align:center; padding:56px 16px 40px; background:linear-gradient(180deg, #efe4d2, var(--cream)); }
+    header.site h1 { font-size: clamp(36px, 8vw, 64px); margin:0; letter-spacing:-.02em; }
+    header.site p { color:var(--muted); font-size:18px; margin:8px 0 0; }
+    nav.site { display:flex; justify-content:center; gap:24px; margin-top:20px; font:15px system-ui, sans-serif; }
+    nav.site a { color:var(--olive); text-decoration:none; }
+    main { max-width: 960px; margin: 0 auto; padding: 24px 16px 64px; }
+    .grid { display:grid; gap:32px; grid-template-columns: 1fr; }
+    @media (min-width: 900px) { .grid { grid-template-columns: 1fr 1.1fr; align-items:start; } }
+    .menu h2, .book h2 { font-size:28px; margin:0 0 12px; }
+    .menu li { list-style:none; padding:10px 0; border-bottom:1px dotted #cdbfa9; display:flex; justify-content:space-between; gap:12px; }
+    .menu ul { padding:0; margin:0; }
+    .book { background:#fff; border-radius:20px; padding:20px; box-shadow: 0 8px 32px rgba(43,36,32,.08); }
+    pre { background:#1f1a17; color:#f4efe8; padding:14px; border-radius:12px; overflow:auto; font-size:12px; line-height:1.5; }
+    footer { text-align:center; color:var(--muted); font:13px system-ui, sans-serif; padding-bottom:32px; }
+  </style>
+</head>
+<body>
+  <div class="demo-bar" role="note">
+    <strong>DEMO</strong>
+    <span>This is a fake restaurant website showing the Tanco Reserve widget embedded with one script tag.</span>
+    <a href="/">Back to Tanco Reserve</a>
+  </div>
+  <header class="site">
+    <h1>Bella Trattoria</h1>
+    <p>Fresh pasta · wood-fired pizza · Randolph Street, Chicago</p>
+    <nav class="site" aria-label="Site"><a href="#menu">Menu</a><a href="#book">Reservations</a><a href="#visit">Visit</a></nav>
+  </header>
+  <main>
+    <div class="grid">
+      <section class="menu" id="menu">
+        <h2>Tonight's menu</h2>
+        <ul>
+          <li><span>Burrata, heirloom tomato, basil</span><span>$16</span></li>
+          <li><span>Cacio e pepe</span><span>$22</span></li>
+          <li><span>Pappardelle, braised short rib</span><span>$28</span></li>
+          <li><span>Margherita DOP</span><span>$19</span></li>
+          <li><span>Tiramisù della casa</span><span>$11</span></li>
+        </ul>
+        <h2 id="visit" style="margin-top:32px">Visit</h2>
+        <p>1450 W Randolph St, Chicago, IL 60607<br />+1 312 555 0142</p>
+        <h3 style="margin-top:32px;font:600 15px system-ui,sans-serif">The embed snippet</h3>
+        <pre><code>&lt;div id="tanco-reserve"&gt;&lt;/div&gt;
+&lt;script src="http://localhost:3000/widget/v1.js"
+  data-tenant="bella-trattoria"
+  data-pk="pk_demo_bella_trattoria"
+  data-target="#tanco-reserve" async&gt;&lt;/script&gt;</code></pre>
+      </section>
+      <section class="book" id="book" aria-labelledby="book-h">
+        <h2 id="book-h">Reserve a table</h2>
+        <div id="tanco-reserve"></div>
+      </section>
+    </div>
+  </main>
+  <footer>Bella Trattoria is a demo restaurant. © Tanco Reserve demo.</footer>
+  <script>
+    // Load the widget from the same server that serves this page (works on any port).
+    (function () {
+      var s = document.createElement('script');
+      s.src = location.origin + '/widget/v1.js';
+      s.async = true;
+      s.setAttribute('data-tenant', 'bella-trattoria');
+      s.setAttribute('data-pk', 'pk_demo_bella_trattoria');
+      s.setAttribute('data-target', '#tanco-reserve');
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>
