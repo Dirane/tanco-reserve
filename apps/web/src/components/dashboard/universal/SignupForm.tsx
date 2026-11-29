@@ -1,11 +1,13 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
-import Link from 'next/link';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { INDUSTRIES, signupSchema, type Industry } from '@tanco/shared';
 import { apiFetch, isApiError } from '@/lib/api';
 import type { LoginResponse } from '@/lib/types';
-import { Logo } from '@/components/Logo';
-import { Alert, Button, Input, Select, cn } from '@/components/ui';
+import { Check, Info } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { Alert, Button, Input, PasswordInput, Select, cn } from '@/components/ui';
+import { AuthLayout } from '@/components/marketing/AuthLayout';
+import { SubmitReadiness } from '@/components/booking/SubmitReadiness';
 import { useDT } from './i18n';
 import { CURRENCIES, INDUSTRY_ICONS, currencyForZone, timeZones } from './industries';
 import { adoptSession } from './session-adopt';
@@ -15,6 +17,8 @@ type Values = { businessName: string; industry: Industry | ''; timeZone: string;
 export function SignupForm() {
   const t = useDT('signup');
   const ti = useDT('dashboard.industries');
+  const ts = useTranslations('site');
+  const tl = useTranslations('login');
   const [v, setV] = useState<Values>({ businessName: '', industry: '', timeZone: 'UTC', currency: 'USD', ownerName: '', email: '', password: '' });
   const [zones, setZones] = useState<string[]>(['UTC']);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -66,92 +70,133 @@ export function SignupForm() {
     }
   };
 
+  const readinessId = useId();
+  const missing = [
+    v.businessName.trim().length < 2 && t('needBusiness'),
+    !v.industry && t('needIndustry'),
+    !v.ownerName.trim() && t('needName'),
+    !v.email.trim() && t('needEmail'),
+    v.password.length < 10 && t('needPassword'),
+  ].filter((x): x is string => !!x);
+
+  const aside = (
+    <>
+      <p className="font-display text-4xl font-semibold leading-tight xl:text-5xl">{t('asideTitle')}</p>
+      <p className="mt-4 max-w-md text-lg text-white/80">{t('asideBody')}</p>
+      <ol className="mt-10 flex flex-col gap-5">
+        {[t('step1'), t('step2'), t('step3')].map((x, i) => (
+          <li key={x} className="flex items-center gap-4">
+            <span className={cn('tabular flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-semibold', i === 0 ? 'bg-white text-ink' : 'bg-white/15 text-white')}>{i + 1}</span>
+            <span className="text-[17px] font-medium">{x}</span>
+          </li>
+        ))}
+      </ol>
+      <ul className="mt-12 flex flex-col gap-3 border-t border-white/15 pt-8 text-[15px] text-white/85">
+        {[t('asidePoint1'), t('asidePoint2'), t('asidePoint3')].map((x) => (
+          <li key={x} className="flex items-start gap-3">
+            <Check size={18} className="mt-0.5 shrink-0" />
+            {x}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+
   return (
-    <div className="min-h-dvh bg-canvas px-4 py-6 sm:px-10">
-      <Logo />
-      <main id="main" className="mx-auto w-full max-w-3xl py-8">
-        <h1 className="font-display text-3xl font-semibold">{t('title')}</h1>
-        <p className="mt-1.5 text-ink-muted">{t('subtitle')}</p>
-        <form noValidate onSubmit={submit} className="mt-8 flex flex-col gap-8">
-          {formError && (
-            <Alert tone="danger" live>
-              {formError}
-            </Alert>
-          )}
-          <section aria-labelledby="su-business" className="flex flex-col gap-4">
-            <h2 id="su-business" className="text-lg font-semibold">
-              {t('businessTitle')}
-            </h2>
-            <Input label={t('businessName')} value={v.businessName} maxLength={120} onChange={(e) => set('businessName', e.target.value)} error={errors.businessName || undefined} autoComplete="organization" />
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium">{t('industry')}</legend>
-              {errors.industry && (
-                <p role="alert" className="mb-2 text-[13px] font-medium text-danger">
-                  {errors.industry}
-                </p>
-              )}
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {INDUSTRIES.map((ind) => {
-                  const Icon = INDUSTRY_ICONS[ind];
-                  const on = v.industry === ind;
-                  return (
-                    <label
-                      key={ind}
-                      className={cn(
-                        'flex min-h-24 cursor-pointer flex-col gap-1.5 rounded-2xl border-2 bg-surface p-3 has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus',
-                        on ? 'border-brand bg-brand-soft/40' : 'border-line hover:border-line-strong',
-                      )}
-                    >
-                      <input type="radio" name="industry" value={ind} checked={on} onChange={() => set('industry', ind)} className="sr-only" />
-                      <Icon size={20} aria-hidden="true" className={on ? 'text-brand' : 'text-ink-muted'} />
-                      <span className="text-sm font-semibold">{ti(`${ind}.name`)}</span>
-                      <span className="text-xs text-ink-muted">{ti(`${ind}.examples`)}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Select label={t('timeZone')} value={v.timeZone} onChange={(e) => set('timeZone', e.target.value)} error={errors.timeZone || undefined} hint={t('timeZoneHint')}>
-                {[...new Set([v.timeZone, ...zones])].map((z) => (
-                  <option key={z} value={z}>
-                    {z.replace(/_/g, ' ')}
-                  </option>
-                ))}
-              </Select>
-              <Select label={t('currency')} value={v.currency} onChange={(e) => set('currency', e.target.value)} error={errors.currency || undefined}>
-                {CURRENCIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </Select>
+    <AuthLayout wide aside={aside} backLabel={ts('backHome')} switchPrompt={t('haveAccount')} switchLabel={t('signIn')} switchHref="/login">
+      <p className="text-[15px] font-semibold text-brand">{t('eyebrow')}</p>
+      <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{t('title')}</h1>
+      <p className="mt-2 text-lg text-ink-muted">{t('subtitle')}</p>
+      <form noValidate onSubmit={submit} className="mt-8 flex flex-col gap-6">
+        {formError && (
+          <Alert tone="danger" live>
+            {formError}
+          </Alert>
+        )}
+        <section aria-labelledby="su-business" className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)] sm:p-7">
+          <h2 id="su-business" className="text-lg font-semibold">
+            {t('businessTitle')}
+          </h2>
+          <Input label={t('businessName')} value={v.businessName} maxLength={120} onChange={(e) => set('businessName', e.target.value)} error={errors.businessName || undefined} autoComplete="organization" />
+          <fieldset aria-describedby={errors.industry ? 'su-industry-error' : undefined}>
+            <legend className="mb-2 text-sm font-medium">{t('industry')}</legend>
+            {errors.industry && (
+              <p id="su-industry-error" role="alert" className="mb-2 text-sm font-medium text-danger">
+                {errors.industry}
+              </p>
+            )}
+            <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+              {INDUSTRIES.map((ind) => {
+                const Icon = INDUSTRY_ICONS[ind];
+                const on = v.industry === ind;
+                return (
+                  <label
+                    key={ind}
+                    className={cn(
+                      'flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 transition-colors has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus',
+                      on ? 'border-brand bg-brand-soft ring-1 ring-brand' : errors.industry ? 'border-danger' : 'border-line-strong hover:border-ink-subtle',
+                    )}
+                  >
+                    <input type="radio" name="industry" value={ind} checked={on} onChange={() => set('industry', ind)} className="sr-only" />
+                    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', on ? 'bg-brand text-white' : 'bg-surface-muted text-ink-muted')}>
+                      <Icon size={18} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-semibold leading-tight">{ti(`${ind}.name`)}</span>
+                      <span className="mt-0.5 block text-sm leading-tight text-ink-muted">{ti(`${ind}.examples`)}</span>
+                    </span>
+                  </label>
+                );
+              })}
             </div>
-          </section>
-          <section aria-labelledby="su-owner" className="flex flex-col gap-4">
-            <h2 id="su-owner" className="text-lg font-semibold">
-              {t('ownerTitle')}
-            </h2>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input label={t('ownerName')} value={v.ownerName} maxLength={120} autoComplete="name" onChange={(e) => set('ownerName', e.target.value)} error={errors.ownerName || undefined} />
-              <Input label={t('email')} type="email" inputMode="email" autoComplete="email" value={v.email} onChange={(e) => set('email', e.target.value)} error={errors.email || undefined} />
-            </div>
-            <Input label={t('password')} type="password" autoComplete="new-password" value={v.password} onChange={(e) => set('password', e.target.value)} error={errors.password || undefined} hint={t('passwordHint')} wrapperClassName="sm:max-w-sm" />
-          </section>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button type="submit" size="lg" loading={busy}>
-              {t('submit')}
-            </Button>
-            <p className="text-sm text-ink-muted">
-              {t('haveAccount')}{' '}
-              <Link href="/login" className="font-semibold text-brand underline-offset-2 hover:underline">
-                {t('signIn')}
-              </Link>
-            </p>
+          </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Select label={t('timeZone')} value={v.timeZone} onChange={(e) => set('timeZone', e.target.value)} error={errors.timeZone || undefined} hint={t('timeZoneHint')}>
+              {[...new Set([v.timeZone, ...zones])].map((z) => (
+                <option key={z} value={z}>
+                  {z.replace(/_/g, ' ')}
+                </option>
+              ))}
+            </Select>
+            <Select label={t('currency')} value={v.currency} onChange={(e) => set('currency', e.target.value)} error={errors.currency || undefined}>
+              {CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
           </div>
-          <p className="text-xs text-ink-subtle">{t('draftNote')}</p>
-        </form>
-      </main>
-    </div>
+        </section>
+        <section aria-labelledby="su-owner" className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)] sm:p-7">
+          <h2 id="su-owner" className="text-lg font-semibold">
+            {t('ownerTitle')}
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label={t('ownerName')} value={v.ownerName} maxLength={120} autoComplete="name" onChange={(e) => set('ownerName', e.target.value)} error={errors.ownerName || undefined} />
+            <Input label={t('email')} type="email" inputMode="email" autoComplete="email" value={v.email} onChange={(e) => set('email', e.target.value)} error={errors.email || undefined} />
+          </div>
+          <PasswordInput
+            label={t('password')}
+            autoComplete="new-password"
+            value={v.password}
+            onChange={(e) => set('password', e.target.value)}
+            error={errors.password || undefined}
+            hint={t('passwordHint')}
+            showLabel={tl('showPassword')}
+            hideLabel={tl('hidePassword')}
+          />
+        </section>
+        <p className="flex items-start gap-3 rounded-xl bg-info-soft px-4 py-3 text-[15px] text-info">
+          <Info size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
+          {t('draftNote')}
+        </p>
+        <div className="flex flex-col gap-2">
+          <Button type="submit" size="lg" block loading={busy} inactive={missing.length > 0} aria-describedby={readinessId}>
+            {t('submit')}
+          </Button>
+          <SubmitReadiness id={readinessId} missing={missing} intro={(items) => t('missingIntro', { items })} ready={t('readyHint')} />
+        </div>
+      </form>
+    </AuthLayout>
   );
 }

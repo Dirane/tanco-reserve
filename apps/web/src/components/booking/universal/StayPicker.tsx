@@ -225,12 +225,12 @@ function RangeSummary({ range, nights, service, onClear }: { range: StayRange; n
       <div>
         <p className="text-xs font-medium uppercase tracking-wide text-ink-subtle">{t('arrive')}</p>
         <p className="text-[15px] font-semibold">{range.checkIn ? DateTime.fromISO(range.checkIn).toFormat('ccc, LLL d') : t('choose')}</p>
-        <p className="text-[13px] text-ink-muted">{t('fromTime', { time: hhmmLabel(service.check_in_time) })}</p>
+        <p className="text-sm text-ink-muted">{t('fromTime', { time: hhmmLabel(service.check_in_time) })}</p>
       </div>
       <div>
         <p className="text-xs font-medium uppercase tracking-wide text-ink-subtle">{t('depart')}</p>
         <p className="text-[15px] font-semibold">{range.checkOut ? DateTime.fromISO(range.checkOut).toFormat('ccc, LLL d') : t('choose')}</p>
-        <p className="text-[13px] text-ink-muted">{t('byTime', { time: hhmmLabel(service.check_out_time) })}</p>
+        <p className="text-sm text-ink-muted">{t('byTime', { time: hhmmLabel(service.check_out_time) })}</p>
       </div>
       <div className="col-span-2 flex items-center justify-between gap-2 border-t border-line pt-3">
         <p className="text-sm font-medium" aria-live="polite">

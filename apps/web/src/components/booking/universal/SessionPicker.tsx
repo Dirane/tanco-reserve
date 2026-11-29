@@ -120,7 +120,7 @@ export function SessionPicker({
             </Button>
           </div>
         </div>
-        <p className="text-[13px] text-ink-muted">{t('timesShownIn', { city: cityFromZone(zone) })}</p>
+        <p className="text-sm text-ink-muted">{t('timesShownIn', { city: cityFromZone(zone) })}</p>
         <LiveAnnouncer message={announce} />
 
         {q.isPending ? (
@@ -229,9 +229,9 @@ function SessionRow({
           >
             <div className={cn('h-full rounded-full', share <= 0.2 ? 'bg-warning' : 'bg-success')} style={{ width: `${Math.round(share * 100)}%` }} />
           </div>
-          <span className={cn('text-[13px] font-medium', full || cancelled ? 'text-danger' : share <= 0.2 ? 'text-warning' : 'text-ink-muted')}>{seatsText}</span>
+          <span className={cn('text-sm font-medium', full || cancelled ? 'text-danger' : share <= 0.2 ? 'text-warning' : 'text-ink-muted')}>{seatsText}</span>
         </div>
-        {tooFew && <p className="mt-1 text-[13px] text-warning">{t('onlyLeft', { count: s.remaining })}</p>}
+        {tooFew && <p className="mt-1 text-sm text-warning">{t('onlyLeft', { count: s.remaining })}</p>}
       </div>
       {full ? (
         onWaitlist ? (

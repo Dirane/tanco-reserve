@@ -61,7 +61,8 @@ test.describe('TIME_SLOT services', () => {
     await page.getByRole('group', { name: 'Times' }).getByRole('button').first().click();
     await continueButton(page).click();
     await fillDetails(page, service, 'intake', { skipIntake: true });
-    await page.getByRole('button', { name: /Confirm booking|Continue to payment|Send request/ }).click();
+    // The submit is muted (aria-disabled) until the question is answered; clicking it still explains why.
+    await page.getByRole('button', { name: /Confirm booking|Continue to payment|Send request/ }).click({ force: true });
     await expect(page.getByText(`${plate.label} is required.`)).toBeVisible();
     await expect(page.getByLabel(new RegExp(`^${plate.label}`))).toBeFocused();
     await axe(page);

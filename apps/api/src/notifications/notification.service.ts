@@ -131,6 +131,9 @@ export class NotificationService {
       case 'waitlist_offer':
         if (s !== 'HELD' || !ctx.claim_url) return { skip: `offer no longer open (status ${s})` };
         break;
+      case 'manage_link':
+        if (s !== 'CONFIRMED' && s !== 'PENDING_PAYMENT' && s !== 'PENDING_APPROVAL') return { skip: `status is ${s}` };
+        break;
       case 'reminder_24h':
         if (s !== 'CONFIRMED') return { skip: `status is ${s}` };
         if (ctx.version !== job.version) return { skip: `booking changed (version ${job.version} -> ${ctx.version})` };

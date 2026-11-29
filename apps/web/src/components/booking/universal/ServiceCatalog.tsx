@@ -20,7 +20,7 @@ export function ServiceCatalog({ catalog }: { catalog: UniversalCatalog & { serv
 
   return (
     <div className="flex flex-col gap-8">
-      <BusinessHeader catalog={catalog} compact={embed} />
+      <BusinessHeader catalog={catalog} compact={embed} links />
       {!live ? (
         <NotLiveCard phone={catalog.restaurant.phone} />
       ) : catalog.services.length === 0 ? (

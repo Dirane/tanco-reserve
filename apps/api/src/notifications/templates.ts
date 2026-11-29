@@ -306,6 +306,16 @@ export function renderEmail(type: NotificationType, c: NotificationContext): Ren
         details: [...detailsRows(c), ['Reason', c.cancel_reason]],
         paragraphs: [c.amount ? `A full refund of ${c.amount.formatted} is on its way to your original payment method.` : '', callUs].filter(Boolean),
       });
+    case 'manage_link':
+      return render(`Your booking at ${name}: ${w}`, {
+        ctx: c,
+        preheader: `Here's the link to view, change or cancel ${yourThing(c)}.`,
+        heading: 'Here is your booking',
+        intro: `You asked for the link to ${yourThing(c)} at ${name}. Use it to view, change or cancel. Anyone with this link can manage the booking, so keep it to yourself.`,
+        details: detailsRows(c),
+        cta: manage,
+        paragraphs: ["Didn't ask for this? You can ignore this email; nothing has changed.", callUs],
+      });
     case 'waitlist_offer':
       return render(`A spot opened up at ${name}: ${w}`, {
         ctx: c,

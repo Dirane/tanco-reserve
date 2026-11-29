@@ -145,5 +145,6 @@ export const EVENT_TYPES = [
   'payment.refunded.v1',
   'auth.mfa_code.v1',
   'member.invited.v1',
+  'booking.link_requested.v1',
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];

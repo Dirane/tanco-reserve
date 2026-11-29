@@ -113,7 +113,8 @@ export class PublicService {
 
   async catalog(slug: string, caller: PublicCaller = {}) {
     const r = await this.restaurantBySlug(slug, caller);
-    const { areas, rules, services } = await this.prisma.tenantTx(r.id, async (tx) => ({
+    const { areas, rules, services, periods } = await this.prisma.tenantTx(r.id, async (tx) => ({
+      periods: await tx.servicePeriod.findMany({ orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }] }),
       areas: await tx.area.findMany({ where: { onlineBookable: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       rules: await tx.bookingRules.findUnique({ where: { restaurantId: r.id } }),
       services: await tx.service.findMany({
@@ -143,7 +144,14 @@ export class PublicService {
         accent_color: r.accentColor,
         logo_url: r.logoUrl,
         industry: r.industry,
+        links: {
+          menu_url: r.menuUrl,
+          website_url: r.websiteUrl,
+          instagram_url: r.instagram ? `https://www.instagram.com/${encodeURIComponent(r.instagram)}/` : null,
+        },
       },
+      /** Weekly booking hours (business hours), local time, ISO weekday 1 = Monday. */
+      opening_hours: periods.map((p) => ({ weekday: p.weekday, name: p.name, start: p.startTime, end: p.endTime })),
       booking_model: r.industry === 'restaurant' ? 'TABLE_PARTY' : 'SERVICES',
       embed_origins: r.allowedOrigins,
       services: services.map(toPublicService),

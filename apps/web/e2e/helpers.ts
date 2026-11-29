@@ -44,7 +44,7 @@ export async function latestInbox(request: APIRequestContext, to: string, channe
 export async function staffLogin(page: Page, request: APIRequestContext, email: string, password = 'demo1234') {
   await page.goto('/login');
   await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const mfa = page.getByLabel('6-digit code');
   const today = page.getByRole('heading', { level: 1, name: /Today|Bookings/ });

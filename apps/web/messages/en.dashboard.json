@@ -940,13 +940,12 @@
     "lockedBody": "Too many wrong passwords. For your security, sign-in is paused — try again in {time}.",
     "noAccount": "New to Tanco Reserve?",
     "signupLink": "Create a business account",
-    "demoHint": "Demo: owner@demo.tanco (owns all demo businesses), manager@demo.tanco or host@demo.tanco with password demo1234. Owners also confirm a one-time code.",
     "pickTitle": "Choose a business",
     "pickSubtitle": "Your account has access to more than one business."
   },
   "signup": {
     "title": "Create your business account",
-    "subtitle": "Start taking bookings in minutes. You can change everything later.",
+    "subtitle": "Takes about two minutes. You can change everything later.",
     "businessTitle": "Your business",
     "businessName": "Business name",
     "industry": "What kind of business is it?",
@@ -961,7 +960,7 @@
     "submit": "Create account",
     "haveAccount": "Already have an account?",
     "signIn": "Sign in",
-    "draftNote": "Your business starts as a draft: nobody can book until you go live at the end of setup.",
+    "draftNote": "Your booking page stays private until you choose to go live at the end of setup.",
     "errors": {
       "fix": "Please check the highlighted fields.",
       "businessName": "Enter your business name (at least 2 characters).",
@@ -974,6 +973,22 @@
       "refused": "We couldn't create an account with these details.",
       "rateLimited": "Too many sign-ups from this network. Try again later.",
       "generic": "Sign-up failed. Please try again."
-    }
+    },
+    "eyebrow": "Get started",
+    "asideTitle": "Your booking page, live today.",
+    "asideBody": "Answer a few questions and we set up services, hours and booking rules for your industry.",
+    "step1": "Create your account",
+    "step2": "Apply your industry template",
+    "step3": "Review and go live",
+    "asidePoint1": "No credit card needed",
+    "asidePoint2": "Works for tables, appointments, classes, rentals and stays",
+    "asidePoint3": "Invite your team when you're ready",
+    "missingIntro": "To continue, {items}.",
+    "needBusiness": "add your business name",
+    "needIndustry": "choose the kind of business",
+    "needName": "add your name",
+    "needEmail": "add your email",
+    "needPassword": "choose a password of at least 10 characters",
+    "readyHint": "All set. You can change everything later."
   }
 }

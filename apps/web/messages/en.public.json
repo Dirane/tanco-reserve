@@ -229,7 +229,8 @@
       "barTotal": "Total {total}",
       "barTotalDue": "Total {total} · {due} now",
       "showDetails": "Show price details",
-      "hideDetails": "Hide price details"
+      "hideDetails": "Hide price details",
+      "chooseFirst": "Choose a time to continue."
     },
     "quote": {
       "line": "{label} × {unit}",
@@ -286,7 +287,13 @@
         "policy": "Please accept the booking terms to continue.",
         "fix": "Please check the highlighted fields.",
         "generic": "We couldn't complete your booking. Please try again."
-      }
+      },
+      "missingIntro": "To continue, {items}.",
+      "needName": "add your name",
+      "needContact": "add an email or phone number",
+      "needIntake": "answer the required questions",
+      "needPolicy": "accept the booking terms",
+      "readyHint": "Everything's ready. Check your details, then confirm."
     },
     "checkout": {
       "title": "One more step: payment",
@@ -474,7 +481,8 @@
       "takenTitle": "That was just taken",
       "takenBody": "Your original booking is unchanged. Please pick another option.",
       "serviceGone": "This service can no longer be changed online. Please contact the business.",
-      "bookAgain": "Make a new booking"
+      "bookAgain": "Make a new booking",
+      "closedOnline": "Online changes are closed for this booking because it's past the change deadline."
     }
   }
 }

@@ -216,6 +216,10 @@ async function seedRestaurants(hash: string) {
         publicKey: `pk_demo_${def.slug.replace(/-/g, '_')}`,
         allowedOrigins: ORIGINS,
         accentColor: def.slug === 'bella-trattoria' ? '#B4532A' : '#1E3A5F',
+        // Demo booking-page links (reserved .example domain).
+        menuUrl: `https://${def.slug}.example/menu`,
+        websiteUrl: `https://${def.slug}.example`,
+        instagram: def.slug.replace(/-/g, ''),
       },
     });
 
@@ -312,6 +316,9 @@ async function seedServiceTenant(def: ServiceTenantDef, owner: { id: string }, h
       publicKey: `pk_demo_${def.slug.replace(/-/g, '_')}`,
       allowedOrigins: ORIGINS,
       accentColor: def.accent,
+      menuUrl: `https://${def.slug}.example/${['hotel', 'rental'].includes(def.industry) ? 'rates' : 'prices'}`,
+      websiteUrl: `https://${def.slug}.example`,
+      instagram: def.slug.replace(/-/g, ''),
     },
   });
   const manager = await upsertUser(`manager@${def.short}.demo.tanco`, `Manager ${def.name.split(' ')[0]}`, hash, false);

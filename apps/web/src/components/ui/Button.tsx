@@ -20,6 +20,9 @@ const variants: Record<Variant, string> = {
   danger: 'bg-danger text-white hover:brightness-95 shadow-sm',
 };
 
+/** Muted look for `inactive`: readable (5:1) but clearly not the next step yet. */
+const inactiveStyle = 'cursor-not-allowed border border-line-strong bg-surface-muted text-ink-muted';
+
 const sizes: Record<Size, string> = {
   sm: 'min-h-9 px-3 text-sm',
   md: 'min-h-11 px-4 text-[15px]',
@@ -31,17 +34,23 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: Size;
   loading?: boolean;
   block?: boolean;
+  /**
+   * Looks unavailable (muted, aria-disabled) but stays focusable and clickable, so a click can explain
+   * what is missing and move focus there. Preferred over `disabled` for form submit buttons.
+   */
+  inactive?: boolean;
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'primary', size = 'md', loading, block, className, children, disabled, type = 'button', ...rest },
+  { variant = 'primary', size = 'md', loading, block, inactive, className, children, disabled, type = 'button', ...rest },
   ref,
 ) {
   return (
     <button
       ref={ref}
       type={type}
-      className={cn(base, variants[variant], sizes[size], block && 'w-full', className)}
+      aria-disabled={inactive || undefined}
+      className={cn(base, inactive ? inactiveStyle : variants[variant], sizes[size], block && 'w-full', className)}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}

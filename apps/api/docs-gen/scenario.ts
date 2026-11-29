@@ -271,6 +271,18 @@ async function waitlist() {
   await call(join, { url: '/v1/public/waitlist', body: { tenant: 'peak-fitness', service_id: cls.id, date, party_size: 1, guest: { name: 'No Contact' } }, example: 'Email or phone required' }, 400);
   await call({ ...t, method: 'GET', route: '/v1/public/waitlist/{token}', summary: 'Waitlist entry status (and the live offer, when there is one)' }, { url: `/v1/public/waitlist/${w.token}` }, 200);
   await call({ ...t, method: 'POST', route: '/v1/public/waitlist/{token}/cancel', summary: 'Leave the waitlist' }, { url: `/v1/public/waitlist/${w.token}/cancel` }, 200);
+
+  // Find my booking: same 202 answer whether or not the email has bookings (no enumeration).
+  const lookup: OpMeta = {
+    tag: 'Public · Bookings',
+    auth: 'public-key',
+    method: 'POST',
+    route: '/v1/public/booking-lookups',
+    summary: 'Email the manage link of every upcoming booking under this address (always 202; max one email per booking per hour)',
+    body: Sx.bookingLookupSchema,
+  };
+  await call(lookup, { url: '/v1/public/booking-lookups', body: { tenant: 'luxe-hair-studio', email: 'ana.guest@example.com' }, example: 'Request links' }, 202);
+  await call(lookup, { url: '/v1/public/booking-lookups', body: { tenant: 'luxe-hair-studio', email: 'not-an-email' }, example: 'Invalid email' }, 400);
 }
 
 /* ------------------------------ admin: restaurant (Phase 1) ------------------------------ */
@@ -282,6 +294,8 @@ async function adminRestaurant(tok: string, owner: string) {
   const t = { tag: 'Admin · Business', roles: ['OWNER', 'MANAGER'] };
   await call({ ...t, method: 'GET', route: '/v1/admin/restaurant', summary: 'Business profile, status and setup checklist', roles: ['OWNER', 'MANAGER', 'HOST'] }, { url: '/v1/admin/restaurant', token: tok }, 200);
   await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { description: 'Family-run trattoria serving handmade pasta since 1998.', phone: '+1 312 555 0100' } }, 200);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { menuUrl: 'https://bellatrattoria.example/menu', websiteUrl: 'https://bellatrattoria.example', instagram: '@bellatrattoria' }, example: 'Booking page links' }, 200);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { menuUrl: 'javascript:alert(1)' }, example: 'Unsafe link refused' }, 400);
   await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { timeZone: 'Mars/Olympus' }, example: 'Unknown time zone' }, 400);
   const w = await call({ ...t, method: 'GET', route: '/v1/admin/widget', summary: 'Embed settings and the copy-paste snippet', ...own }, { url: '/v1/admin/widget', ...O }, 200);
   await call({ ...t, method: 'PUT', route: '/v1/admin/widget', summary: 'Set allowlisted websites, accent colour and logo', body: Sx.widgetSettingsSchema, ...own }, { url: '/v1/admin/widget', ...O, body: { allowedOrigins: [...new Set([...(w.allowedOrigins as string[]), 'https://bellatrattoria.example'])], accentColor: w.accentColor, logoUrl: null } }, 200);

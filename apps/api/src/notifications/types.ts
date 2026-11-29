@@ -14,6 +14,7 @@ export const NOTIFICATION_TYPES = [
   'rejected',
   'session_cancelled',
   'waitlist_offer',
+  'manage_link',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 export type NotificationChannel = 'email' | 'sms';

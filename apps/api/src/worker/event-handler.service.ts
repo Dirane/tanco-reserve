@@ -104,6 +104,9 @@ export class EventHandlerService {
         return [notify('approved', 'email'), notify('approved', 'sms'), calendar('push'), ...reminders()];
       case 'reservation.rejected.v1':
         return [notify('rejected', 'email'), calendar('delete')];
+      case 'booking.link_requested.v1':
+        // "Find my booking": version is the hour index, so at most one link email per booking per hour.
+        return [notify('manage_link', 'email')];
       case 'waitlist.offered.v1':
         return [notify('waitlist_offer', 'email'), notify('waitlist_offer', 'sms')];
       case 'reservation.status_changed.v1':

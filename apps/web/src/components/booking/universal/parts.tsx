@@ -71,7 +71,7 @@ export function QuantityStepper({
           <Plus size={18} aria-hidden="true" />
         </button>
       </div>
-      {hint && <p className="text-[13px] text-ink-muted">{hint}</p>}
+      {hint && <p className="text-sm text-ink-muted">{hint}</p>}
     </div>
   );
 }
@@ -116,7 +116,7 @@ export function DateStrip({
             >
               <span className={cn('text-xs', on ? 'text-accent-ink' : 'text-ink-muted')}>{dayLabel(d)}</span>
               <span className="text-lg font-semibold">{dt.day}</span>
-              <span className={cn('text-[11px] uppercase', on ? 'text-accent-ink' : 'text-ink-subtle')}>{dt.toFormat('LLL')}</span>
+              <span className={cn('text-xs uppercase', on ? 'text-accent-ink' : 'text-ink-subtle')}>{dt.toFormat('LLL')}</span>
             </button>
           );
         })}

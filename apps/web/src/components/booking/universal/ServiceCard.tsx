@@ -64,7 +64,7 @@ export function ServiceCard({ service, href, headingLevel = 3 }: { service: Publ
             {service.name}
           </H>
           <p className="tabular mt-0.5 text-[15px] font-medium text-ink">{labels.priceLine(service)}</p>
-          <p className="text-[13px] text-ink-muted">{meta}</p>
+          <p className="text-sm text-ink-muted">{meta}</p>
         </div>
       </div>
       {service.description && <p className="line-clamp-3 text-sm leading-relaxed text-ink-muted">{service.description}</p>}

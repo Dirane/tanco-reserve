@@ -8,7 +8,8 @@ import { CurrentUser } from './decorators';
 import type { AuthUser } from './types';
 
 /** Brute-force protection: 10 attempts per minute per IP (relaxed under test). Per-account lockout is in AuthService. */
-const LOGIN_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : 10;
+// RATE_LIMIT_LOGIN (per IP per minute) can raise the production default of 10 for e2e or load environments.
+const LOGIN_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : /^\d+$/.test(process.env.RATE_LIMIT_LOGIN ?? '') ? Number(process.env.RATE_LIMIT_LOGIN) : 10;
 /** Signups: 5 per hour per IP. Password changes: 5 per minute per IP. */
 const SIGNUP_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : 5;
 const PASSWORD_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : 5;

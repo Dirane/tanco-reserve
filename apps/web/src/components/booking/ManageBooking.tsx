@@ -141,8 +141,8 @@ function Manage({ token, booking, paid }: { token: string; booking: PublicBookin
           </Button>
         </div>
       )}
-      {mode === 'view' && active && (!booking.can_cancel || !booking.can_reschedule) && phone && (
-        <p className="text-sm text-ink-muted">{t('pastCutoff', { phone })}</p>
+      {mode === 'view' && active && (!booking.can_cancel || !booking.can_reschedule) && (
+        <p className="text-sm text-ink-muted">{phone ? t('pastCutoff', { phone }) : t('closedOnline')}</p>
       )}
 
       {mode === 'cancel' && (

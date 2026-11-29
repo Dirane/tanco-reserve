@@ -143,7 +143,7 @@ export function ServiceManage({ token, booking, paid }: { token: string; booking
           </Button>
         </div>
       )}
-      {mode === 'view' && active && (!booking.can_cancel || !booking.can_reschedule) && phone && <p className="text-sm text-ink-muted">{t('pastCutoff', { phone })}</p>}
+      {mode === 'view' && active && (!booking.can_cancel || !booking.can_reschedule) && <p className="text-sm text-ink-muted">{phone ? t('pastCutoff', { phone }) : t('closedOnline')}</p>}
 
       {mode === 'cancel' && (
         <section aria-labelledby="cancel-heading" className="rounded-2xl border border-danger/30 bg-danger-soft/50 p-5">
@@ -203,7 +203,7 @@ export function ServiceManage({ token, booking, paid }: { token: string; booking
                   <>
                     <p className="text-sm">{t('newChoice', { when: selection.when })}</p>
                     {selection.quote && booking.model === 'NIGHTLY_STAY' && <QuoteBreakdown quote={selection.quote} compact />}
-                    {selection.quote && booking.quote && selection.quote.total_minor !== booking.quote.total_minor && <p className="text-[13px] text-ink-muted">{t('priceChange')}</p>}
+                    {selection.quote && booking.quote && selection.quote.total_minor !== booking.quote.total_minor && <p className="text-sm text-ink-muted">{t('priceChange')}</p>}
                   </>
                 ) : (
                   <p className="text-sm text-ink-muted">{t('pickNew')}</p>

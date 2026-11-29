@@ -135,6 +135,10 @@ model Restaurant {
   allowedOrigins  String[]         @default([])
   accentColor     String           @default("#0F766E")
   logoUrl         String?
+  /// Public links for the booking page header (https only). instagram is a handle without "@".
+  menuUrl         String?
+  websiteUrl      String?
+  instagram       String?
   createdAt       DateTime         @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
   memberships     Membership[]

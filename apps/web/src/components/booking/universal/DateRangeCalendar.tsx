@@ -103,7 +103,7 @@ export function DateRangeCalendar({
           <ChevronRight size={18} aria-hidden="true" />
         </button>
       </div>
-      <p id={`${headingId}-help`} className="text-[13px] text-ink-muted">
+      <p id={`${headingId}-help`} className="text-sm text-ink-muted">
         {pickingDeparture ? t('helpDeparture') : t('helpArrival')} {t('keyboardHelp')}
       </p>
       <table
@@ -196,7 +196,7 @@ export function DateRangeCalendar({
           {t('legendHigher')}
         </li>
         <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="text-[11px] line-through">12</span>
+          <span aria-hidden="true" className="text-xs line-through">12</span>
           {t('legendUnavailable')}
         </li>
       </ul>

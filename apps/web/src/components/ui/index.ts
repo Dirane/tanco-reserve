@@ -1,5 +1,5 @@
 export { Button, LinkButton } from './Button';
-export { Input, Textarea, Select, Checkbox, FieldShell } from './Field';
+export { Input, PasswordInput, Textarea, Select, Checkbox, FieldShell } from './Field';
 export { Card, CardHeader, CardBody } from './Card';
 export { Badge, StatusChip, SimulatedBadge, STATUS_TONE, STATUS_BAR, type Tone } from './Badge';
 export { Dialog, Drawer } from './Dialog';

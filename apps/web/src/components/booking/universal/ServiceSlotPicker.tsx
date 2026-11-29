@@ -194,7 +194,7 @@ export function ServiceSlotPicker({
             <Clock size={18} aria-hidden="true" className="text-accent" />
             {isWindow ? t('startTimesFor', { date: formatLongDate(date) }) : t('timesFor', { date: formatLongDate(date) })}
           </H>
-          <p className="text-[13px] text-ink-muted">{t('timesShownIn', { city: cityFromZone(zone) })}</p>
+          <p className="text-sm text-ink-muted">{t('timesShownIn', { city: cityFromZone(zone) })}</p>
         </div>
         <LiveAnnouncer message={announce} />
         {availability.isPending ? (
@@ -242,8 +242,8 @@ function SlotGrid({ slots, selectedKey, onPick, showRemaining }: { slots: Servic
             className={cn(chip, 'tabular flex min-h-12 flex-col items-center justify-center px-2 py-1 text-base font-semibold', full ? chipDisabled : on ? chipOn : chipOff)}
           >
             <span>{s.label_local}</span>
-            {showRemaining && !full && <span className={cn('text-[11px] font-medium', on ? 'text-accent-ink' : 'text-ink-muted')}>{t('left', { count: s.remaining })}</span>}
-            {full && <span className="text-[11px] font-medium no-underline">{t('full')}</span>}
+            {showRemaining && !full && <span className={cn('text-xs font-medium', on ? 'text-accent-ink' : 'text-ink-muted')}>{t('left', { count: s.remaining })}</span>}
+            {full && <span className="text-xs font-medium no-underline">{t('full')}</span>}
           </button>
         );
       })}

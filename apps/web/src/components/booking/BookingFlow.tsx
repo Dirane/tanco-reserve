@@ -195,7 +195,7 @@ function Flow({ catalog }: { catalog: Catalog }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <RestaurantHeader restaurant={catalog.restaurant} compact={!!hold || embed} />
+      <RestaurantHeader restaurant={catalog.restaurant} compact={!!hold || embed} links={hold ? undefined : catalog} />
 
       <div ref={topRef} tabIndex={-1} className="outline-none">
         <Stepper step={hold ? 2 : 1} />

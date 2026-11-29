@@ -23,7 +23,7 @@ async function ownerLogin(page: Page, request: APIRequestContext, business = 'Be
   const email = 'owner@demo.tanco';
   await page.goto('/login');
   await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password').fill('demo1234');
+  await page.getByLabel('Password', { exact: true }).fill('demo1234');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByLabel('6-digit code')).toBeVisible();
   const msg = await latestInbox(request, email);
@@ -172,7 +172,7 @@ test('signup → industry template → go live', async ({ page }) => {
   await page.getByText('Salon / spa').click();
   await page.getByLabel('Your name').fill('Sam Owner');
   await page.getByLabel('Work email').fill(email);
-  await page.getByLabel('Password').fill('a-long-passphrase-123');
+  await page.getByLabel('Password', { exact: true }).fill('a-long-passphrase-123');
   await page.getByRole('button', { name: 'Create account' }).click();
 
   await expect(page).toHaveURL(/\/dashboard\/setup/);

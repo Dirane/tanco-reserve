@@ -1,11 +1,12 @@
 'use client';
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { CalendarDays, Clock, CreditCard, Users } from 'lucide-react';
 import { Alert, Button, Checkbox, Input, Textarea } from '@/components/ui';
 import { formatDate, formatMoney, formatTime } from '@/lib/format';
 import type { Catalog, Hold } from '@/lib/types';
 import { Countdown } from './Countdown';
+import { SubmitReadiness } from './SubmitReadiness';
 import { SummaryList } from './SummaryList';
 
 export interface GuestDetails {
@@ -77,6 +78,13 @@ export function DetailsForm({
   };
 
   const err = (k: keyof GuestDetails, server?: string) => errors[k] ?? (server ? serverErrors[server] : undefined);
+
+  const readinessId = useId();
+  const missing = [
+    !values.name.trim() && t('needName'),
+    !values.email.trim() && !values.phone.trim() && t('needContact'),
+    !values.policy && t('needPolicy'),
+  ].filter((x): x is string => !!x);
 
   return (
     <div className="flex flex-col gap-6">
@@ -175,7 +183,7 @@ export function DetailsForm({
             label={
               <>
                 {t('policyAccept')}
-                {catalog.policy.text && <span className="mt-1 block text-[13px] leading-5 text-ink-muted">{catalog.policy.text}</span>}
+                {catalog.policy.text && <span className="mt-1 block text-sm leading-5 text-ink-muted">{catalog.policy.text}</span>}
               </>
             }
             required
@@ -184,9 +192,12 @@ export function DetailsForm({
             error={err('policy', 'policy_accepted')}
           />
         </div>
-        <Button type="submit" variant="accent" size="lg" block loading={submitting}>
-          {hold.deposit_required ? t('submitDeposit') : t('submit')}
-        </Button>
+        <div className="flex flex-col gap-2">
+          <Button type="submit" variant="accent" size="lg" block loading={submitting} inactive={missing.length > 0} aria-describedby={readinessId}>
+            {hold.deposit_required ? t('submitDeposit') : t('submit')}
+          </Button>
+          <SubmitReadiness id={readinessId} missing={missing} intro={(items) => t('missingIntro', { items })} ready={t('readyHint')} />
+        </div>
       </form>
     </div>
   );

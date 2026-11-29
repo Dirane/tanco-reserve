@@ -1,13 +1,14 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
-import { serviceAvailabilityQuerySchema, sessionsQuerySchema, stayCalendarQuerySchema, stayQuerySchema, waitlistJoinSchema } from '@tanco/shared';
+import { bookingLookupSchema, serviceAvailabilityQuerySchema, sessionsQuerySchema, stayCalendarQuerySchema, stayQuerySchema, waitlistJoinSchema } from '@tanco/shared';
 import { parse } from '../common/zod';
 import { ServiceAvailabilityService } from './service-availability.service';
 import { ServiceBookingService } from './service-booking.service';
 import { callerOf, TenantResolver } from './tenant-resolver.service';
 import { WaitlistService } from './waitlist.service';
-import { AVAILABILITY_LIMIT, HOLD_LIMIT } from '../common/rate-limits';
+import { AVAILABILITY_LIMIT, HOLD_LIMIT, LOOKUP_LIMIT } from '../common/rate-limits';
+import { BookingLookupService } from './booking-lookup.service';
 
 
 /** Public universal endpoints (snake_case, design §6): service availability, hold summary, waitlist. */
@@ -18,6 +19,7 @@ export class PublicServicesController {
     private readonly availability: ServiceAvailabilityService,
     private readonly bookings: ServiceBookingService,
     private readonly waitlist: WaitlistService,
+    private readonly lookup: BookingLookupService,
   ) {}
 
   @Get('services/:id/availability')
@@ -69,5 +71,14 @@ export class PublicServicesController {
   @HttpCode(200)
   async leave(@Param('token') token: string, @Req() req: Request) {
     return this.waitlist.publicCancel(await this.tenants.byWaitlistToken(token, callerOf(req)), token);
+  }
+
+  /** "Find my booking": always 202 with the same body, whether or not the email has bookings. */
+  @Post('booking-lookups')
+  @HttpCode(202)
+  @Throttle(LOOKUP_LIMIT)
+  async lookupBookings(@Body() body: unknown, @Req() req: Request) {
+    const input = parse(bookingLookupSchema, body);
+    return this.lookup.request(await this.tenants.liveBySlug(input.tenant, callerOf(req)), input);
   }
 }

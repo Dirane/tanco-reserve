@@ -75,6 +75,9 @@ function view(r: Restaurant, setup: SetupStatus) {
     allowedOrigins: r.allowedOrigins,
     accentColor: r.accentColor,
     logoUrl: r.logoUrl,
+    menuUrl: r.menuUrl,
+    websiteUrl: r.websiteUrl,
+    instagram: r.instagram,
     setup,
   };
 }

@@ -147,7 +147,7 @@ export function SlotPicker({
               >
                 <span className={cn('text-xs', on ? 'text-accent-ink' : 'text-ink-muted')}>{dayLabel(d)}</span>
                 <span className="text-lg font-semibold">{dt.day}</span>
-                <span className={cn('text-[11px] uppercase', on ? 'text-accent-ink' : 'text-ink-subtle')}>{dt.toFormat('LLL')}</span>
+                <span className={cn('text-xs uppercase', on ? 'text-accent-ink' : 'text-ink-subtle')}>{dt.toFormat('LLL')}</span>
               </button>
             );
           })}
@@ -160,7 +160,7 @@ export function SlotPicker({
               value={value.date}
               min={today}
               max={lastDay}
-              onChange={(e) => e.target.value && onChange({ ...value, date: e.target.value })}
+              onChange={(e) => e.target.value && e.target.value >= today && e.target.value <= lastDay && onChange({ ...value, date: e.target.value })}
               className="min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-[15px]"
             />
           </label>
@@ -191,7 +191,7 @@ export function SlotPicker({
             <Clock size={18} aria-hidden="true" className="text-accent" />
             {t('timesFor', { date: formatLongDate(value.date) })}
           </H>
-          <p className="text-[13px] text-ink-muted">{t('timesShownIn', { city: cityFromZone(zone) })}</p>
+          <p className="text-sm text-ink-muted">{t('timesShownIn', { city: cityFromZone(zone) })}</p>
         </div>
         <Times
           catalog={catalog}

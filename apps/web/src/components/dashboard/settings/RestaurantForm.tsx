@@ -20,10 +20,13 @@ export function RestaurantForm({ restaurant, onSaved, submitLabel }: { restauran
     phone: restaurant.phone ?? '',
     email: restaurant.email ?? '',
     timeZone: restaurant.timeZone ?? 'America/Chicago',
+    menuUrl: restaurant.menuUrl ?? '',
+    websiteUrl: restaurant.websiteUrl ?? '',
+    instagram: restaurant.instagram ? `@${restaurant.instagram}` : '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const save = useAdminMutation<Record<string, string>, Restaurant>((body) => ({ path: '/v1/admin/restaurant', method: 'PATCH', body }));
+  const save = useAdminMutation<Record<string, string | null>, Restaurant>((body) => ({ path: '/v1/admin/restaurant', method: 'PATCH', body }));
   const zones = useMemo(() => {
     let all: string[] = [];
     try {
@@ -39,11 +42,17 @@ export function RestaurantForm({ restaurant, onSaved, submitLabel }: { restauran
     const errs: Record<string, string> = {};
     if (!v.name.trim()) errs.name = t('errors.name');
     if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) errs.email = t('errors.email');
+    for (const k of ['menuUrl', 'websiteUrl'] as const) if (v[k].trim() && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(v[k].trim())) errs[k] = t('errors.url');
+    if (v.instagram.trim() && !/^@?[A-Za-z0-9._]{1,30}$/.test(v.instagram.trim().replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/\/+$/, ''))) errs.instagram = t('errors.instagram');
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setFormError(null);
-    const body: Record<string, string> = {};
-    for (const [k, val] of Object.entries(v)) if (val.trim() || k === 'description') body[k] = val.trim();
+    const body: Record<string, string | null> = {};
+    const LINKS = ['menuUrl', 'websiteUrl', 'instagram'];
+    for (const [k, val] of Object.entries(v)) {
+      if (LINKS.includes(k)) body[k] = val.trim() || null; // empty clears the link
+      else if (val.trim() || k === 'description') body[k] = val.trim();
+    }
     try {
       const r = await save.mutateAsync(body);
       toast.show(t('saved'));
@@ -76,6 +85,15 @@ export function RestaurantForm({ restaurant, onSaved, submitLabel }: { restauran
           </option>
         ))}
       </Select>
+      <fieldset className="flex flex-col gap-4 border-t border-line pt-5 sm:col-span-2">
+        <legend className="float-left w-full text-base font-semibold">{t('linksTitle')}</legend>
+        <p className="-mt-2 text-sm text-ink-muted">{t('linksBody')}</p>
+        <Input label={t('menuUrl')} type="url" inputMode="url" placeholder="https://" value={v.menuUrl} onChange={(e) => setV({ ...v, menuUrl: e.target.value })} disabled={readOnly} hint={t('menuUrlHint')} error={errors.menuUrl} optional={t('optional')} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input label={t('websiteUrl')} type="url" inputMode="url" placeholder="https://" value={v.websiteUrl} onChange={(e) => setV({ ...v, websiteUrl: e.target.value })} disabled={readOnly} error={errors.websiteUrl} optional={t('optional')} />
+          <Input label={t('instagram')} value={v.instagram} onChange={(e) => setV({ ...v, instagram: e.target.value })} disabled={readOnly} hint={t('instagramHint')} error={errors.instagram} optional={t('optional')} autoCapitalize="none" spellCheck={false} />
+        </div>
+      </fieldset>
       {!readOnly && (
         <div className="flex items-end sm:col-span-2">
           <Button type="submit" loading={save.isPending}>

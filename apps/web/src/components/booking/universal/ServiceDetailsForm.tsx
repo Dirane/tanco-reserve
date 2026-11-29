@@ -1,10 +1,11 @@
 'use client';
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { BadgeCheck, CalendarX2, CreditCard } from 'lucide-react';
 import { APPROVAL_HOURS, type Quote } from '@tanco/shared';
 import { formatMoney } from '@/lib/format';
 import type { PublicService, UniversalCatalog } from '@/lib/types-public';
 import { Alert, Button, Checkbox, Input, Textarea } from '@/components/ui';
+import { SubmitReadiness } from '../SubmitReadiness';
 import { IntakeFields } from './IntakeFields';
 import { initialIntake, intakeIssues, toCustomFields, type IntakeValues } from './lib/intake';
 import { usePublicT } from './lib/i18n';
@@ -97,6 +98,15 @@ export function ServiceDetailsForm({
   };
 
   const err = (k: GuestKey, server: string) => errors[k] ?? serverErrors[server];
+
+  // What still blocks the booking, in reading order. Format problems (e.g. a mistyped email) surface on submit.
+  const readinessId = useId();
+  const missing = [
+    !values.name.trim() && t('needName'),
+    !values.email.trim() && !values.phone.trim() && t('needContact'),
+    Object.values(intakeIssues(fields, intake)).includes('required') && t('needIntake'),
+    !values.policy && t('needPolicy'),
+  ].filter((x): x is string => !!x);
   const mergedIntakeErrors: Record<string, string | undefined> = { ...Object.fromEntries(fields.map((f) => [f.key, serverErrors[`custom_fields.${f.key}`]])), ...Object.fromEntries(Object.entries(intakeErrors).filter(([, v]) => v)) };
 
   const submitLabel = terms && (terms.kind === 'deposit' || terms.kind === 'full')
@@ -172,7 +182,7 @@ export function ServiceDetailsForm({
                     : terms.kind === 'payLater'
                       ? t('payLater', { total: money(terms.total) })
                       : t('payFree')}
-                {(terms.kind === 'deposit' || terms.kind === 'full') && <span className="block text-[13px] text-ink-muted">{t('refundNote')}</span>}
+                {(terms.kind === 'deposit' || terms.kind === 'full') && <span className="block text-sm text-ink-muted">{t('refundNote')}</span>}
               </span>
             </li>
           )}
@@ -181,12 +191,12 @@ export function ServiceDetailsForm({
               <BadgeCheck size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-accent" />
               <span>
                 {t('approval')}
-                <span className="block text-[13px] text-ink-muted">{t('approvalWithin', { hours: APPROVAL_HOURS })}</span>
+                <span className="block text-sm text-ink-muted">{t('approvalWithin', { hours: APPROVAL_HOURS })}</span>
               </span>
             </li>
           )}
         </ul>
-        {catalog.policy?.text && <p className="text-[13px] leading-5 text-ink-muted">{catalog.policy.text}</p>}
+        {catalog.policy?.text && <p className="text-sm leading-5 text-ink-muted">{catalog.policy.text}</p>}
         <div className="flex flex-col gap-1 border-t border-line pt-2">
           <Checkbox label={t('smsConsent')} checked={values.sms} onChange={(e) => set('sms', e.target.checked)} />
           <Checkbox
@@ -200,9 +210,12 @@ export function ServiceDetailsForm({
         </div>
       </section>
 
-      <Button type="submit" variant="accent" size="lg" block loading={submitting}>
-        {submitLabel}
-      </Button>
+      <div className="flex flex-col gap-2">
+        <Button type="submit" variant="accent" size="lg" block loading={submitting} inactive={missing.length > 0} aria-describedby={readinessId}>
+          {submitLabel}
+        </Button>
+        <SubmitReadiness id={readinessId} missing={missing} intro={(items) => t('missingIntro', { items })} ready={t('readyHint')} />
+      </div>
     </form>
   );
 }

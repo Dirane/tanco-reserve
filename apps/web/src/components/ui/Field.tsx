@@ -2,11 +2,13 @@
 import {
   forwardRef,
   useId,
+  useState,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { cn } from './cn';
 
 const control =
@@ -36,12 +38,12 @@ export function FieldShell({ id, label, hint, error, optional, className, childr
       </label>
       {children}
       {hint && !error && (
-        <p id={`${id}-hint`} className="text-[13px] text-ink-muted">
+        <p id={`${id}-hint`} className="text-sm text-ink-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} className="text-[13px] font-medium text-danger" role="alert">
+        <p id={`${id}-error`} className="text-sm font-medium text-danger" role="alert">
           {error}
         </p>
       )}
@@ -147,15 +149,50 @@ export const Checkbox = forwardRef<
         </label>
       </div>
       {hint && !error && (
-        <p id={`${id}-hint`} className="pl-9 text-[13px] text-ink-muted">
+        <p id={`${id}-hint`} className="pl-9 text-sm text-ink-muted">
           {hint}
         </p>
       )}
       {error && (
-        <p id={`${id}-error`} role="alert" className="pl-9 text-[13px] font-medium text-danger">
+        <p id={`${id}-error`} role="alert" className="pl-9 text-sm font-medium text-danger">
           {error}
         </p>
       )}
     </div>
+  );
+});
+
+/** Password input with a show/hide toggle (labels passed in so the component stays translation-agnostic). */
+export const PasswordInput = forwardRef<
+  HTMLInputElement,
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & Common & { showLabel: string; hideLabel: string }
+>(function PasswordInput({ label, hint, error, optional, wrapperClassName, className, id: idProp, showLabel, hideLabel, ...rest }, ref) {
+  const auto = useId();
+  const id = idProp ?? auto;
+  const [shown, setShown] = useState(false);
+  return (
+    <FieldShell id={id} label={label} hint={hint} error={error} optional={optional} className={wrapperClassName}>
+      <div className="relative">
+        <input
+          ref={ref}
+          id={id}
+          type={shown ? 'text' : 'password'}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy(id, hint, error)}
+          className={cn(control, 'pr-12', borderFor(error), className)}
+          {...rest}
+        />
+        <button
+          type="button"
+          onClick={() => setShown((s) => !s)}
+          aria-label={shown ? hideLabel : showLabel}
+          aria-pressed={shown}
+          aria-controls={id}
+          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-xl text-ink-muted hover:text-ink focus-visible:outline-3 focus-visible:-outline-offset-2"
+        >
+          {shown ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+        </button>
+      </div>
+    </FieldShell>
   );
 });

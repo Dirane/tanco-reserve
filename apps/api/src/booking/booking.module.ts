@@ -1,3 +1,4 @@
+import { BookingLookupService } from './booking-lookup.service';
 import { Global, Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { PaymentsModule } from '../payments/payments.module';
@@ -35,6 +36,7 @@ import { WaitlistService } from './waitlist.service';
     WaitlistService,
     AdminCatalogService,
     AdminScheduleService,
+    BookingLookupService,
   ],
   exports: [
     TenantResolver,

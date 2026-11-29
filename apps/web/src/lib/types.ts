@@ -4,6 +4,13 @@ export type { BookingSource, ReservationStatus, RestaurantStatus, Role };
 
 /* ---------- Public (snake_case) ---------- */
 
+export interface OpeningHour {
+  weekday: number;
+  name: string;
+  start: string;
+  end: string;
+}
+
 export interface Catalog {
   restaurant: {
     slug: string;
@@ -15,7 +22,12 @@ export interface Catalog {
     status: RestaurantStatus;
     accent_color: string | null;
     logo_url: string | null;
+    industry?: string;
+    /** Optional public links for the booking page header (http(s) only, validated by the API). */
+    links?: { menu_url: string | null; website_url: string | null; instagram_url: string | null };
   };
+  /** Weekly booking hours, local time; ISO weekday 1 = Monday. */
+  opening_hours?: OpeningHour[];
   areas: { id: string; name: string }[];
   rules: {
     min_party: number;
@@ -160,6 +172,9 @@ export interface Restaurant {
   allowedOrigins: string[];
   accentColor: string | null;
   logoUrl: string | null;
+  menuUrl?: string | null;
+  websiteUrl?: string | null;
+  instagram?: string | null;
   setup: { hasTables: boolean; hasPeriods: boolean; hasRules: boolean };
 }
 

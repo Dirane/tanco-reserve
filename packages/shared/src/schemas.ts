@@ -60,6 +60,22 @@ export const cancelSchema = z.object({ reason: z.string().max(300).optional() })
 export const loginSchema = z.object({ email: z.email(), password: z.string().min(1).max(200) });
 export const mfaVerifySchema = z.object({ challengeId: z.string().min(1), code: z.string().regex(/^\d{6}$/) });
 
+/** Public link shown to customers: http(s) only, so a javascript: or data: URL can never be saved. */
+export const webLink = z.url({ protocol: /^https?$/, hostname: z.regexes.domain }).max(500);
+/** Instagram username; a leading "@" or a full profile URL is reduced to the bare handle. */
+export const instagramHandle = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/^https?:\/\/(www\.)?instagram\.com\//i, '').replace(/^@/, '').replace(/\/+$/, ''))
+  .pipe(z.string().regex(/^[A-Za-z0-9._]{1,30}$/, 'Enter an Instagram username like @yourbusiness'));
+
+/** Customer asks for their manage links to be emailed (no account, no enumeration). */
+export const bookingLookupSchema = z.object({
+  tenant: z.string().min(1).max(80),
+  email: z.email().max(254),
+});
+export type BookingLookupInput = z.infer<typeof bookingLookupSchema>;
+
 export const updateRestaurantSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   address: z.string().max(300).optional(),
@@ -67,6 +83,9 @@ export const updateRestaurantSchema = z.object({
   email: z.email().optional(),
   timeZone: z.string().min(3).max(64).optional(),
   description: z.string().max(1000).optional(),
+  menuUrl: webLink.nullable().optional(),
+  websiteUrl: webLink.nullable().optional(),
+  instagram: instagramHandle.nullable().optional(),
 });
 
 export const autoPopulateSchema = z.object({

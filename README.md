@@ -52,7 +52,7 @@ Run pieces separately with `pnpm dev:api`, `pnpm dev:worker`, `pnpm dev:web`.
 ```bash
 pnpm test              # shared engine + API integration (real PostgreSQL, fresh test DB per run) + web unit
 pnpm typecheck && pnpm lint
-pnpm test:e2e          # Playwright + axe against the running stack; start the API with RATE_LIMIT_HOLDS=10000
+pnpm test:e2e          # Playwright + axe against the running stack; start the API with RATE_LIMIT_HOLDS=10000 RATE_LIMIT_LOGIN=1000 RATE_LIMIT_LOOKUP=1000
 pnpm --filter @tanco/api docs:generate   # regenerate docs/openapi.json + docs/api-reference.md (fails on undocumented routes)
 ```
 System-wide suites: `apps/api/test/system-tenant-isolation.test.ts` (RLS + every route with guessed ids),

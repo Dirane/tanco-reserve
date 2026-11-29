@@ -68,5 +68,6 @@ export function accentVars(accent: string | null | undefined): Record<string, st
     '--accent-hover': mix(base, [0, 0, 0], 0.12),
     '--accent-ink': ink,
     '--accent-soft': mix(base, [255, 255, 255], 0.88),
+    '--focus': base,
   };
 }

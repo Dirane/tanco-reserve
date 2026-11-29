@@ -15,7 +15,7 @@ export function QuoteBreakdown({ quote, compact }: { quote: Quote; compact?: boo
   const money = (n: number) => formatMoney(n, quote.currency);
   const terms = paymentTerms(quote);
   return (
-    <dl className={cn('tabular flex flex-col gap-1.5 text-sm', compact && 'text-[13px]')}>
+    <dl className={cn('tabular flex flex-col gap-1.5 text-sm', compact && 'text-sm')}>
       {quote.lines.map((l, i) => (
         <Row key={`${l.label}-${i}`} label={l.quantity > 1 && l.unit_minor > 0 ? t('line', { label: l.label, unit: money(l.unit_minor) }) : l.label} value={money(l.amount_minor)} />
       ))}
@@ -50,8 +50,8 @@ function SelectionLines({ selection, service }: { selection: Selection | null; s
       {selection ? (
         <>
           <p className="text-sm text-ink">{selection.when}</p>
-          {selection.detail && <p className="text-[13px] text-ink-muted">{selection.detail}</p>}
-          {selection.staff && <p className="text-[13px] text-ink-muted">{t('with', { name: selection.staff })}</p>}
+          {selection.detail && <p className="text-sm text-ink-muted">{selection.detail}</p>}
+          {selection.staff && <p className="text-sm text-ink-muted">{t('with', { name: selection.staff })}</p>}
         </>
       ) : (
         <p className="text-sm text-ink-muted">{t('nothingYet')}</p>
@@ -110,6 +110,7 @@ export function QuoteSummary({
           {quote && selection && <QuoteBreakdown quote={quote} />}
           {children}
           {cta}
+          {cta && !selection && <p className="text-center text-sm text-ink-muted">{t('chooseFirst')}</p>}
         </div>
       </aside>
       {/* Phone bottom bar */}
@@ -125,7 +126,7 @@ export function QuoteSummary({
             <ChevronUp size={18} aria-hidden="true" className={cn('shrink-0 transition-transform motion-reduce:transition-none', !open && 'rotate-180')} />
             <span className="min-w-0">
               <span className="block truncate text-sm font-semibold">{selection ? selection.when : service.name}</span>
-              <span className="tabular block text-[13px] text-ink-muted">
+              <span className="tabular block text-sm text-ink-muted">
                 {total ? (dueNow ? t('barTotalDue', { total, due: dueNow }) : t('barTotal', { total })) : t('nothingYet')}
               </span>
             </span>

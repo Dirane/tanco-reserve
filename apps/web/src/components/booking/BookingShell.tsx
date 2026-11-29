@@ -105,7 +105,7 @@ export function BookingShell({
           </footer>
         )}
         {embed && (
-          <p className="pb-3 text-center text-[11px] text-ink-subtle">
+          <p className="pb-3 text-center text-xs text-ink-subtle">
             {t.rich('poweredBy', { brand: (chunks) => <span className="font-semibold">{chunks}</span> })}
           </p>
         )}
