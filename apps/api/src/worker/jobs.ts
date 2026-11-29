@@ -8,6 +8,8 @@ export const QUEUES = {
   CALENDAR_SYNC: 'calendar-sync',
   EXPIRE_HOLDS: 'expire-holds',
   CLEANUP_IDEMPOTENCY: 'cleanup-idempotency',
+  /** One outbound webhook delivery attempt (docs/universal-design.md §8). */
+  WEBHOOK_DELIVER: 'webhook-deliver',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 

@@ -12,13 +12,17 @@ import { DatePager } from './DatePager';
 import { useAdminQuery, useBookings, useRestaurant } from './hooks';
 import { PageHeader, StatCard } from './PageHeader';
 import { useDateParam } from './useDateParam';
+import { useIndustry } from './universal/hooks';
+import { ServiceToday } from './universal/ServiceToday';
 
 const FILTERS = ['ALL', 'UPCOMING', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 
 export function TodayView() {
   const restaurant = useRestaurant();
+  const { isRestaurant } = useIndustry();
   if (restaurant.isPending) return <TodaySkeleton />;
   if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
+  if (!isRestaurant) return <ServiceToday zone={restaurant.data.timeZone} />;
   return <Today zone={restaurant.data.timeZone} />;
 }
 

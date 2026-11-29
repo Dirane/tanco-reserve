@@ -4,12 +4,13 @@ import { useTranslations } from 'next-intl';
 import { LayoutGrid } from 'lucide-react';
 import { formatTime, minutesOfDay } from '@/lib/format';
 import type { ReservationStatus, TimelineResponse } from '@/lib/types';
-import { EmptyState, ErrorState, LinkButton, Skeleton, STATUS_BAR, cn } from '@/components/ui';
+import { EmptyState, ErrorState, LinkButton, Skeleton, cn } from '@/components/ui';
 import { BookingDrawer } from './BookingDrawer';
 import { DatePager } from './DatePager';
 import { useAdminQuery, useBookings, useRestaurant } from './hooks';
 import { PageHeader } from './PageHeader';
 import { useDateParam } from './useDateParam';
+import { STATUS_BARS, useStatusLabel } from './universal/status';
 
 const HOUR_PX = 112;
 const LABEL_PX = 136;
@@ -24,7 +25,7 @@ export function TimelineView() {
 
 function Timeline({ zone }: { zone: string }) {
   const t = useTranslations('dashboard.timeline');
-  const ts = useTranslations('status');
+  const ts = useStatusLabel();
   const [date, setDate, today] = useDateParam(zone);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
@@ -75,7 +76,7 @@ function Timeline({ zone }: { zone: string }) {
       <ul className="mb-4 flex flex-wrap gap-3 text-xs" aria-label={t('legend')}>
         {LEGEND.map((s) => (
           <li key={s} className="flex items-center gap-1.5">
-            <span aria-hidden="true" className={cn('h-3 w-5 rounded border', STATUS_BAR[s])} />
+            <span aria-hidden="true" className={cn('h-3 w-5 rounded border', STATUS_BARS[s])} />
             {ts(s)}
           </li>
         ))}
@@ -131,7 +132,7 @@ function Timeline({ zone }: { zone: string }) {
                               style={{ left: left + 1, width: w }}
                               className={cn(
                                 'absolute inset-y-1.5 overflow-hidden rounded-lg border px-2 text-left text-xs font-semibold shadow-sm transition-[filter] hover:brightness-95',
-                                STATUS_BAR[b.status],
+                                STATUS_BARS[b.status],
                               )}
                               aria-label={t('barLabel', { name: b.guestName ?? ts(b.status), party: b.partySize, time: formatTime(b.start, zone), status: ts(b.status), table: tb.name })}
                             >

@@ -1,17 +1,23 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { Prisma, type User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
+import { restaurantTemplateV1, slugify, type SignupInput } from '@tanco/shared';
 import { PrismaService } from '../db/prisma.service';
 import { Errors } from '../common/errors';
 import { randomToken, safeEqual, sha256 } from '../common/crypto';
 import { env } from '../config/env';
+import { assertZone, isUniqueViolation } from '../admin/admin.util';
 import { EMAIL_SENDER, type EmailSender } from '../integrations/ports';
 import { AUTH_PROVIDER, type AuthProvider, type VerifiedIdentity } from './auth-provider';
-import type { AuthUser, MembershipView } from './types';
+import type { AuthUser, MembershipDetail, MembershipView } from './types';
 
 export const MFA_TTL_MS = 5 * 60 * 1000;
 export const MFA_MAX_ATTEMPTS = 5;
 const BAD_LOGIN = 'Invalid email or password';
+/** Same answer whether or not the email exists (no account enumeration beyond what login reveals). */
+const SIGNUP_REFUSED = 'We could not create an account with these details. If you already use Tanco Reserve, sign in instead.';
+export const BCRYPT_ROUNDS = 10;
 // Compared against when the email is unknown, so both paths take the same time.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
@@ -19,6 +25,13 @@ export interface SessionResponse {
   accessToken: string;
   user: AuthUser;
   memberships: MembershipView[];
+  /** Invited users sign in with a temporary password and must set their own first. */
+  mustChangePassword: boolean;
+}
+
+/** AuthGuard view of the caller: the public AuthUser plus flags the guard enforces. */
+export interface ResolvedUser extends AuthUser {
+  mustChangePassword: boolean;
 }
 
 /**
@@ -45,8 +58,16 @@ export class AuthService {
   async login(email: string, password: string): Promise<SessionResponse | { mfaRequired: true; challengeId: string }> {
     this.requireSimulated();
     const user = await this.prisma.system.user.findUnique({ where: { email } });
+    // Always run one bcrypt compare (unknown email, locked account, wrong password take the same time).
     const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-    if (!user || !user.passwordHash || !ok) throw Errors.unauthenticated(BAD_LOGIN);
+    const now = new Date();
+    if (user?.lockedUntil && user.lockedUntil > now) throw Errors.accountLocked(Math.ceil((user.lockedUntil.getTime() - now.getTime()) / 1000));
+    if (!user || !user.passwordHash || !ok) {
+      if (user) await this.recordFailedLogin(user, now);
+      throw Errors.unauthenticated(BAD_LOGIN);
+    }
+    if (user.failedLogins > 0 || user.lockedUntil)
+      await this.prisma.system.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil: null } });
 
     if (user.mfaEnabled) {
       const challengeId = randomToken(18);
@@ -86,8 +107,101 @@ export class AuthService {
     return this.session(user);
   }
 
+  /**
+   * Consecutive failures: after LOGIN_MAX_FAILURES the account locks for LOGIN_LOCK_MINUTES (423 ACCOUNT_LOCKED).
+   * The counter is incremented atomically; the lock resets it so the next window starts fresh.
+   */
+  private async recordFailedLogin(user: User, now: Date) {
+    const e = env();
+    const u = await this.prisma.system.user.update({ where: { id: user.id }, data: { failedLogins: { increment: 1 } } });
+    if (u.failedLogins >= e.LOGIN_MAX_FAILURES) {
+      const lockedUntil = new Date(now.getTime() + e.LOGIN_LOCK_MINUTES * 60_000);
+      await this.prisma.system.user.update({ where: { id: user.id }, data: { failedLogins: 0, lockedUntil } });
+      throw Errors.accountLocked(e.LOGIN_LOCK_MINUTES * 60);
+    }
+  }
+
+  /**
+   * Self-service onboarding (spec §3 step 1-2): DRAFT tenant + OWNER membership + booking rules with the
+   * chosen currency. The owner gets MFA on (spec §13: MFA required for tenant owners); this first session
+   * is returned directly so the setup wizard can continue.
+   */
+  async signup(input: SignupInput): Promise<SessionResponse> {
+    this.requireSimulated();
+    assertZone(input.timeZone);
+    // Hash first: the duplicate-email path costs the same as a successful signup.
+    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    const db = this.prisma.system;
+    if (await db.user.findUnique({ where: { email: input.email }, select: { id: true } })) throw Errors.policy(SIGNUP_REFUSED);
+
+    const base = slugify(input.businessName);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const slug = attempt === 0 ? base : attempt < 4 ? `${base}-${attempt + 1}` : `${base}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`;
+      if (await db.restaurant.findUnique({ where: { slug }, select: { id: true } })) continue;
+      try {
+        const user = await db.$transaction(async (tx) => {
+          const u = await tx.user.create({ data: { email: input.email, name: input.ownerName, passwordHash, mfaEnabled: true } });
+          const r = await tx.restaurant.create({
+            data: { slug, name: input.businessName, timeZone: input.timeZone, industry: input.industry, status: 'DRAFT', email: input.email, publicKey: `pk_${randomToken(18)}` },
+          });
+          await tx.membership.create({ data: { restaurantId: r.id, userId: u.id, role: 'OWNER' } });
+          const rules = restaurantTemplateV1.rules;
+          await tx.bookingRules.create({ data: { restaurantId: r.id, currency: input.currency, turnTimes: rules.turnTimes } });
+          await tx.auditLog.create({
+            data: {
+              restaurantId: r.id,
+              actorType: 'USER',
+              actorId: u.id,
+              action: 'tenant.signed_up',
+              entity: 'Restaurant',
+              entityId: r.id,
+              before: Prisma.JsonNull,
+              after: { slug, industry: input.industry, timeZone: input.timeZone, currency: input.currency, status: 'DRAFT' },
+            },
+          });
+          return u;
+        });
+        return this.session(user);
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+        const target = String((e as Prisma.PrismaClientKnownRequestError).meta?.target ?? '');
+        if (target.includes('email')) throw Errors.policy(SIGNUP_REFUSED);
+        // slug (or publicKey) raced: try the next candidate
+      }
+    }
+    throw Errors.policy('Could not choose a unique web address for this business, try a different name');
+  }
+
+  async mustChangePassword(userId: string) {
+    const u = await this.prisma.system.user.findUnique({ where: { id: userId }, select: { mustChangePassword: true } });
+    return u?.mustChangePassword ?? false;
+  }
+
+  /** Change the caller's own password (also clears mustChangePassword). */
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    this.requireSimulated();
+    const db = this.prisma.system;
+    const user = await db.user.findUnique({ where: { id: userId } });
+    if (!user) throw Errors.unauthenticated();
+    const ok = await bcrypt.compare(currentPassword, user.passwordHash ?? DUMMY_HASH);
+    if (!ok || !user.passwordHash) throw Errors.policy('Your current password is not correct', { field: 'currentPassword' });
+    if (newPassword.toLowerCase() === user.email.toLowerCase()) throw Errors.validation([{ path: 'newPassword', message: 'Do not use your email address as password' }]);
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    await db.$transaction(async (tx) => {
+      // Revoke every token issued before this second; the caller gets a fresh session below.
+      const tokensValidAfter = new Date(Math.floor(Date.now() / 1000) * 1000);
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, failedLogins: 0, lockedUntil: null, tokensValidAfter } });
+      const ms = await tx.membership.findMany({ where: { userId }, select: { restaurantId: true } });
+      if (ms.length)
+        await tx.auditLog.createMany({
+          data: ms.map((m) => ({ restaurantId: m.restaurantId, actorType: 'USER', actorId: userId, action: 'user.password_changed', entity: 'User', entityId: userId, before: Prisma.JsonNull, after: Prisma.JsonNull })),
+        });
+    });
+    return this.session({ ...user, mustChangePassword: false });
+  }
+
   /** Map a verified token to a local user (null if there is none). */
-  async resolveUser(identity: VerifiedIdentity): Promise<AuthUser | null> {
+  async resolveUser(identity: VerifiedIdentity): Promise<ResolvedUser | null> {
     const db = this.prisma.system;
     let user = identity.userId
       ? await db.user.findUnique({ where: { id: identity.userId } })
@@ -100,7 +214,10 @@ export class AuthService {
       if (byEmail && !byEmail.externalId)
         user = await db.user.update({ where: { id: byEmail.id }, data: { externalId: identity.externalId } });
     }
-    return user ? { id: user.id, email: user.email, name: user.name } : null;
+    if (!user) return null;
+    // Revoked: issued before the last password change.
+    if (user.tokensValidAfter && (identity.issuedAt === undefined || identity.issuedAt * 1000 < user.tokensValidAfter.getTime())) return null;
+    return { id: user.id, email: user.email, name: user.name, mustChangePassword: user.mustChangePassword };
   }
 
   async verifyToken(token: string) {
@@ -116,9 +233,32 @@ export class AuthService {
     return rows.map((m) => ({ restaurantId: m.restaurantId, restaurantName: m.restaurant.name, slug: m.restaurant.slug, role: m.role }));
   }
 
-  private async session(user: { id: string; email: string; name: string }): Promise<SessionResponse> {
+  /** Tenant switcher data for /v1/auth/me (adds name, industry and status). */
+  async membershipDetails(userId: string): Promise<MembershipDetail[]> {
+    const rows = await this.prisma.system.membership.findMany({
+      where: { userId },
+      include: { restaurant: { select: { name: true, slug: true, industry: true, status: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((m) => ({
+      restaurantId: m.restaurantId,
+      restaurantName: m.restaurant.name,
+      name: m.restaurant.name,
+      slug: m.restaurant.slug,
+      role: m.role,
+      industry: m.restaurant.industry,
+      status: m.restaurant.status,
+    }));
+  }
+
+  private async session(user: { id: string; email: string; name: string; mustChangePassword?: boolean }): Promise<SessionResponse> {
     const accessToken = await this.provider.issueToken(user);
-    return { accessToken, user: { id: user.id, email: user.email, name: user.name }, memberships: await this.memberships(user.id) };
+    return {
+      accessToken,
+      user: { id: user.id, email: user.email, name: user.name },
+      memberships: await this.memberships(user.id),
+      mustChangePassword: user.mustChangePassword ?? false,
+    };
   }
 
   private hashCode(challengeId: string, code: string) {

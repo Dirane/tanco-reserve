@@ -159,6 +159,8 @@ model User {
   mustChangePassword Boolean      @default(false)
   failedLogins       Int          @default(0)
   lockedUntil        DateTime?    @db.Timestamptz(3)
+  /// Tokens issued before this instant are rejected (a password change revokes old sessions).
+  tokensValidAfter   DateTime?    @db.Timestamptz(3)
   createdAt          DateTime     @default(now()) @db.Timestamptz(3)
   memberships        Membership[]
 }

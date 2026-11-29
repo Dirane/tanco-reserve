@@ -9,6 +9,7 @@ import { QUEUES, SCHEDULES, type CalendarSyncJob, type OutboxEventJob, type Queu
 import { MaintenanceService } from './maintenance.service';
 import { OutboxRelayService } from './outbox-relay.service';
 import { PgBossService } from './pg-boss.service';
+import { WebhookDeliveryService, type WebhookDeliverJob } from './webhook-delivery.service';
 
 /** Relay poll interval (OUTBOX_RELAY_INTERVAL_MS, default 2000) and pg-boss poll (WORKER_POLL_SECONDS, default 2). */
 const relayIntervalMs = () => Number(process.env.OUTBOX_RELAY_INTERVAL_MS || 2000);
@@ -32,6 +33,7 @@ export class WorkerRunner implements OnApplicationShutdown {
     @Inject(CalendarSyncService) private readonly calendar: CalendarSyncService,
     @Inject(HoldExpiryService) private readonly holds: HoldExpiryService,
     @Inject(MaintenanceService) private readonly maintenance: MaintenanceService,
+    @Inject(WebhookDeliveryService) private readonly webhooks: WebhookDeliveryService,
   ) {}
 
   async start() {
@@ -54,6 +56,9 @@ export class WorkerRunner implements OnApplicationShutdown {
       const n = await this.maintenance.cleanupIdempotencyKeys();
       if (n) this.log.log(`deleted ${n} idempotency key(s)`);
     });
+    await work<WebhookDeliverJob>(QUEUES.WEBHOOK_DELIVER, async (j) => {
+      await this.webhooks.deliver(j.deliveryId);
+    });
     for (const [name, cron] of Object.entries(SCHEDULES)) await boss.schedule(name, cron!, {}, { tz: 'UTC' });
 
     // Holds should not wait up to a minute for the first cron tick after a restart.
@@ -68,6 +73,8 @@ export class WorkerRunner implements OnApplicationShutdown {
     try {
       const n = await this.relay.drain();
       if (n) this.log.log(`relayed ${n} outbox event(s)`);
+      // Webhook retries, test events and replays become due here (deliveries carry nextAttemptAt).
+      await this.webhooks.enqueueDue();
     } catch (e) {
       this.log.error(`outbox relay failed: ${String((e as Error)?.message ?? e)}`);
     } finally {

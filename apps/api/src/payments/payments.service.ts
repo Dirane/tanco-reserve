@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { Payment, Reservation } from '@prisma/client';
 import { env } from '../config/env';
 import { PrismaService, type Tx } from '../db/prisma.service';
+import { APPROVAL_HOURS } from '@tanco/shared';
 import { Errors } from '../common/errors';
 import { randomToken } from '../common/crypto';
 import { OutboxService } from '../core/outbox.service';
@@ -13,6 +14,7 @@ export type WebhookOutcome =
   | 'ignored_unknown_session'
   | 'duplicate'
   | 'confirmed'
+  | 'awaiting_approval'
   | 'already_confirmed'
   | 'refunded_late_payment'
   | 'payment_failed'
@@ -60,6 +62,8 @@ export class PaymentsService {
     manageToken: string;
     partySize: number;
     customerEmail?: string | null;
+    /** Checkout line description; defaults to the restaurant deposit wording. */
+    description?: string;
   }) {
     const base = env().PUBLIC_BOOKING_URL;
     const session = await this.provider.createCheckout({
@@ -68,7 +72,7 @@ export class PaymentsService {
       paymentId: args.payment.id,
       amountMinor: args.payment.amountMinor,
       currency: args.payment.currency,
-      description: `Deposit for ${args.partySize} guests at ${args.restaurant.name}`,
+      description: args.description ?? `Deposit for ${args.partySize} guests at ${args.restaurant.name}`,
       customerEmail: args.customerEmail,
       successUrl: `${base}/manage/${args.manageToken}?paid=1`,
       cancelUrl: `${base}/${args.restaurant.slug}?payment=cancelled`,
@@ -171,21 +175,32 @@ export class PaymentsService {
     await this.audit.record(tx, payment.restaurantId, SYSTEM_ACTOR, 'payment.succeeded', 'Payment', payment.id, { status: payment.status }, { status: 'SUCCEEDED' });
 
     if (reservation.status === 'PENDING_PAYMENT' || reservation.status === 'HELD') {
-      // Even if the hold time has passed, the table is still allocated until the reservation
-      // is actually EXPIRED, so confirming is safe.
-      const after = await this.state.transition(tx, reservation, 'CONFIRMED', SYSTEM_ACTOR, {
-        reason: 'deposit paid',
-        extra: { holdExpiresAt: null },
-      });
+      // Even if the hold time has passed, the inventory is still allocated until the reservation
+      // is actually EXPIRED, so confirming is safe. Services that need approval wait for staff.
+      const service = reservation.serviceId
+        ? await tx.service.findUnique({ where: { id: reservation.serviceId }, select: { requiresApproval: true } })
+        : null;
+      const now = new Date();
+      const after = service?.requiresApproval
+        ? await this.state.transition(tx, reservation, 'PENDING_APPROVAL', SYSTEM_ACTOR, {
+            reason: 'payment received, awaiting approval',
+            now,
+            extra: { holdExpiresAt: null, approvalExpiresAt: new Date(now.getTime() + APPROVAL_HOURS * 3_600_000) },
+          })
+        : await this.state.transition(tx, reservation, 'CONFIRMED', SYSTEM_ACTOR, {
+            reason: 'deposit paid',
+            now,
+            extra: { holdExpiresAt: null },
+          });
       await this.outbox.emit(tx, payment.restaurantId, 'payment.succeeded.v1', {
         reservationId: reservation.id,
         paymentId: payment.id,
         amountMinor: payment.amountMinor,
         version: after.version,
       });
-      return 'confirmed';
+      return after.status === 'CONFIRMED' ? 'confirmed' : 'awaiting_approval';
     }
-    if (reservation.status === 'CONFIRMED' || reservation.status === 'SEATED' || reservation.status === 'COMPLETED') {
+    if (['CONFIRMED', 'SEATED', 'CHECKED_IN', 'COMPLETED', 'PENDING_APPROVAL'].includes(reservation.status)) {
       await this.outbox.emit(tx, payment.restaurantId, 'payment.succeeded.v1', {
         reservationId: reservation.id,
         paymentId: payment.id,
@@ -194,7 +209,7 @@ export class PaymentsService {
       });
       return 'already_confirmed';
     }
-    // EXPIRED / CANCELLED / NO_SHOW: the table may be gone. Never confirm; give the money back.
+    // EXPIRED / CANCELLED / NO_SHOW / REJECTED: the inventory may be gone. Never confirm; give the money back.
     await this.refundIfPaid(tx, reservation.id, `payment received after booking was ${reservation.status.toLowerCase()}`);
     return 'refunded_late_payment';
   }

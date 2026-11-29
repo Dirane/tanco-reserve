@@ -16,7 +16,7 @@ import {
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { isExclusionViolation } from '../db/pg-errors';
 import { AppError, Errors } from '../common/errors';
-import { randomToken, safeEqual } from '../common/crypto';
+import { randomToken } from '../common/crypto';
 import { requestHash } from '../common/idempotency';
 import { AllocationService } from '../core/allocation.service';
 import { AuditService, GUEST_ACTOR, SYSTEM_ACTOR } from '../core/audit.service';
@@ -24,6 +24,9 @@ import { BookingContextService } from '../core/booking-context.service';
 import { OutboxService } from '../core/outbox.service';
 import { ReservationStateService } from '../core/reservation-state.service';
 import { PaymentsService } from '../payments/payments.service';
+import { ServiceBookingService } from '../booking/service-booking.service';
+import { TenantResolver, type PublicCaller } from '../booking/tenant-resolver.service';
+import { toPublicService } from '../booking/booking.util';
 import { AvailabilityCache, availabilityToken } from './availability-cache';
 import { buildIcs, icsUidFor } from './ics';
 import { bookingReference, depositFor, manageUrl, selfService, toPublicBooking, type ReservationWithRelations } from './mappers';
@@ -51,43 +54,33 @@ export class PublicService {
     private readonly outbox: OutboxService,
     private readonly payments: PaymentsService,
     private readonly cache: AvailabilityCache,
+    private readonly tenants: TenantResolver,
+    private readonly services: ServiceBookingService,
   ) {}
 
   /* ---------------- resolution (system client: slug / token lookups only) ---------------- */
 
-  /** If the widget sent X-Tanco-Public-Key it must belong to this restaurant (else 404, never 403). */
-  private checkKey(r: Restaurant, publicKey?: string) {
-    if (publicKey !== undefined && !safeEqual(publicKey, r.publicKey)) throw Errors.notFound('Restaurant');
+  /* Resolution delegates to TenantResolver: public key (404 when foreign) + embed origin (403). */
+
+  async restaurantBySlug(slug: string, caller: PublicCaller = {}) {
+    return this.tenants.bySlug(slug, caller);
   }
 
-  async restaurantBySlug(slug: string, publicKey?: string) {
-    const r = await this.prisma.system.restaurant.findUnique({ where: { slug } });
-    if (!r) throw Errors.notFound('Restaurant');
-    this.checkKey(r, publicKey);
-    return r;
+  async liveRestaurantBySlug(slug: string, caller: PublicCaller = {}) {
+    return this.tenants.liveBySlug(slug, caller);
   }
 
-  async liveRestaurantBySlug(slug: string, publicKey?: string) {
-    const r = await this.restaurantBySlug(slug, publicKey);
-    if (r.status !== 'LIVE') throw Errors.notLive();
-    return r;
-  }
-
-  async restaurantByHoldToken(holdToken: string, publicKey?: string) {
-    const res = await this.prisma.system.reservation.findUnique({ where: { holdToken }, select: { restaurantId: true } });
-    if (!res) throw Errors.notFound('Hold');
-    const r = await this.prisma.system.restaurant.findUniqueOrThrow({ where: { id: res.restaurantId } });
-    this.checkKey(r, publicKey);
-    return r;
+  async restaurantByHoldToken(holdToken: string, caller: PublicCaller = {}) {
+    return this.tenants.byHoldToken(holdToken, caller);
   }
 
   /**
    * Restaurant for POST /bookings. The hold token is cleared once a booking is confirmed, so an
    * Idempotency-Key replay is resolved through its stored key row instead (scope + key + body hash).
    */
-  async restaurantForBooking(holdToken: string, publicKey: string | undefined, key: string | undefined, body: unknown) {
+  async restaurantForBooking(holdToken: string, caller: PublicCaller, key: string | undefined, body: unknown) {
     try {
-      return await this.restaurantByHoldToken(holdToken, publicKey);
+      return await this.restaurantByHoldToken(holdToken, caller);
     } catch (e) {
       if (!key || !(e instanceof AppError) || e.code !== 'NOT_FOUND') throw e;
       const rows = await this.prisma.system.idempotencyKey.findMany({
@@ -99,8 +92,7 @@ export class PublicService {
       const row = rows.find((x) => x.requestHash === hash) ?? rows[0];
       if (!row) throw e;
       const r = await this.prisma.system.restaurant.findUniqueOrThrow({ where: { id: row.restaurantId } });
-      this.checkKey(r, publicKey);
-      return r;
+      return this.tenants.check(r, caller);
     }
   }
 
@@ -108,21 +100,36 @@ export class PublicService {
     return Errors.notLive();
   }
 
-  async restaurantByManageToken(manageToken: string, publicKey?: string) {
-    const res = await this.prisma.system.reservation.findUnique({ where: { manageToken }, select: { restaurantId: true } });
-    if (!res) throw Errors.notFound('Booking');
-    const r = await this.prisma.system.restaurant.findUniqueOrThrow({ where: { id: res.restaurantId } });
-    this.checkKey(r, publicKey);
-    return r;
+  async restaurantByManageToken(manageToken: string, caller: PublicCaller = {}) {
+    return (await this.tenants.byManageToken(manageToken, caller)).restaurant;
+  }
+
+  /** Restaurant plus whether the booking is a service (universal) booking. */
+  manageTarget(manageToken: string, caller: PublicCaller = {}) {
+    return this.tenants.byManageToken(manageToken, caller);
   }
 
   /* ---------------- catalog & availability ---------------- */
 
-  async catalog(slug: string, publicKey?: string) {
-    const r = await this.restaurantBySlug(slug, publicKey);
-    const { areas, rules } = await this.prisma.tenantTx(r.id, async (tx) => ({
+  async catalog(slug: string, caller: PublicCaller = {}) {
+    const r = await this.restaurantBySlug(slug, caller);
+    const { areas, rules, services } = await this.prisma.tenantTx(r.id, async (tx) => ({
       areas: await tx.area.findMany({ where: { onlineBookable: true }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
       rules: await tx.bookingRules.findUnique({ where: { restaurantId: r.id } }),
+      services: await tx.service.findMany({
+        // Only services a customer can actually book: session services need a future scheduled
+        // session, every other model needs at least one active linked resource.
+        where: {
+          active: true,
+          onlineBookable: true,
+          OR: [
+            { model: { not: 'CAPACITY_SESSION' }, links: { some: { resource: { active: true } } } },
+            { model: 'CAPACITY_SESSION', sessions: { some: { status: 'SCHEDULED', startAt: { gt: new Date() } } } },
+          ],
+        },
+        include: { links: { include: { resource: { include: { hours: true } } } } },
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      }),
     }));
     return {
       restaurant: {
@@ -135,7 +142,11 @@ export class PublicService {
         status: r.status,
         accent_color: r.accentColor,
         logo_url: r.logoUrl,
+        industry: r.industry,
       },
+      booking_model: r.industry === 'restaurant' ? 'TABLE_PARTY' : 'SERVICES',
+      embed_origins: r.allowedOrigins,
+      services: services.map(toPublicService),
       areas: areas.map((a) => ({ id: a.id, name: a.name })),
       rules: rules
         ? {
@@ -157,8 +168,8 @@ export class PublicService {
     return slots.map(({ tableId: _hidden, ...s }) => ({ ...s, availability_token: availabilityToken(restaurantId, s.start, partySize) }));
   }
 
-  async availability(q: AvailabilityQuery, publicKey?: string) {
-    const r = await this.liveRestaurantBySlug(q.tenant, publicKey);
+  async availability(q: AvailabilityQuery, caller: PublicCaller = {}) {
+    const r = await this.liveRestaurantBySlug(q.tenant, caller);
     const cached = this.cache.get<object>(r.id, q.date, q.party_size, q.area_id);
     if (cached) return cached;
     const result = await this.prisma.tenantTx(r.id, async (tx) =>
@@ -310,7 +321,6 @@ export class PublicService {
         await this.state.transition(tx, held, 'EXPIRED', SYSTEM_ACTOR, { reason: 'hold expired', now });
         return { expired: true as const, date: this.localDateOf(held.startAt, r.timeZone) };
       }
-      const rules = await this.ctx.rules(tx, rid);
       const guest = await this.upsertGuest(tx, rid, input.guest);
       const extra: Prisma.ReservationUncheckedUpdateManyInput = {
         guestId: guest.id,
@@ -318,6 +328,15 @@ export class PublicService {
         consentVersion: input.consent_version,
         source,
       };
+      // A claimed waitlist offer is BOOKED in the same transaction.
+      await tx.waitlistEntry.updateMany({ where: { offerReservationId: held.id, status: 'OFFERED' }, data: { status: 'BOOKED' } });
+      if (held.serviceId) {
+        const done = await this.services.confirmHeld(tx, held, extra, input.custom_fields, now);
+        return { expired: false as const, ...done, guest };
+      }
+      if (input.custom_fields && Object.keys(input.custom_fields).length)
+        throw Errors.validation([{ path: 'custom_fields', message: 'This booking has no intake fields' }]);
+      const rules = await this.ctx.rules(tx, rid);
       const deposit = depositFor(rules, held.partySize);
       if (deposit) {
         const after = await this.state.transition(tx, held, 'PENDING_PAYMENT', GUEST_ACTOR, {
@@ -325,17 +344,18 @@ export class PublicService {
           extra: { ...extra, holdExpiresAt: new Date(now.getTime() + PAYMENT_HOLD_MINUTES * 60_000) },
         });
         const payment = await this.payments.createPendingPayment(tx, after, deposit.amount_minor, deposit.currency);
-        return { expired: false as const, reservation: after, guest, payment };
+        return { expired: false as const, reservation: after, guest, payment, serviceName: null };
       }
       const after = await this.state.transition(tx, held, 'CONFIRMED', GUEST_ACTOR, { now, extra: { ...extra, holdExpiresAt: null } });
-      return { expired: false as const, reservation: after, guest, payment: null };
+      return { expired: false as const, reservation: after, guest, payment: null, serviceName: null };
     });
 
     if (out.expired) {
       this.cache.invalidate(rid, out.date);
+      this.services.invalidate(rid);
       throw Errors.holdExpired();
     }
-    const { reservation, guest, payment } = out;
+    const { reservation, guest, payment, serviceName } = out;
     let checkoutUrl: string | undefined;
     if (payment) {
       const session = await this.payments.startCheckout({
@@ -344,10 +364,11 @@ export class PublicService {
         manageToken: reservation.manageToken,
         partySize: reservation.partySize,
         customerEmail: guest.email,
+        ...(serviceName ? { description: `${serviceName} at ${r.name}` } : {}),
       });
       checkoutUrl = session.checkoutUrl;
     }
-    const booking = await this.loadBooking(r, reservation.manageToken);
+    const booking = reservation.serviceId ? await this.services.loadBooking(r, reservation.manageToken) : await this.loadBooking(r, reservation.manageToken);
     return {
       status: reservation.status,
       booking,

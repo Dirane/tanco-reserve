@@ -1,0 +1,48 @@
+# Production-like stack for staging or a single host. Secrets come from an .env.production file
+# (never committed). In AWS the same images run on ECS Fargate (see infra/README.md).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes: [pgdata:/var/lib/postgresql/data, ./scripts:/scripts:ro]
+    healthcheck: { test: ['CMD-SHELL', 'pg_isready -U postgres'], interval: 5s, retries: 20 }
+
+  migrate:
+    build: { context: ., dockerfile: apps/api/Dockerfile, target: migrate }
+    env_file: .env.production
+    depends_on: { db: { condition: service_healthy } }
+    restart: 'no'
+
+  api:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    env_file: .env.production
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    ports: ['3001:3001']
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+
+  worker:
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+    command: ['node', 'dist/main.worker.js']
+    env_file: .env.production
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args: { NEXT_PUBLIC_API_URL: '${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL}' }
+    ports: ['3000:3000']
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, /app/apps/web/.next/cache]
+
+volumes:
+  pgdata:

@@ -6,10 +6,12 @@ import { CalendarPlus, CalendarSync, Phone, XCircle } from 'lucide-react';
 import { apiFetch, buildUrl, isApiError } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import type { PublicBooking, Slot } from '@/lib/types';
+import { isServiceBooking } from '@/lib/types-public';
 import { Alert, Button, EmptyState, ErrorState, LinkButton, PageSpinner, Textarea } from '@/components/ui';
 import { BookingSummaryCard } from './Confirmation';
 import { useCatalog, usePublicBooking } from './hooks';
 import { SlotPicker, type SlotQuery } from './SlotPicker';
+import { ServiceManage } from './universal/ServiceManage';
 
 type Mode = 'view' | 'reschedule' | 'cancel';
 
@@ -22,6 +24,7 @@ export function ManageBooking({ token, paid }: { token: string; paid: boolean })
     if (isApiError(q.error, 'NOT_FOUND')) return <EmptyState title={t('notFoundTitle')} description={t('notFoundBody')} />;
     return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   }
+  if (isServiceBooking(q.data)) return <ServiceManage token={token} booking={q.data} paid={paid} />;
   return <Manage token={token} booking={q.data} paid={paid} />;
 }
 

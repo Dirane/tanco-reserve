@@ -1,9 +1,10 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { DateTime } from 'luxon';
-import { guestPatchSchema, inviteMemberSchema } from '@tanco/shared';
-import { PrismaService } from '../db/prisma.service';
+import { guestPatchSchema, inviteMemberSchema, memberRoleSchema } from '@tanco/shared';
+import { PrismaService, type Tx } from '../db/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { Errors } from '../common/errors';
 import { parse } from '../common/zod';
@@ -16,6 +17,17 @@ import type { AuthUser, TenantContext } from '../auth/types';
 import { escapeHtml } from '../auth/auth.service';
 import { assertDateRange, reference, todayIn } from './admin.util';
 import { auditQuerySchema, guestsQuerySchema, rangeQuerySchema } from './schemas';
+
+const COUNTED = ['CONFIRMED', 'SEATED', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW'];
+const HONOURED = ['CONFIRMED', 'SEATED', 'CHECKED_IN', 'COMPLETED'];
+
+interface ServiceRow {
+  serviceId: string | null;
+  name: string | null;
+  bookings: bigint;
+  quantity: bigint;
+  revenue: bigint;
+}
 
 interface DayRow {
   day: string;
@@ -99,8 +111,10 @@ export class StaffController {
   /**
    * Daily booking totals by the restaurant's local calendar day. "startAt" is timestamptz, so
    * "startAt" AT TIME ZONE <restaurant tz> gives the local wall-clock time.
-   * bookings = confirmed/seated/completed/cancelled/no-show (holds, unpaid and expired excluded);
-   * covers = guests of bookings that were (or will be) honoured.
+   * bookings = confirmed/seated/checked-in/completed/cancelled/no-show (holds, unpaid, pending approval,
+   * rejected and expired excluded); covers = guests/seats/units of bookings that were (or will be) honoured.
+   * Also: byService (revenue = frozen quote total, else priceMinor), bySource, cancellationRate, noShowRate,
+   * avgLeadTimeHours (booking created -> start, walk-ins excluded).
    */
   @Get('reports/bookings')
   @Roles('OWNER', 'MANAGER')
@@ -110,26 +124,43 @@ export class StaffController {
     const to = q.to ?? todayIn(zone);
     const from = q.from ?? DateTime.fromISO(to).minus({ days: 29 }).toISODate()!;
     assertDateRange(from, to);
-    const rows = await this.prisma.tenantTx(t.restaurantId, (tx) =>
-      tx.$queryRaw<DayRow[]>`
+    const rid = t.restaurantId;
+    const { rows, services, sources, lead } = await this.prisma.tenantTx(rid, async (tx) => {
+      const rows = await tx.$queryRaw<DayRow[]>`
         WITH days AS (
           SELECT to_char(d, 'YYYY-MM-DD') AS day FROM generate_series(${from}::date, ${to}::date, interval '1 day') AS d
         ), r AS (
           SELECT to_char(("startAt" AT TIME ZONE ${zone})::date, 'YYYY-MM-DD') AS day, status, source, "partySize"
             FROM "Reservation"
            WHERE "restaurantId" = ${t.restaurantId}
-             AND status IN ('CONFIRMED','SEATED','COMPLETED','CANCELLED','NO_SHOW')
+             AND status::text = ANY(${COUNTED})
              AND ("startAt" AT TIME ZONE ${zone})::date BETWEEN ${from}::date AND ${to}::date
         )
         SELECT days.day,
                count(r.status) AS bookings,
-               coalesce(sum(r."partySize") FILTER (WHERE r.status IN ('CONFIRMED','SEATED','COMPLETED')), 0) AS covers,
+               coalesce(sum(r."partySize") FILTER (WHERE r.status::text = ANY(${HONOURED})), 0) AS covers,
                count(*) FILTER (WHERE r.status = 'CANCELLED') AS cancellations,
                count(*) FILTER (WHERE r.status = 'NO_SHOW') AS "noShows",
                count(*) FILTER (WHERE r.source IN ('WIDGET','HOSTED')) AS online
           FROM days LEFT JOIN r ON r.day = days.day
-         GROUP BY days.day ORDER BY days.day`,
-    );
+         GROUP BY days.day ORDER BY days.day`;
+      const inRange = Prisma.sql`r."restaurantId" = ${rid} AND r.status::text = ANY(${COUNTED})
+             AND (r."startAt" AT TIME ZONE ${zone})::date BETWEEN ${from}::date AND ${to}::date`;
+      const services = await tx.$queryRaw<ServiceRow[]>`
+        SELECT r."serviceId", s.name, count(*) AS bookings,
+               coalesce(sum(r."partySize") FILTER (WHERE r.status::text = ANY(${HONOURED})), 0) AS quantity,
+               coalesce(sum(coalesce((r.quote->>'total_minor')::bigint, r."priceMinor"::bigint, 0)) FILTER (WHERE r.status::text = ANY(${HONOURED})), 0) AS revenue
+          FROM "Reservation" r LEFT JOIN "Service" s ON s.id = r."serviceId"
+         WHERE ${inRange}
+         GROUP BY r."serviceId", s.name
+         ORDER BY count(*) DESC, s.name NULLS LAST`;
+      const sources = await tx.$queryRaw<{ source: string; bookings: bigint }[]>`
+        SELECT r.source::text AS source, count(*) AS bookings FROM "Reservation" r WHERE ${inRange} GROUP BY r.source ORDER BY count(*) DESC, r.source`;
+      const [lead] = await tx.$queryRaw<{ hours: number | null }[]>`
+        SELECT (avg(extract(epoch FROM (r."startAt" - r."createdAt"))) / 3600)::float8 AS hours
+          FROM "Reservation" r WHERE ${inRange} AND r.source <> 'WALK_IN' AND r."startAt" > r."createdAt"`;
+      return { rows, services, sources, lead };
+    });
     const days = rows.map((d) => ({
       day: d.day,
       bookings: Number(d.bookings),
@@ -142,6 +173,17 @@ export class StaffController {
     const totals = { bookings: sum('bookings'), covers: sum('covers'), cancellations: sum('cancellations'), noShows: sum('noShows'), online: sum('online') };
     const honourable = totals.bookings - totals.cancellations;
     const noShowRate = honourable > 0 ? Math.round((totals.noShows / honourable) * 1000) / 1000 : 0;
+    const cancellationRate = totals.bookings > 0 ? Math.round((totals.cancellations / totals.bookings) * 1000) / 1000 : 0;
+    const byService = services.map((r) => ({
+      serviceId: r.serviceId,
+      name: r.name ?? 'Table reservations',
+      bookings: Number(r.bookings),
+      quantity: Number(r.quantity),
+      covers: Number(r.quantity),
+      revenueMinor: Number(r.revenue),
+    }));
+    const bySource = sources.map((r) => ({ source: r.source, bookings: Number(r.bookings) }));
+    const avgLeadTimeHours = lead?.hours == null ? null : Math.round(lead.hours * 10) / 10;
 
     if (q.format === 'csv') {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -149,7 +191,7 @@ export class StaffController {
       const lines = ['day,bookings,covers,cancellations,noShows,online', ...days.map((d) => [d.day, d.bookings, d.covers, d.cancellations, d.noShows, d.online].join(','))];
       return lines.join('\n') + '\n';
     }
-    return { from, to, totals: { ...totals, noShowRate }, days };
+    return { from, to, totals: { ...totals, noShowRate }, days, byService, bySource, cancellationRate, noShowRate, avgLeadTimeHours };
   }
 
   /* ---------- Members ---------- */
@@ -172,7 +214,8 @@ export class StaffController {
       let user = await tx.user.findUnique({ where: { email: input.email } });
       const isNew = !user;
       if (!user) {
-        user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash: await bcrypt.hash(tempPassword, 10) } });
+        // Temporary password: every admin route answers 403 PASSWORD_CHANGE_REQUIRED until the user sets their own.
+        user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash: await bcrypt.hash(tempPassword, 10), mustChangePassword: true } });
       } else if (await tx.membership.findFirst({ where: { restaurantId: t.restaurantId, userId: user.id } })) {
         throw Errors.policy('This person is already a member of this restaurant');
       }
@@ -184,7 +227,7 @@ export class StaffController {
 
     const login = `${env().WEB_ORIGIN.replace(/\/+$/, '')}/login`;
     const name = t.restaurant.name;
-    const pw = result.isNew ? `\nTemporary password: ${tempPassword}\nPlease change it after you sign in.` : '\nSign in with your existing password.';
+    const pw = result.isNew ? `\nTemporary password: ${tempPassword}\nYou will be asked to choose your own password when you sign in.` : '\nSign in with your existing password.';
     await this.email.send({
       restaurantId: t.restaurantId,
       to: result.member.email,
@@ -193,10 +236,37 @@ export class StaffController {
       html:
         `<p>Hi ${escapeHtml(input.name)},</p><p>${escapeHtml(u.name)} added you to <strong>${escapeHtml(name)}</strong> as ${input.role}.</p>` +
         `<p><a href="${login}">Sign in</a> with <strong>${escapeHtml(result.member.email)}</strong>.</p>` +
-        (result.isNew ? `<p>Temporary password: <code>${tempPassword}</code><br>Please change it after you sign in.</p>` : '<p>Use your existing password.</p>'),
+        (result.isNew ? `<p>Temporary password: <code>${tempPassword}</code><br>You will be asked to choose your own password when you sign in.</p>` : '<p>Use your existing password.</p>'),
       tags: { type: 'member.invited' },
     });
     return result.member;
+  }
+
+  /**
+   * Lock the tenant's owner memberships, then check the last-owner rule, so two owners demoting or
+   * removing each other concurrently cannot leave the business without an owner.
+   */
+  private async ownerCount(tx: Tx, restaurantId: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM "Membership" WHERE "restaurantId" = ${restaurantId} AND role = 'OWNER' FOR UPDATE`;
+    return rows.length;
+  }
+
+  @Patch('members/:id')
+  @Roles('OWNER')
+  changeRole(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    const { role } = parse(memberRoleSchema, body);
+    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
+      const m = await tx.membership.findFirst({ where: { id, restaurantId: t.restaurantId }, include: { user: true } });
+      if (!m) throw Errors.notFound('Member');
+      if (m.userId === u.id) throw Errors.policy('You cannot change your own role; ask another owner');
+      const view = (r: typeof role) => ({ id: m.id, userId: m.userId, name: m.user.name, email: m.user.email, role: r });
+      if (m.role === role) return view(role);
+      if (m.role === 'OWNER' && (await this.ownerCount(tx, t.restaurantId)) <= 1) throw Errors.policy('A business must keep at least one owner');
+      await tx.membership.update({ where: { id }, data: { role } });
+      await this.audit.record(tx, t.restaurantId, actorOf(u), 'member.role_changed', 'Membership', id, { userId: m.userId, role: m.role }, { userId: m.userId, role });
+      return view(role);
+    });
   }
 
   @Delete('members/:id')
@@ -206,10 +276,8 @@ export class StaffController {
     return this.prisma.tenantTx(t.restaurantId, async (tx) => {
       const m = await tx.membership.findFirst({ where: { id, restaurantId: t.restaurantId }, include: { user: true } });
       if (!m) throw Errors.notFound('Member');
-      if (m.role === 'OWNER') {
-        const owners = await tx.membership.count({ where: { restaurantId: t.restaurantId, role: 'OWNER' } });
-        if (owners <= 1) throw Errors.policy('A restaurant must keep at least one owner');
-      }
+      if (m.role === 'OWNER' && (await this.ownerCount(tx, t.restaurantId)) <= 1) throw Errors.policy('A restaurant must keep at least one owner');
+      if (m.userId === u.id) throw Errors.policy('You cannot remove yourself; ask another owner');
       await tx.membership.delete({ where: { id } });
       await this.audit.record(tx, t.restaurantId, actorOf(u), 'member.removed', 'Membership', id, { userId: m.userId, email: m.user.email, role: m.role }, undefined);
     });

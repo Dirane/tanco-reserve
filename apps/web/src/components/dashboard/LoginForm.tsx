@@ -8,8 +8,16 @@ import { isApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Logo } from '@/components/Logo';
 import { Alert, Button, Input } from '@/components/ui';
+import { useDT } from './universal/i18n';
+import { lockedUntilFrom, useCountdown } from './universal/lockout';
 
 type Step = 'credentials' | 'mfa' | 'restaurant';
+
+function formatCountdown(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export function LoginForm({ next }: { next: string }) {
   const t = useTranslations('login');
@@ -24,6 +32,10 @@ export function LoginForm({ next }: { next: string }) {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; code?: string }>({});
   const [busy, setBusy] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  const tl = useDT('login');
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const lockSeconds = useCountdown(lockedUntil);
+  const locked = lockSeconds > 0;
 
   useEffect(() => {
     if (ready && session && step === 'credentials') router.replace(next);
@@ -34,11 +46,16 @@ export function LoginForm({ next }: { next: string }) {
   }, [step]);
 
   const afterLogin = (memberships: unknown[]) => {
+    setLockedUntil(null);
     if (memberships.length > 1) setStep('restaurant');
     else router.replace(next);
   };
 
   const describe = (e: unknown) => {
+    if (isApiError(e, 'ACCOUNT_LOCKED') || (isApiError(e) && e.status === 423)) {
+      setLockedUntil(lockedUntilFrom(e.details, Date.now()));
+      return null;
+    }
     if (isApiError(e, 'UNAUTHENTICATED')) return step === 'mfa' ? t('badCode') : t('badCredentials');
     if (isApiError(e, 'RATE_LIMITED')) return t('rateLimited');
     if (isApiError(e, 'NETWORK_ERROR')) return t('network');
@@ -102,11 +119,22 @@ export function LoginForm({ next }: { next: string }) {
                   {error}
                 </Alert>
               )}
+              {locked && (
+                <Alert tone="warning" title={tl('lockedTitle')} live>
+                  <span aria-live="off">{tl('lockedBody', { time: formatCountdown(lockSeconds) })}</span>
+                </Alert>
+              )}
               <Input label={t('email')} type="email" autoComplete="username" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} error={fieldErrors.email} autoFocus />
               <Input label={t('password')} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={fieldErrors.password} />
-              <Button type="submit" size="lg" block loading={busy}>
+              <Button type="submit" size="lg" block loading={busy} disabled={locked}>
                 {t('submit')}
               </Button>
+              <p className="text-center text-sm text-ink-muted">
+                {tl('noAccount')}{' '}
+                <Link href="/signup" className="font-semibold text-brand underline-offset-2 hover:underline">
+                  {tl('signupLink')}
+                </Link>
+              </p>
               <p className="rounded-xl bg-surface-muted px-4 py-3 text-[13px] leading-5 text-ink-muted">{t('demoHint')}</p>
             </form>
           )}

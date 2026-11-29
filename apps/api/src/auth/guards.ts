@@ -7,7 +7,13 @@ import { AuthService } from './auth.service';
 import { ROLES_KEY } from './decorators';
 import type { AuthedRequest } from './types';
 
-/** Bearer token -> req.user. 401 when missing, invalid, expired or not linked to a user. */
+/** Routes a user with a temporary password may still call (to see who they are and set a new one). */
+const PASSWORD_CHANGE_EXEMPT = /^\/v1\/auth\//;
+
+/**
+ * Bearer token -> req.user. 401 when missing, invalid, expired or not linked to a user.
+ * 403 PASSWORD_CHANGE_REQUIRED for every non-/v1/auth route while the user still has a temporary password.
+ */
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(private readonly auth: AuthService) {}
@@ -25,7 +31,9 @@ export class AuthGuard implements CanActivate {
     }
     const user = await this.auth.resolveUser(identity);
     if (!user) throw Errors.unauthenticated('No Tanco Reserve account is linked to this sign-in');
-    req.user = user;
+    const path = (req.originalUrl ?? req.url ?? '').split('?')[0]!;
+    if (user.mustChangePassword && !PASSWORD_CHANGE_EXEMPT.test(path)) throw Errors.passwordChangeRequired();
+    req.user = { id: user.id, email: user.email, name: user.name };
     return true;
   }
 }

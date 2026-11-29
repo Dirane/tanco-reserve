@@ -1,13 +1,17 @@
 'use client';
+import { useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { CalendarDays, CalendarPlus, CheckCircle2, Clock, CreditCard, Hash, MapPin, Settings2, Users } from 'lucide-react';
 import { buildUrl, isApiError } from '@/lib/api';
 import { formatDate, formatMoney, formatTime } from '@/lib/format';
 import type { PublicBooking } from '@/lib/types';
+import { isServiceBooking } from '@/lib/types-public';
 import { Alert, EmptyState, ErrorState, LinkButton, PageSpinner, StatusChip } from '@/components/ui';
 import { useEmbed } from './BookingShell';
 import { usePublicBooking } from './hooks';
 import { SummaryList } from './SummaryList';
+import { ServiceConfirmation } from './universal/ServiceConfirmation';
+import { postToParent } from './universal/lib/embed';
 
 export function BookingSummaryCard({ booking }: { booking: PublicBooking }) {
   const t = useTranslations('booking.confirmed');
@@ -42,8 +46,15 @@ export function BookingSummaryCard({ booking }: { booking: PublicBooking }) {
 
 export function Confirmation({ token }: { token: string }) {
   const t = useTranslations('booking.confirmed');
-  const { href } = useEmbed();
+  const { href, embed } = useEmbed();
   const q = usePublicBooking(token, { pollWhilePending: true });
+  const status = q.data?.status;
+  const reference = q.data?.reference;
+
+  // Tell the host page (widget) that the booking finished, once per status.
+  useEffect(() => {
+    if (embed && status && reference) postToParent({ type: 'tanco:booking', status, reference });
+  }, [embed, status, reference]);
 
   if (!token) return <EmptyState title={t('missingTitle')} description={t('missingBody')} />;
   if (q.isPending) return <PageSpinner label={t('loading')} />;
@@ -52,6 +63,7 @@ export function Confirmation({ token }: { token: string }) {
     return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   }
   const b = q.data;
+  if (isServiceBooking(b)) return <ServiceConfirmation token={token} booking={b} />;
   const pending = b.status === 'PENDING_PAYMENT';
   return (
     <div className="flex flex-col gap-6">

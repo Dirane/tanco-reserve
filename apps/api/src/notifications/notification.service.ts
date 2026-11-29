@@ -104,7 +104,7 @@ export class NotificationService {
     const s = ctx.status;
     switch (job.type) {
       case 'confirmed':
-        if (s !== 'CONFIRMED' && s !== 'SEATED') return { skip: `status is ${s}` };
+        if (s !== 'CONFIRMED' && s !== 'SEATED' && s !== 'CHECKED_IN') return { skip: `status is ${s}` };
         break;
       case 'rescheduled':
         if (s !== 'CONFIRMED') return { skip: `status is ${s}` };
@@ -115,6 +115,21 @@ export class NotificationService {
       case 'cancelled':
       case 'cancelled_restaurant':
         if (s !== 'CANCELLED') return { skip: `status is ${s}` };
+        break;
+      case 'pending_approval':
+        if (s !== 'PENDING_APPROVAL') return { skip: `status is ${s}` };
+        break;
+      case 'approved':
+        if (s !== 'CONFIRMED' && s !== 'CHECKED_IN') return { skip: `status is ${s}` };
+        break;
+      case 'rejected':
+        if (s !== 'REJECTED') return { skip: `status is ${s}` };
+        break;
+      case 'session_cancelled':
+        if (s !== 'CANCELLED') return { skip: `status is ${s}` };
+        break;
+      case 'waitlist_offer':
+        if (s !== 'HELD' || !ctx.claim_url) return { skip: `offer no longer open (status ${s})` };
         break;
       case 'reminder_24h':
         if (s !== 'CONFIRMED') return { skip: `status is ${s}` };
@@ -138,7 +153,7 @@ export class NotificationService {
 
     const rendered = renderEmail(job.type, ctx);
     const attachments: EmailMessage['attachments'] = [];
-    if (job.type === 'confirmed' || job.type === 'rescheduled') {
+    if (job.type === 'confirmed' || job.type === 'rescheduled' || job.type === 'approved') {
       const ev = reservationCalendarEvent({
         id: ctx.reservation_id,
         startAt: ctx.start,
@@ -149,6 +164,8 @@ export class NotificationService {
         manageUrl: ctx.manage_url,
         restaurant: { name: ctx.restaurant.name, address: ctx.restaurant.address, phone: ctx.restaurant.phone, timeZone: ctx.timezone },
       });
+      // Universal bookings get a generic title ("Haircut with Alex at Luxe Hair Studio").
+      if (ctx.model && ctx.model !== 'TABLE_PARTY' && ctx.summary) ev.title = ctx.summary;
       attachments.push({ filename: 'booking.ics', content: this.calendar.toIcs(ev), contentType: 'text/calendar; charset=utf-8; method=PUBLISH' });
     }
     return {

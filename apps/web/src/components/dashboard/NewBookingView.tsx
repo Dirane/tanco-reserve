@@ -9,13 +9,17 @@ import type { AdminBooking, DiningTable } from '@/lib/types';
 import { Alert, Button, Card, CardBody, ErrorState, Input, Select, Skeleton, Textarea, cn, useToast } from '@/components/ui';
 import { asItems, useAdminMutation, useAdminQuery, useRestaurant, type ListResponse } from './hooks';
 import { PageHeader } from './PageHeader';
+import { useIndustry } from './universal/hooks';
+import { ServiceNewBooking } from './universal/ServiceNewBooking';
 
 type Kind = 'PHONE' | 'WALK_IN';
 
 export function NewBookingView() {
   const restaurant = useRestaurant();
+  const { isRestaurant } = useIndustry();
   if (restaurant.isPending) return <Skeleton className="h-96" />;
   if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
+  if (!isRestaurant) return <ServiceNewBooking zone={restaurant.data.timeZone} />;
   return <NewBookingForm zone={restaurant.data.timeZone} />;
 }
 

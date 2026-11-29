@@ -5,12 +5,15 @@ import { AllExceptionsFilter } from './common/http-exception.filter';
 import { CoreModule } from './core/core.module';
 import { DbModule } from './db/db.module';
 import { HealthController } from './health/health.controller';
+import { DocsController } from './docs/docs.controller';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { PublicModule } from './public/public.module';
 import { AdminModule } from './admin/admin.module';
 import { AuthModule } from './auth/auth.module';
 import { DevModule } from './dev/dev.module';
 import { PaymentsModule } from './payments/payments.module';
+import { BookingModule } from './booking/booking.module';
+import { PlatformModule } from './platform/platform.module';
 
 @Module({
   imports: [
@@ -23,10 +26,12 @@ import { PaymentsModule } from './payments/payments.module';
     AuthModule,
     PublicModule,
     PaymentsModule,
+    BookingModule,
     AdminModule,
     DevModule,
+    PlatformModule,
   ],
-  controllers: [HealthController],
+  controllers: [HealthController, DocsController],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_GUARD, useClass: ThrottlerGuard },

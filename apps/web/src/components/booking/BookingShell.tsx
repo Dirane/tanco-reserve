@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { setPublicKey } from '@/lib/api';
 import { accentVars } from '@/lib/color';
+import { isServiceCatalog } from '@/lib/types-public';
 import { useCatalog } from './hooks';
+import { parentOrigin } from './universal/lib/embed';
 
 interface EmbedContextValue {
   embed: boolean;
@@ -25,12 +27,15 @@ export function BookingShell({
   pk,
   slug,
   accent,
+  layout = 'narrow',
   children,
 }: {
   embed: boolean;
   pk?: string | null;
   slug?: string | null;
   accent?: string | null;
+  /** 'wide' for service flows with a side summary; 'auto' widens when the tenant is a service business. */
+  layout?: 'narrow' | 'wide' | 'auto';
   children: ReactNode;
 }) {
   const t = useTranslations('booking');
@@ -38,6 +43,7 @@ export function BookingShell({
   const catalog = useCatalog(slug ?? null);
   const accentColor = accent ?? catalog.data?.restaurant.accent_color ?? null;
   const style = useMemo(() => accentVars(accentColor), [accentColor]);
+  const wide = layout === 'wide' || (layout === 'auto' && !!catalog.data && isServiceCatalog(catalog.data));
 
   // Set synchronously so the very first public request carries the key.
   setPublicKey(pk ?? null);
@@ -58,12 +64,8 @@ export function BookingShell({
     if (!embed || typeof window === 'undefined' || window.parent === window) return;
     const el = rootRef.current;
     if (!el) return;
-    let targetOrigin = '*';
-    try {
-      if (document.referrer) targetOrigin = new URL(document.referrer).origin;
-    } catch {
-      /* keep '*': only a height is sent */
-    }
+    // Only a height is sent, so '*' is acceptable when the referrer is unknown.
+    const targetOrigin = parentOrigin(document.referrer);
     let last = 0;
     const post = () => {
       const height = Math.ceil(el.getBoundingClientRect().height);
@@ -88,7 +90,7 @@ export function BookingShell({
             {t('skipToContent')}
           </a>
         )}
-        <main id="main" className={embed ? 'px-4 py-5' : 'mx-auto w-full max-w-2xl px-4 pb-16 pt-6 sm:pt-10'}>
+        <main id="main" className={embed ? 'px-4 py-5' : `mx-auto w-full ${wide ? 'max-w-5xl' : 'max-w-2xl'} px-4 pb-16 pt-6 sm:pt-10`}>
           {children}
         </main>
         {!embed && (

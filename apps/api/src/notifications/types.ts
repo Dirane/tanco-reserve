@@ -1,3 +1,5 @@
+import type { BookingModel } from '@prisma/client';
+
 export const NOTIFICATION_TYPES = [
   'confirmed',
   'pending_payment',
@@ -7,6 +9,11 @@ export const NOTIFICATION_TYPES = [
   'reminder_24h',
   'payment_receipt',
   'refund',
+  'pending_approval',
+  'approved',
+  'rejected',
+  'session_cancelled',
+  'waitlist_offer',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 export type NotificationChannel = 'email' | 'sms';
@@ -48,6 +55,24 @@ export interface NotificationContext {
   manage_url: string;
   ics_url: string;
   restaurant: { id: string; name: string; phone: string | null; email: string | null; accent_color: string; logo_url: string | null; address: string | null; time_zone: string };
+  /** Booking model and universal details; absent = TABLE_PARTY (restaurant table, the original wording). */
+  model?: BookingModel;
+  service_name?: string | null;
+  /** Booked thing without the business name: "Haircut with Alex", "Table for 4". */
+  what?: string;
+  /** Calendar title: "Haircut with Alex at Luxe Hair Studio". */
+  summary?: string;
+  staff_name?: string | null;
+  resource_names?: string[];
+  check_in_label?: string | null;
+  check_out_label?: string | null;
+  nights?: number | null;
+  duration_minutes?: number | null;
+  total_formatted?: string | null;
+  reject_reason?: string | null;
+  /** waitlist_offer: claim link and when the offer lapses. */
+  claim_url?: string;
+  offer_expires_label?: string;
   /** Formatted money for deposit / receipt / refund emails. */
   amount?: { minor: number; currency: string; formatted: string };
   checkout_url?: string;

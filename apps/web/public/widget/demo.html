@@ -67,14 +67,22 @@
   <footer>Bella Trattoria is a demo restaurant. © Tanco Reserve demo.</footer>
   <script>
     // Load the widget from the same server that serves this page (works on any port).
+    // Try other demo businesses with ?tenant=luxe-hair-studio&pk=...&service=<service id>.
     (function () {
+      var q = new URLSearchParams(location.search);
+      var tenant = /^[a-z0-9-]{1,80}$/.test(q.get('tenant') || '') ? q.get('tenant') : 'bella-trattoria';
       var s = document.createElement('script');
       s.src = location.origin + '/widget/v1.js';
       s.async = true;
-      s.setAttribute('data-tenant', 'bella-trattoria');
-      s.setAttribute('data-pk', 'pk_demo_bella_trattoria');
+      s.setAttribute('data-tenant', tenant);
+      s.setAttribute('data-pk', q.get('pk') || (tenant === 'bella-trattoria' ? 'pk_demo_bella_trattoria' : ''));
+      if (q.get('service')) s.setAttribute('data-service', q.get('service'));
       s.setAttribute('data-target', '#tanco-reserve');
       document.body.appendChild(s);
+      // Completion events from the booking iframe.
+      document.getElementById('tanco-reserve').addEventListener('tanco:booking', function (e) {
+        if (window.console) console.info('[demo] booking', e.detail.status, e.detail.reference);
+      });
     })();
   </script>
 </body>

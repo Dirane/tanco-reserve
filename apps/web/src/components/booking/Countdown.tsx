@@ -5,7 +5,7 @@ import { Timer } from 'lucide-react';
 import { cn } from '@/components/ui/cn';
 
 /** Visible hold countdown. Calls onExpire once when it reaches zero. */
-export function Countdown({ expiresAt, onExpire }: { expiresAt: string; onExpire: () => void }) {
+export function Countdown({ expiresAt, onExpire, label }: { expiresAt: string; onExpire: () => void; label?: string }) {
   const t = useTranslations('booking.details');
   const [now, setNow] = useState(() => Date.now());
   const end = new Date(expiresAt).getTime();
@@ -35,7 +35,7 @@ export function Countdown({ expiresAt, onExpire }: { expiresAt: string; onExpire
     >
       <Timer size={18} aria-hidden="true" className={urgent ? 'text-danger' : 'text-accent'} />
       <p className="flex-1">
-        {t('holdNotice')}{' '}
+        {label ?? t('holdNotice')}{' '}
         <span role="timer" aria-label={t('timeLeftLabel')} className="tabular font-semibold">
           {mm}:{ss}
         </span>

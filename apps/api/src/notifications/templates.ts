@@ -1,3 +1,4 @@
+import { nounFor } from '../booking/wording';
 import type { NotificationContext, NotificationType, RenderedEmail } from './types';
 
 /**
@@ -47,16 +48,73 @@ interface Layout {
   audience?: 'guest' | 'restaurant';
 }
 
-function detailsRows(ctx: NotificationContext): [string, string | null][] {
-  return [
-    ['Date', ctx.local_date_label],
-    ['Time', `${ctx.local_time_label} (${ctx.timezone})`],
-    ['Guests', String(ctx.party_size)],
+const isTable = (c: NotificationContext) => (c.model ?? 'TABLE_PARTY') === 'TABLE_PARTY';
+
+function detailsRows(ctx: NotificationContext): [string, string | null | undefined][] {
+  if (isTable(ctx)) {
+    return [
+      ['Date', ctx.local_date_label],
+      ['Time', `${ctx.local_time_label} (${ctx.timezone})`],
+      ['Guests', String(ctx.party_size)],
+      ['Name', ctx.guest_name],
+      ['Reference', ctx.reference],
+      ['Location', ctx.location],
+    ];
+  }
+  const tail: [string, string | null | undefined][] = [
     ['Name', ctx.guest_name],
     ['Reference', ctx.reference],
+    ['Total', ctx.total_formatted],
     ['Location', ctx.location],
   ];
+  switch (ctx.model) {
+    case 'NIGHTLY_STAY':
+      return [
+        ['Room', ctx.service_name],
+        ['Check-in', ctx.check_in_label],
+        ['Check-out', ctx.check_out_label],
+        ['Nights', ctx.nights ? String(ctx.nights) : null],
+        ['Rooms', String(ctx.party_size)],
+        ...tail,
+      ];
+    case 'CAPACITY_SESSION':
+      return [
+        ['Class', ctx.service_name],
+        ['Date', ctx.local_date_label],
+        ['Time', `${ctx.local_time_label} (${ctx.timezone})`],
+        ['Instructor', ctx.staff_name],
+        ['Seats', String(ctx.party_size)],
+        ...tail,
+      ];
+    case 'RESOURCE_WINDOW':
+      return [
+        ['Rental', ctx.service_name],
+        ['Pick-up', `${ctx.local_date_label}, ${ctx.local_time_label}`],
+        ['Duration', ctx.duration_minutes ? durationLabel(ctx.duration_minutes) : null],
+        ['Quantity', String(ctx.party_size)],
+        ...tail,
+      ];
+    default:
+      return [
+        ['Service', ctx.service_name],
+        ['With', ctx.staff_name],
+        ['Date', ctx.local_date_label],
+        ['Time', `${ctx.local_time_label} (${ctx.timezone})`],
+        ...tail,
+      ];
+  }
 }
+
+function durationLabel(minutes: number) {
+  if (minutes % 1440 === 0) return `${minutes / 1440} day${minutes === 1440 ? '' : 's'}`;
+  if (minutes % 60 === 0) return `${minutes / 60} hour${minutes === 60 ? '' : 's'}`;
+  return `${minutes} min`;
+}
+
+/** "your table" / "your Haircut with Alex" for intros. */
+const yourThing = (c: NotificationContext) => (isTable(c) ? 'your table' : `your ${nounFor(c.model!)} (${c.what})`);
+const YourThing = (c: NotificationContext) => (isTable(c) ? 'Your table' : `Your ${nounFor(c.model!)} (${c.what})`);
+const whenOf = (c: NotificationContext) => (c.model === 'NIGHTLY_STAY' && c.check_in_label ? `arriving ${c.local_date_short}` : `${c.local_date_short} at ${c.local_time_label}`);
 
 function html(l: Layout): string {
   const { ctx } = l;
@@ -88,7 +146,7 @@ function html(l: Layout): string {
 ${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;margin:0 0 8px;">${rows}</table>` : ''}
 ${cta}${paras}
 </td></tr>
-<tr><td style="padding:18px 28px;background:#f9fafb;font-size:13px;line-height:1.5;color:#6b7280;">${escapeHtml(ctx.restaurant.name)}${contact ? `<br>${escapeHtml(contact)}` : ''}<br>Sent by Tanco Reserve on behalf of the restaurant.</td></tr>
+<tr><td style="padding:18px 28px;background:#f9fafb;font-size:13px;line-height:1.5;color:#6b7280;">${escapeHtml(ctx.restaurant.name)}${contact ? `<br>${escapeHtml(contact)}` : ''}<br>Sent by Tanco Reserve on behalf of ${isTable(ctx) ? 'the restaurant' : 'the business'}.</td></tr>
 </table></td></tr></table>
 </body></html>`;
 }
@@ -112,45 +170,55 @@ const when = (c: NotificationContext) => `${c.local_date_short} at ${c.local_tim
 
 export function renderEmail(type: NotificationType, c: NotificationContext): RenderedEmail {
   const name = c.restaurant.name;
+  const t = isTable(c);
   const manage = { label: 'View or change your booking', url: c.manage_url };
-  const callUs = c.restaurant.phone ? `Questions? Call ${name} on ${c.restaurant.phone}.` : `Questions? Reply to the restaurant directly.`;
+  const callUs = c.restaurant.phone
+    ? `Questions? Call ${name} on ${c.restaurant.phone}.`
+    : t
+      ? `Questions? Reply to the restaurant directly.`
+      : `Questions? Reply to ${name} directly.`;
+  const w = whenOf(c);
   switch (type) {
     case 'confirmed':
-      return render(`Booking confirmed: ${name}, ${when(c)}`, {
+      return render(`Booking confirmed: ${name}, ${w}`, {
         ctx: c,
-        preheader: `Table for ${c.party_size}, ${when(c)}. Reference ${c.reference}.`,
+        preheader: t ? `Table for ${c.party_size}, ${when(c)}. Reference ${c.reference}.` : `${c.what}, ${w}. Reference ${c.reference}.`,
         heading: `You're booked, ${c.guest_name}`,
-        intro: `Your table at ${name} is confirmed. We've attached a calendar file so you can add it to your calendar.`,
+        intro: `${YourThing(c)} at ${name} is confirmed. We've attached a calendar file so you can add it to your calendar.`,
         details: detailsRows(c),
         cta: manage,
         paragraphs: [c.note ? `Your note: ${c.note}` : '', callUs].filter(Boolean),
       });
-    case 'pending_payment':
-      return render(`Action needed: pay your deposit for ${name}`, {
+    case 'pending_payment': {
+      const word = c.amount && c.total_formatted === c.amount.formatted ? 'payment' : 'deposit';
+      return render(`Action needed: pay your ${word} for ${name}`, {
         ctx: c,
-        preheader: `Pay the ${c.amount?.formatted ?? ''} deposit to confirm your table.`,
-        heading: 'Complete your deposit to confirm',
-        intro: `We're holding a table for you at ${name}. Your booking is confirmed once the deposit${c.amount ? ` of ${c.amount.formatted}` : ''} is paid. The hold expires soon.`,
-        details: [...detailsRows(c), ['Deposit', c.amount?.formatted]],
-        cta: { label: 'Pay deposit', url: c.checkout_url ?? c.manage_url },
+        preheader: `Pay the ${c.amount?.formatted ?? ''} ${word} to confirm ${t ? 'your table' : 'your booking'}.`,
+        heading: `Complete your ${word} to confirm`,
+        intro: t
+          ? `We're holding a table for you at ${name}. Your booking is confirmed once the deposit${c.amount ? ` of ${c.amount.formatted}` : ''} is paid. The hold expires soon.`
+          : `We're holding ${yourThing(c)} at ${name}. Your booking is confirmed once the ${word}${c.amount ? ` of ${c.amount.formatted}` : ''} is paid. The hold expires soon.`,
+        details: [...detailsRows(c), [word === 'payment' ? 'Payment' : 'Deposit', c.amount?.formatted]],
+        cta: { label: `Pay ${word}`, url: c.checkout_url ?? c.manage_url },
         paragraphs: [`You can also manage the booking here: ${c.manage_url}`, callUs],
       });
+    }
     case 'rescheduled':
-      return render(`Booking changed: ${name}, now ${when(c)}`, {
+      return render(`Booking changed: ${name}, now ${w}`, {
         ctx: c,
-        preheader: `Your booking is now ${when(c)}.`,
+        preheader: `Your booking is now ${w}.`,
         heading: 'Your booking has been changed',
-        intro: `Here are the new details for your table at ${name}. An updated calendar file is attached.`,
+        intro: `Here are the new details for ${yourThing(c)} at ${name}. An updated calendar file is attached.`,
         details: detailsRows(c),
         cta: manage,
         paragraphs: [callUs],
       });
     case 'cancelled':
-      return render(`Booking cancelled: ${name}, ${when(c)}`, {
+      return render(`Booking cancelled: ${name}, ${w}`, {
         ctx: c,
         preheader: `Reference ${c.reference} has been cancelled.`,
         heading: 'Your booking is cancelled',
-        intro: `Your table at ${name} on ${when(c)} has been cancelled.`,
+        intro: `${YourThing(c)} at ${name} on ${w} has been cancelled.`,
         details: [...detailsRows(c), ['Reason', c.cancel_reason]],
         paragraphs: [
           c.amount ? `A refund of ${c.amount.formatted} is on its way to your original payment method.` : '',
@@ -159,30 +227,34 @@ export function renderEmail(type: NotificationType, c: NotificationContext): Ren
         ].filter(Boolean),
       });
     case 'cancelled_restaurant':
-      return render(`Cancellation: ${c.guest_name}, ${c.party_size} guests, ${when(c)}`, {
+      return render(`Cancellation: ${c.guest_name}, ${t ? `${c.party_size} guests` : c.what}, ${w}`, {
         ctx: c,
         audience: 'restaurant',
         preheader: `${c.guest_name} cancelled ${c.reference}.`,
         heading: 'A booking was cancelled',
-        intro: `${c.guest_name} (${c.party_size} ${c.party_size === 1 ? 'guest' : 'guests'}) cancelled their booking for ${when(c)}. The table is free again.`,
+        intro: t
+          ? `${c.guest_name} (${c.party_size} ${c.party_size === 1 ? 'guest' : 'guests'}) cancelled their booking for ${when(c)}. The table is free again.`
+          : `${c.guest_name} cancelled their booking (${c.what}) for ${w}. It is free to book again.`,
         details: [...detailsRows(c), ['Email', c.guest_email], ['Phone', c.guest_phone], ['Reason', c.cancel_reason]],
       });
     case 'reminder_24h':
       return render(`Reminder: ${name} tomorrow at ${c.local_time_label}`, {
         ctx: c,
-        preheader: `See you ${when(c)}.`,
+        preheader: `See you ${w}.`,
         heading: `See you tomorrow, ${c.guest_name}`,
-        intro: `This is a reminder of your table at ${name}. If your plans have changed, please let us know so we can offer the table to someone else.`,
+        intro: t
+          ? `This is a reminder of your table at ${name}. If your plans have changed, please let us know so we can offer the table to someone else.`
+          : `This is a reminder of ${yourThing(c)} at ${name}. If your plans have changed, please let us know so we can offer the time to someone else.`,
         details: detailsRows(c),
         cta: manage,
         paragraphs: [callUs],
       });
     case 'payment_receipt':
-      return render(`Receipt: deposit paid for ${name}`, {
+      return render(`Receipt: ${t ? 'deposit' : 'payment'} paid for ${name}`, {
         ctx: c,
-        preheader: `We received your ${c.amount?.formatted ?? ''} deposit.`,
-        heading: 'Deposit received',
-        intro: `Thank you. We received your deposit${c.amount ? ` of ${c.amount.formatted}` : ''} for your booking at ${name}.`,
+        preheader: `We received your ${c.amount?.formatted ?? ''} ${t ? 'deposit' : 'payment'}.`,
+        heading: t ? 'Deposit received' : 'Payment received',
+        intro: `Thank you. We received your ${t ? 'deposit' : 'payment'}${c.amount ? ` of ${c.amount.formatted}` : ''} for your booking at ${name}.`,
         details: [['Amount', c.amount?.formatted], ['Reference', c.reference], ['Date', c.local_date_label], ['Time', c.local_time_label]],
         cta: manage,
         paragraphs: ['Keep this email as your receipt.', callUs],
@@ -196,16 +268,77 @@ export function renderEmail(type: NotificationType, c: NotificationContext): Ren
         details: [['Refund', c.amount?.formatted], ['Reference', c.reference]],
         paragraphs: [callUs],
       });
+    case 'pending_approval':
+      return render(`Request received: ${name}, ${w}`, {
+        ctx: c,
+        preheader: `${name} will confirm your request shortly. Reference ${c.reference}.`,
+        heading: 'We have your request',
+        intro: `Thanks, ${c.guest_name}. ${name} reviews every request for ${c.service_name ?? 'this service'} and will email you as soon as it is approved. Nothing is confirmed yet.`,
+        details: detailsRows(c),
+        cta: manage,
+        paragraphs: [callUs],
+      });
+    case 'approved':
+      return render(`Approved: ${name}, ${w}`, {
+        ctx: c,
+        preheader: `${c.what}, ${w}. Reference ${c.reference}.`,
+        heading: `You're confirmed, ${c.guest_name}`,
+        intro: `Good news: ${name} approved your request. ${YourThing(c)} is confirmed.`,
+        details: detailsRows(c),
+        cta: manage,
+        paragraphs: [c.note ? `Your note: ${c.note}` : '', callUs].filter(Boolean),
+      });
+    case 'rejected':
+      return render(`Request declined: ${name}, ${w}`, {
+        ctx: c,
+        preheader: `${name} could not accept request ${c.reference}.`,
+        heading: 'Your request was declined',
+        intro: `Sorry, ${c.guest_name}. ${name} could not accept your request for ${c.what} on ${w}.`,
+        details: [...detailsRows(c), ['Reason', c.reject_reason]],
+        paragraphs: [c.amount ? `A refund of ${c.amount.formatted} is on its way to your original payment method.` : '', callUs].filter(Boolean),
+      });
+    case 'session_cancelled':
+      return render(`Cancelled by ${name}: ${c.service_name ?? 'class'}, ${w}`, {
+        ctx: c,
+        preheader: `${name} cancelled ${c.what} on ${w}.`,
+        heading: `${c.service_name ?? 'Your class'} is cancelled`,
+        intro: `We're sorry: ${name} had to cancel ${c.what} on ${w}. Your booking ${c.reference} is cancelled.`,
+        details: [...detailsRows(c), ['Reason', c.cancel_reason]],
+        paragraphs: [c.amount ? `A full refund of ${c.amount.formatted} is on its way to your original payment method.` : '', callUs].filter(Boolean),
+      });
+    case 'waitlist_offer':
+      return render(`A spot opened up at ${name}: ${w}`, {
+        ctx: c,
+        preheader: `Claim it before ${c.offer_expires_label ?? 'the offer expires'}.`,
+        heading: `Good news, ${c.guest_name}`,
+        intro: `Something you were waiting for is free at ${name}: ${c.what}, ${w}. We're holding it for you${c.offer_expires_label ? ` until ${c.offer_expires_label}` : ' for a short time'}. After that it goes to the next person on the waitlist.`,
+        details: detailsRows(c).filter(([k]) => k !== 'Reference' && k !== 'Name'),
+        cta: { label: 'Claim this booking', url: c.claim_url ?? c.manage_url },
+        paragraphs: [callUs],
+      });
   }
 }
 
-/** SMS bodies (short, no HTML). Only confirmed and reminder are sent by SMS. */
+/** SMS bodies (short, no HTML). Only confirmations, reminders, cancelled sessions and waitlist offers go by SMS. */
 export function renderSms(type: NotificationType, c: NotificationContext): string | null {
+  const t = isTable(c);
   switch (type) {
     case 'confirmed':
-      return `${c.restaurant.name}: you're booked for ${c.party_size} on ${when(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
+      return t
+        ? `${c.restaurant.name}: you're booked for ${c.party_size} on ${when(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`
+        : `${c.restaurant.name}: you're booked: ${c.what}, ${whenOf(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
+    case 'approved':
+      return `${c.restaurant.name}: your request is approved: ${c.what}, ${whenOf(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
     case 'reminder_24h':
-      return `Reminder from ${c.restaurant.name}: table for ${c.party_size} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`;
+      return t
+        ? `Reminder from ${c.restaurant.name}: table for ${c.party_size} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`
+        : `Reminder from ${c.restaurant.name}: ${c.what} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`;
+    case 'session_cancelled':
+      return `${c.restaurant.name}: sorry, ${c.what} on ${whenOf(c)} is cancelled. Ref ${c.reference}.${c.amount ? ` ${c.amount.formatted} will be refunded.` : ''} Reply STOP to opt out.`;
+    case 'waitlist_offer':
+      return c.claim_url
+        ? `${c.restaurant.name}: a spot opened up (${c.what}, ${whenOf(c)}). Claim it${c.offer_expires_label ? ` by ${c.offer_expires_label}` : ''}: ${c.claim_url} Reply STOP to opt out.`
+        : null;
     default:
       return null;
   }

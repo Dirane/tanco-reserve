@@ -16,7 +16,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
-    "db:reset": "prisma migrate reset --force --skip-seed && tsx --env-file=.env prisma/seed.ts"
+    "db:reset": "prisma migrate reset --force --skip-seed && tsx --env-file=.env prisma/seed.ts",
+    "docs:generate": "TEST_DB_NAME=${TEST_DB_NAME:-tanco_docs} vitest run -c vitest.docs.config.ts"
   },
   "dependencies": {
     "@aws-sdk/client-sesv2": "^3.900.0",

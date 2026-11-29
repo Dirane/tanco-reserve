@@ -7,6 +7,9 @@ import type { Guest } from '@/lib/types';
 import { Badge, Button, Drawer, EmptyState, ErrorState, Skeleton, Textarea, useToast } from '@/components/ui';
 import { useAdminMutation, useAdminQuery, useRestaurant } from './hooks';
 import { PageHeader } from './PageHeader';
+import { useIndustry } from './universal/hooks';
+import { useDT } from './universal/i18n';
+import { GuestPrivacyActions } from './universal/GuestPrivacy';
 
 export function GuestsView() {
   const t = useTranslations('dashboard.guests');
@@ -15,6 +18,8 @@ export function GuestsView() {
   const [openId, setOpenId] = useState<string | null>(null);
   const restaurant = useRestaurant();
   const zone = restaurant.data?.timeZone ?? 'UTC';
+  const { isRestaurant } = useIndustry();
+  const tc = useDT('dashboard.customers');
 
   useEffect(() => {
     const id = setTimeout(() => setSearch(input.trim()), 250);
@@ -27,7 +32,7 @@ export function GuestsView() {
 
   return (
     <>
-      <PageHeader title={t('title')} description={t('subtitle')} />
+      <PageHeader title={isRestaurant ? t('title') : tc('title')} description={isRestaurant ? t('subtitle') : tc('subtitle')} />
       <label className="relative mb-5 block max-w-md">
         <span className="sr-only">{t('searchLabel')}</span>
         <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle" />
@@ -95,6 +100,7 @@ export function GuestsView() {
 
       <Drawer open={!!open} onClose={() => setOpenId(null)} title={open?.name ?? ''} description={open?.email ?? open?.phone ?? undefined}>
         {open && <GuestEditor key={open.id} guest={open} onSaved={() => setOpenId(null)} />}
+        {open && <GuestPrivacyActions guest={open} onErased={() => setOpenId(null)} />}
       </Drawer>
     </>
   );

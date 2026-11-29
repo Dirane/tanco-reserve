@@ -27,3 +27,10 @@ export interface MembershipView {
   slug: string;
   role: Role;
 }
+
+/** /v1/auth/me membership (tenant switcher). restaurantName kept for existing clients. */
+export interface MembershipDetail extends MembershipView {
+  name: string;
+  industry: string;
+  status: string;
+}

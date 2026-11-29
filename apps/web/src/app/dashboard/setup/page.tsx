@@ -1,7 +1,7 @@
-import { SetupWizard } from '@/components/dashboard/SetupWizard';
+import { SetupSwitch } from '@/components/dashboard/universal/SetupSwitch';
 
 export const metadata = { title: 'Setup' };
 
 export default function SetupPage() {
-  return <SetupWizard />;
+  return <SetupSwitch />;
 }

@@ -7,6 +7,8 @@ import { useAuth } from '@/lib/auth';
 import type { Member, Role } from '@/lib/types';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Dialog, ErrorState, Input, Select, Skeleton, useToast } from '@/components/ui';
 import { useAdminMutation, useAdminQuery } from '../hooks';
+import { useDT } from '../universal/i18n';
+import { roleChangeBlock } from '../universal/team';
 
 export function TeamSettings() {
   const t = useTranslations('dashboard.settings.team');
@@ -21,6 +23,8 @@ export function TeamSettings() {
   const [removing, setRemoving] = useState<Member | null>(null);
   const invite = useAdminMutation<typeof v, Member>((body) => ({ path: '/v1/admin/members', method: 'POST', body }));
   const remove = useAdminMutation<Member>((m) => ({ path: `/v1/admin/members/${m.id}`, method: 'DELETE' }));
+  const tx = useDT('dashboard.team');
+  const changeRole = useAdminMutation<{ member: Member; role: Role }, Member>(({ member, role }) => ({ path: `/v1/admin/members/${member.id}`, method: 'PATCH', body: { role } }), { invalidate: [['members']] });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -62,9 +66,22 @@ export function TeamSettings() {
                   </span>
                   <span className="block truncate text-sm text-ink-muted">{m.email}</span>
                 </span>
-                <Badge tone={m.role === 'OWNER' ? 'brand' : m.role === 'MANAGER' ? 'info' : 'neutral'}>{tr(m.role)}</Badge>
-                {m.userId !== session?.user.id && (
-                  <Button variant="ghost" size="sm" className="h-10 w-10 px-0 text-danger" aria-label={t('remove', { name: m.name })} onClick={() => setRemoving(m)}>
+                <RoleCell
+                  member={m}
+                  members={q.data.items}
+                  selfId={session?.user.id}
+                  pending={changeRole.isPending && changeRole.variables?.member.id === m.id}
+                  onChange={async (role) => {
+                    try {
+                      await changeRole.mutateAsync({ member: m, role });
+                      toast.show(tx('roleChanged', { name: m.name, role: tr(role) }));
+                    } catch (e) {
+                      toast.show(e instanceof Error ? e.message : t('failed'), 'error');
+                    }
+                  }}
+                />
+                {roleChangeBlock(m, q.data.items, session?.user.id) === null && (
+                  <Button variant="ghost" size="sm" className="h-11 w-11 px-0 text-danger" aria-label={t('remove', { name: m.name })} onClick={() => setRemoving(m)}>
                     <Trash2 size={15} aria-hidden="true" />
                   </Button>
                 )}
@@ -143,5 +160,35 @@ export function TeamSettings() {
         }
       />
     </div>
+  );
+}
+
+function RoleCell({ member: m, members, selfId, pending, onChange }: { member: Member; members: Member[]; selfId?: string; pending: boolean; onChange: (r: Role) => void }) {
+  const tr = useTranslations('dashboard.roles');
+  const tx = useDT('dashboard.team');
+  const block = roleChangeBlock(m, members, selfId);
+  if (block)
+    return (
+      <span className="flex flex-col items-end gap-0.5 text-right">
+        <Badge tone={m.role === 'OWNER' ? 'brand' : m.role === 'MANAGER' ? 'info' : 'neutral'}>{tr(m.role)}</Badge>
+        <span className="max-w-[200px] text-xs text-ink-subtle">{tx(`blocked.${block}`)}</span>
+      </span>
+    );
+  return (
+    <label className="flex items-center gap-2">
+      <span className="sr-only">{tx('roleFor', { name: m.name })}</span>
+      <select
+        value={m.role}
+        disabled={pending}
+        onChange={(e) => onChange(e.target.value as Role)}
+        className="min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-sm font-medium"
+      >
+        {(['HOST', 'MANAGER', 'OWNER'] as const).map((r) => (
+          <option key={r} value={r}>
+            {tr(r)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

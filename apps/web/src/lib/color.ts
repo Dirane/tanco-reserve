@@ -44,10 +44,24 @@ export function ensureContrastOnWhite(hex: string, min = 4.5): string {
   return c;
 }
 
-/** CSS variables for a restaurant accent. Falls back to the Tanco brand. */
+/** Page background (globals.css --canvas); accent text also sits on it, not only on white. */
+export const CANVAS = '#faf7f2';
+
+/**
+ * Darken until the accent reaches `min` contrast as text on every surface it is used on:
+ * white cards, the cream canvas and its own soft tint (badges, selected chips).
+ */
+export function ensureAccentContrast(hex: string, min = 4.5): string {
+  let c = hex;
+  const ok = (x: string) => ['#ffffff', CANVAS, mix(x, [255, 255, 255], 0.88)].every((bg) => contrastRatio(x, bg) >= min);
+  for (let i = 0; i < 30 && !ok(c); i++) c = mix(c, [0, 0, 0], 0.05);
+  return c;
+}
+
+/** CSS variables for a business accent colour. Falls back to the Tanco brand. */
 export function accentVars(accent: string | null | undefined): Record<string, string> {
   if (!accent || !isHexColor(accent)) return {};
-  const base = ensureContrastOnWhite(accent, 4.5);
+  const base = ensureAccentContrast(accent, 4.5);
   const ink = contrastRatio(base, '#ffffff') >= 4.5 ? '#ffffff' : '#1f1a17';
   return {
     '--accent': base,

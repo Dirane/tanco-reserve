@@ -30,4 +30,10 @@ export const Errors = {
     new AppError('IDEMPOTENCY_CONFLICT', 422, 'Idempotency-Key reused with a different request body'),
   notLive: () => new AppError('RESTAURANT_NOT_LIVE', 403, 'This restaurant is not taking online bookings yet'),
   badSignature: () => new AppError('WEBHOOK_SIGNATURE_INVALID', 400, 'Invalid webhook signature'),
+  originNotAllowed: () =>
+    new AppError('ORIGIN_NOT_ALLOWED', 403, 'This website is not allowed to use this booking widget'),
+  accountLocked: (retryAfterSeconds: number) =>
+    new AppError('ACCOUNT_LOCKED', 423, 'Too many failed sign-in attempts, try again later', { retry_after_seconds: retryAfterSeconds }),
+  passwordChangeRequired: () =>
+    new AppError('PASSWORD_CHANGE_REQUIRED', 403, 'Please set a new password before continuing'),
 };

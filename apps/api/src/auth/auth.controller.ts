@@ -1,14 +1,17 @@
 import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { loginSchema, mfaVerifySchema } from '@tanco/shared';
+import { loginSchema, mfaVerifySchema, passwordChangeSchema, signupSchema } from '@tanco/shared';
 import { parse } from '../common/zod';
 import { AuthService } from './auth.service';
 import { AuthGuard } from './guards';
 import { CurrentUser } from './decorators';
 import type { AuthUser } from './types';
 
-/** Brute-force protection: 10 attempts per minute per IP (relaxed under test). */
+/** Brute-force protection: 10 attempts per minute per IP (relaxed under test). Per-account lockout is in AuthService. */
 const LOGIN_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : 10;
+/** Signups: 5 per hour per IP. Password changes: 5 per minute per IP. */
+const SIGNUP_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : 5;
+const PASSWORD_LIMIT = process.env.NODE_ENV === 'test' ? 10_000 : 5;
 
 @Controller('v1/auth')
 export class AuthController {
@@ -30,10 +33,27 @@ export class AuthController {
     return this.auth.verifyMfa(challengeId, code);
   }
 
+  /** Self-service onboarding: creates a DRAFT business and its owner, returns a session like login. */
+  @Post('signup')
+  @Throttle({ default: { limit: SIGNUP_LIMIT, ttl: 3_600_000 } })
+  signup(@Body() body: unknown) {
+    return this.auth.signup(parse(signupSchema, body));
+  }
+
   @Get('me')
   @UseGuards(AuthGuard)
   async me(@CurrentUser() user: AuthUser) {
-    return { user, memberships: await this.auth.memberships(user.id) };
+    const mustChangePassword = await this.auth.mustChangePassword(user.id);
+    return { user: { ...user, mustChangePassword }, mustChangePassword, memberships: await this.auth.membershipDetails(user.id) };
+  }
+
+  @Post('password')
+  @HttpCode(200)
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: PASSWORD_LIMIT, ttl: 60_000 } })
+  password(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    const { currentPassword, newPassword } = parse(passwordChangeSchema, body);
+    return this.auth.changePassword(user.id, currentPassword, newPassword);
   }
 
   /** Tokens are stateless; the client drops it. Kept for API symmetry and future revocation. */

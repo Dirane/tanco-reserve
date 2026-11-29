@@ -93,7 +93,11 @@ describe('admin: reports, guests, members, audit, payments', () => {
     expect(mail.subject).toMatch(/invited/i);
     const pw = /Temporary password: (\S+)/.exec(mail.body)![1]!;
     const tok = await login('newhost@example.com', pw);
-    expect((await http().get('/v1/admin/restaurant').set(auth(tok)).expect(200)).body.id).toBe(fx.restaurant.id);
+    // Temporary password: admin routes are blocked until the invitee sets their own (Phase 2, module 12).
+    expect((await http().get('/v1/admin/restaurant').set(auth(tok)).expect(403)).body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    // The change returns a fresh session; older tokens are revoked (see security-auth.test.ts).
+    const changed = await http().post('/v1/auth/password').set(auth(tok)).send({ currentPassword: pw, newPassword: 'my-own-password-1' }).expect(200);
+    expect((await http().get('/v1/admin/restaurant').set(auth(changed.body.accessToken)).expect(200)).body.id).toBe(fx.restaurant.id);
 
     await http().post('/v1/admin/members').set(auth(owner)).send({ email: 'newhost@example.com', name: 'Again', role: 'HOST' }).expect(422);
     await http().post('/v1/admin/members').set(auth(owner)).send({ email: 'bad', name: 'X', role: 'HOST' }).expect(400);

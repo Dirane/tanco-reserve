@@ -19,17 +19,46 @@ import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { escapeHtml } from '../auth/auth.service';
 import { assertZone } from './admin.util';
+import { invalidateEmbedOrigins } from '../platform/origin-cache';
 
-async function setupStatus(tx: Tx, restaurantId: string) {
-  const [tables, periods, rules] = await Promise.all([
-    tx.diningTable.count({ where: { restaurantId, active: true } }),
-    tx.servicePeriod.count({ where: { restaurantId } }),
-    tx.bookingRules.count({ where: { restaurantId } }),
+/** Restaurants keep the table checklist; service businesses need services and resources. */
+export type SetupStatus =
+  | { hasTables: boolean; hasPeriods: boolean; hasRules: boolean }
+  | { hasServices: boolean; hasResources: boolean; hasBookableService: boolean };
+
+/**
+ * Go-live checklist by industry.
+ *  - restaurant: active tables, service periods and booking rules (Phase 1 rules, unchanged).
+ *  - everything else: >= 1 active resource, >= 1 active online-bookable service, and at least one such service
+ *    that can actually be booked: CAPACITY_SESSION with a future scheduled session, any other model with a
+ *    link to an active resource.
+ */
+async function setupStatus(tx: Tx, restaurantId: string, industry: string): Promise<SetupStatus> {
+  if (industry === 'restaurant') {
+    const [tables, periods, rules] = await Promise.all([
+      tx.diningTable.count({ where: { restaurantId, active: true } }),
+      tx.servicePeriod.count({ where: { restaurantId } }),
+      tx.bookingRules.count({ where: { restaurantId } }),
+    ]);
+    return { hasTables: tables > 0, hasPeriods: periods > 0, hasRules: rules > 0 };
+  }
+  const now = new Date();
+  const [resources, services] = await Promise.all([
+    tx.resource.count({ where: { restaurantId, active: true } }),
+    tx.service.findMany({
+      where: { restaurantId, active: true, onlineBookable: true },
+      select: {
+        model: true,
+        links: { where: { resource: { active: true } }, select: { id: true }, take: 1 },
+        _count: { select: { sessions: { where: { status: 'SCHEDULED', startAt: { gt: now } } } } },
+      },
+    }),
   ]);
-  return { hasTables: tables > 0, hasPeriods: periods > 0, hasRules: rules > 0 };
+  const bookable = services.some((s) => (s.model === 'CAPACITY_SESSION' ? s._count.sessions > 0 : s.links.length > 0));
+  return { hasServices: services.length > 0, hasResources: resources > 0, hasBookableService: bookable };
 }
 
-function view(r: Restaurant, setup: { hasTables: boolean; hasPeriods: boolean; hasRules: boolean }) {
+function view(r: Restaurant, setup: SetupStatus) {
   return {
     id: r.id,
     slug: r.slug,
@@ -40,6 +69,7 @@ function view(r: Restaurant, setup: { hasTables: boolean; hasPeriods: boolean; h
     email: r.email,
     timeZone: r.timeZone,
     status: r.status,
+    industry: r.industry,
     templateVersion: r.templateVersion,
     publicKey: r.publicKey,
     allowedOrigins: r.allowedOrigins,
@@ -91,7 +121,7 @@ export class RestaurantController {
   get(@Tenant() t: TenantContext) {
     return this.prisma.tenantTx(t.restaurantId, async (tx) => {
       const r = await tx.restaurant.findUniqueOrThrow({ where: { id: t.restaurantId } });
-      return view(r, await setupStatus(tx, r.id));
+      return view(r, await setupStatus(tx, r.id, r.industry));
     });
   }
 
@@ -104,7 +134,7 @@ export class RestaurantController {
       const before = await tx.restaurant.findUniqueOrThrow({ where: { id: t.restaurantId } });
       const after = await tx.restaurant.update({ where: { id: t.restaurantId }, data: input });
       await this.audit.record(tx, t.restaurantId, actorOf(user), 'restaurant.updated', 'Restaurant', t.restaurantId, pick(before, input), pick(after, input));
-      return view(after, await setupStatus(tx, after.id));
+      return view(after, await setupStatus(tx, after.id, after.industry));
     });
   }
 
@@ -113,10 +143,16 @@ export class RestaurantController {
   @Roles('OWNER')
   goLive(@Tenant() t: TenantContext, @CurrentUser() user: AuthUser) {
     return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const setup = await setupStatus(tx, t.restaurantId);
-      const missing = Object.entries(setup).filter(([, v]) => !v).map(([k]) => k);
-      if (missing.length) throw Errors.policy('Finish setting up tables, service periods and booking rules before going live', { missing });
       const before = await tx.restaurant.findUniqueOrThrow({ where: { id: t.restaurantId } });
+      const setup = await setupStatus(tx, t.restaurantId, before.industry);
+      const missing = Object.entries(setup).filter(([, v]) => !v).map(([k]) => k);
+      if (missing.length)
+        throw Errors.policy(
+          before.industry === 'restaurant'
+            ? 'Finish setting up tables, service periods and booking rules before going live'
+            : 'Add at least one active, online-bookable service with resources (or upcoming sessions) before going live',
+          { missing },
+        );
       const after = await tx.restaurant.update({ where: { id: t.restaurantId }, data: { status: 'LIVE' } });
       await this.audit.record(tx, t.restaurantId, actorOf(user), 'restaurant.go_live', 'Restaurant', t.restaurantId, { status: before.status }, { status: 'LIVE' });
       return view(after, setup);
@@ -167,6 +203,8 @@ export class RestaurantController {
           ),
         });
         const r = tpl.rules;
+        // Keep the currency chosen at signup (BookingRules is created then); the template default is USD.
+        const current = await tx.bookingRules.findUnique({ where: { restaurantId: rid }, select: { currency: true } });
         const ruleData = {
           slotMinutes: r.slotMinutes,
           maxDaysAhead: r.maxDaysAhead,
@@ -176,7 +214,7 @@ export class RestaurantController {
           cancelCutoffMinutes: r.cancelCutoffMinutes,
           depositFromPartySize: r.depositFromPartySize,
           depositPerGuestMinor: r.depositPerGuestMinor,
-          currency: r.currency,
+          currency: current?.currency ?? r.currency,
           turnTimes: turnTimesFor(style),
         };
         const rules = await tx.bookingRules.upsert({
@@ -234,6 +272,7 @@ export class RestaurantController {
       await this.audit.record(tx, t.restaurantId, actorOf(user), 'widget.updated', 'Restaurant', t.restaurantId,
         { allowedOrigins: before.allowedOrigins, accentColor: before.accentColor, logoUrl: before.logoUrl },
         { allowedOrigins: after.allowedOrigins, accentColor: after.accentColor, logoUrl: after.logoUrl });
+      invalidateEmbedOrigins();
       return widgetView(after);
     });
   }

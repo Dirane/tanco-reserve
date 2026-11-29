@@ -1,5 +1,6 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../db/prisma.service';
+import { WaitlistOfferService } from '../booking/waitlist-offer.service';
 import type { NotificationChannel, NotificationJob, NotificationType } from '../notifications/types';
 import { JOB_QUEUE, QUEUES, jobId, type CalendarSyncJob, type JobQueue, type OutboxEventJob, type QueueName } from './jobs';
 
@@ -24,9 +25,27 @@ export class EventHandlerService {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(JOB_QUEUE) private readonly queue: JobQueue,
+    @Optional() @Inject(WaitlistOfferService) private readonly waitlist?: WaitlistOfferService,
   ) {}
 
+  /**
+   * Events that free inventory and so may produce a waitlist offer: a cancellation (not one caused
+   * by a cancelled session), a rejection, or an expiry. Returns the reservation that freed it.
+   */
+  static waitlistTrigger(event: Pick<OutboxEventJob, 'type' | 'payload'>): string | null {
+    const p = event.payload ?? {};
+    const id = typeof p.reservationId === 'string' ? p.reservationId : null;
+    if (!id) return null;
+    if (event.type === 'reservation.cancelled.v1') return p.sessionCancelled === true ? null : id;
+    if (event.type === 'reservation.rejected.v1') return id;
+    if (event.type === 'reservation.status_changed.v1' && p.to === 'EXPIRED') return id;
+    return null;
+  }
+
   async handle(event: OutboxEventJob): Promise<PlannedJob[]> {
+    const freed = EventHandlerService.waitlistTrigger(event);
+    // The offer itself is idempotent per event id; its notification follows via waitlist.offered.v1.
+    if (freed && this.waitlist) await this.waitlist.onInventoryFreed(event, freed);
     const jobs = await this.plan(event);
     for (const j of jobs) await this.queue.send(j.name, j.data, { id: j.id, startAfter: j.startAfter });
     return jobs;
@@ -77,7 +96,16 @@ export class EventHandlerService {
       case 'reservation.rescheduled.v1':
         return [notify('rescheduled', 'email'), calendar('update'), ...reminders()];
       case 'reservation.cancelled.v1':
+        if (p.sessionCancelled === true) return [notify('session_cancelled', 'email'), notify('session_cancelled', 'sms'), calendar('delete')];
         return [notify('cancelled', 'email'), notify('cancelled_restaurant', 'email'), calendar('delete')];
+      case 'reservation.pending_approval.v1':
+        return [notify('pending_approval', 'email')];
+      case 'reservation.approved.v1':
+        return [notify('approved', 'email'), notify('approved', 'sms'), calendar('push'), ...reminders()];
+      case 'reservation.rejected.v1':
+        return [notify('rejected', 'email'), calendar('delete')];
+      case 'waitlist.offered.v1':
+        return [notify('waitlist_offer', 'email'), notify('waitlist_offer', 'sms')];
       case 'reservation.status_changed.v1':
         // Staff moves (seated, completed, no-show) and expiries: keep the restaurant calendar in step.
         return p.to === 'NO_SHOW' || p.to === 'EXPIRED' ? [calendar('delete')] : [];

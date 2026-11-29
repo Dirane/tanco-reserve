@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { env } from '../config/env';
 import { PrismaService } from '../db/prisma.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/ports';
+import { bookedWhat, bookingSummary } from '../booking/wording';
 import { formatMoney } from './templates';
 import type { NotificationContext, NotificationJob } from './types';
 
@@ -20,9 +21,28 @@ export class NotificationContextService {
   async load(job: Pick<NotificationJob, 'reservationId' | 'type' | 'data'>): Promise<NotificationContext | null> {
     const r = await this.prisma.system.reservation.findUnique({
       where: { id: job.reservationId },
-      include: { guest: true, restaurant: true, payments: { orderBy: { createdAt: 'desc' } } },
+      include: {
+        guest: true,
+        restaurant: true,
+        payments: { orderBy: { createdAt: 'desc' } },
+        service: { select: { name: true, checkInTime: true, checkOutTime: true } },
+        session: { select: { resourceId: true } },
+        resourceAllocations: { include: { resource: { select: { name: true, type: true } } }, orderBy: { createdAt: 'desc' } },
+      },
     });
     if (!r) return null;
+    const allocs = r.resourceAllocations;
+    const shownAllocs = allocs.some((a) => a.active) ? allocs.filter((a) => a.active) : allocs.filter((a) => a.createdAt.getTime() === allocs[0]?.createdAt.getTime());
+    const resources = shownAllocs.map((a) => a.resource);
+    if (r.session?.resourceId) {
+      const instructor = await this.prisma.system.resource.findUnique({ where: { id: r.session.resourceId }, select: { name: true, type: true } });
+      if (instructor) resources.push(instructor);
+    }
+    const staffName = resources.find((x) => x.type === 'STAFF')?.name ?? null;
+    const what = bookedWhat({ model: r.model, serviceName: r.service?.name, staffName, partySize: r.partySize });
+    const quote = r.quote as { total_minor?: number; currency?: string } | null;
+    // Waitlist offers have no guest yet: the contact comes from the waitlist entry.
+    const entry = job.type === 'waitlist_offer' ? await this.prisma.system.waitlistEntry.findFirst({ where: { offerReservationId: r.id } }) : null;
     const zone = r.restaurant.timeZone;
     const local = DateTime.fromJSDate(r.startAt, { zone });
     const ctx: NotificationContext = {
@@ -30,10 +50,11 @@ export class NotificationContextService {
       reference: reference(r.id),
       status: r.status,
       version: r.version,
-      guest_name: r.guest?.name ?? 'Guest',
-      guest_email: r.guest?.email ?? null,
-      guest_phone: r.guest?.phone ?? null,
-      sms_consent: r.guest?.smsConsent ?? false,
+      guest_name: entry?.name ?? r.guest?.name ?? 'Guest',
+      guest_email: entry ? entry.email : (r.guest?.email ?? null),
+      guest_phone: entry ? entry.phone : (r.guest?.phone ?? null),
+      // Joining the waitlist with a phone number asks for exactly this message.
+      sms_consent: entry ? !!entry.phone : (r.guest?.smsConsent ?? false),
       email_invalid: r.guest?.emailInvalid ?? false,
       party_size: r.partySize,
       start: r.startAt,
@@ -59,7 +80,23 @@ export class NotificationContextService {
         address: r.restaurant.address,
         time_zone: zone,
       },
+      model: r.model,
+      service_name: r.service?.name ?? null,
+      what,
+      summary: bookingSummary({ model: r.model, serviceName: r.service?.name, staffName, partySize: r.partySize, restaurantName: r.restaurant.name }),
+      staff_name: staffName,
+      resource_names: resources.map((x) => x.name),
+      check_in_label: r.checkIn ? `${DateTime.fromJSDate(r.startAt, { zone }).toFormat('cccc d LLLL yyyy')} from ${DateTime.fromJSDate(r.startAt, { zone }).toFormat('h:mm a')}` : null,
+      check_out_label: r.checkOut ? `${DateTime.fromJSDate(r.endAt, { zone }).toFormat('cccc d LLLL yyyy')} by ${DateTime.fromJSDate(r.endAt, { zone }).toFormat('h:mm a')}` : null,
+      nights: r.checkIn && r.checkOut ? Math.round(DateTime.fromISO(r.checkOut).diff(DateTime.fromISO(r.checkIn), 'days').days) : null,
+      duration_minutes: r.durationMinutes,
+      total_formatted: quote?.total_minor && quote.currency ? formatMoney(quote.total_minor, quote.currency) : null,
+      reject_reason: r.rejectReason,
     };
+    if (entry && r.holdToken) {
+      ctx.claim_url = `${env().PUBLIC_BOOKING_URL}/${r.restaurant.slug}/claim/${r.holdToken}`;
+      if (r.holdExpiresAt) ctx.offer_expires_label = DateTime.fromJSDate(r.holdExpiresAt, { zone }).toFormat('h:mm a');
+    }
 
     const data = job.data ?? {};
     const payment =
@@ -68,7 +105,7 @@ export class NotificationContextService {
       const minor =
         job.type === 'refund'
           ? Number(data.amountMinor ?? payment.refundedMinor)
-          : job.type === 'cancelled'
+          : job.type === 'cancelled' || job.type === 'session_cancelled' || job.type === 'rejected'
             ? payment.refundedMinor
             : payment.amountMinor;
       if (minor > 0) ctx.amount = { minor, currency: payment.currency, formatted: formatMoney(minor, payment.currency) };

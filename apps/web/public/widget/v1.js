@@ -6,11 +6,15 @@
  *         data-tenant="bella-trattoria" data-pk="pk_..." data-target="#tanco-reserve" async></script>
  *
  * `data-public-key` is accepted as an alias of `data-pk`; without `data-target` the iframe is inserted
- * right after the script tag.
+ * right after the script tag. Optional: `data-service="<service id>"` opens one service directly
+ * (salons, clinics, classes, stays, rentals), `data-title` sets the iframe title.
  *
- * Creates an iframe to `${origin}/${tenant}?embed=1&pk=...` and resizes it when the booking
- * page posts {type:'tanco:resize', height}. Messages are accepted only from the widget origin
- * and only from the iframe this loader created.
+ * Creates an iframe to `${origin}/${tenant}[/s/${service}]?embed=1&pk=...` and resizes it when the
+ * booking page posts {type:'tanco:resize', height}. When a booking completes the page posts
+ * {type:'tanco:booking', status, reference}; the loader re-dispatches it on the mount element as a
+ * bubbling `tanco:booking` CustomEvent (detail = {status, reference}) so the host site can react.
+ * Messages are accepted only from the widget origin and only from the iframe this loader created.
+ * The booking page only renders inside sites listed in the business's allowed origins (CSP frame-ancestors).
  */
 (function () {
   'use strict';
@@ -25,10 +29,16 @@
   var tenant = script.getAttribute('data-tenant');
   var pk = script.getAttribute('data-pk') || script.getAttribute('data-public-key') || '';
   var targetSel = script.getAttribute('data-target');
+  var service = script.getAttribute('data-service') || '';
+  var title = script.getAttribute('data-title') || 'Book online';
   var minHeight = parseInt(script.getAttribute('data-min-height') || '560', 10);
   if (!tenant || !/^[a-z0-9-]{1,80}$/.test(tenant)) {
     if (window.console) console.error('[Tanco Reserve] data-tenant is missing or invalid');
     return;
+  }
+  if (service && !/^[A-Za-z0-9_-]{1,64}$/.test(service)) {
+    if (window.console) console.error('[Tanco Reserve] data-service is invalid');
+    service = '';
   }
 
   var origin;
@@ -38,10 +48,11 @@
     return;
   }
 
-  var src = origin + '/' + encodeURIComponent(tenant) + '?embed=1' + (pk ? '&pk=' + encodeURIComponent(pk) : '');
+  var path = '/' + encodeURIComponent(tenant) + (service ? '/s/' + encodeURIComponent(service) : '');
+  var src = origin + path + '?embed=1' + (pk ? '&pk=' + encodeURIComponent(pk) : '');
   var iframe = document.createElement('iframe');
   iframe.src = src;
-  iframe.title = 'Book a table';
+  iframe.title = title;
   iframe.loading = 'lazy';
   iframe.setAttribute('allow', 'payment');
   iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
@@ -58,7 +69,19 @@
     if (event.origin !== origin) return;
     if (event.source !== iframe.contentWindow) return;
     var data = event.data;
-    if (!data || typeof data !== 'object' || data.type !== 'tanco:resize') return;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'tanco:booking') {
+      var detail = { status: String(data.status || ''), reference: String(data.reference || '') };
+      var ev;
+      try {
+        ev = new CustomEvent('tanco:booking', { bubbles: true, detail: detail });
+      } catch {
+        return;
+      }
+      iframe.dispatchEvent(ev);
+      return;
+    }
+    if (data.type !== 'tanco:resize') return;
     var h = Number(data.height);
     if (!isFinite(h) || h <= 0) return;
     iframe.style.height = Math.min(Math.max(Math.ceil(h), 320), 4000) + 'px';

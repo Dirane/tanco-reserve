@@ -5,9 +5,12 @@ import { Mail, Phone, Repeat2 } from 'lucide-react';
 import { isApiError } from '@/lib/api';
 import { formatDateTime, formatMoney, inZone, localToIso } from '@/lib/format';
 import type { AdminBooking, DiningTable } from '@/lib/types';
-import { Alert, Badge, Button, Drawer, Input, Select, StatusChip, Textarea, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Drawer, Input, Select, Textarea, useToast } from '@/components/ui';
 import { BookingActions } from './BookingActions';
 import { asItems, useAdminMutation, useAdminQuery, type ListResponse } from './hooks';
+import type { UniversalBooking } from '@/lib/types-admin';
+import { isServiceBooking, ServiceBookingDetails, ServiceMove } from './universal/ServiceBookingDetails';
+import { StatusBadge } from './universal/status';
 
 export function BookingDrawer({ booking, timeZone, onClose }: { booking: AdminBooking | null; timeZone: string; onClose: () => void }) {
   const t = useTranslations('dashboard.drawer');
@@ -31,7 +34,8 @@ function DrawerBody({ booking, timeZone }: { booking: AdminBooking; timeZone: st
   const [note, setNote] = useState(booking.note ?? '');
   const [move, setMove] = useState({ date: local.toISODate()!, time: local.toFormat('HH:mm'), tableId: booking.tableId ?? '', partySize: booking.partySize });
   const [moveError, setMoveError] = useState<string | null>(null);
-  const tables = useAdminQuery<ListResponse<DiningTable>>(['tables'], '/v1/admin/tables');
+  const service = isServiceBooking(booking as UniversalBooking);
+  const tables = useAdminQuery<ListResponse<DiningTable>>(['tables'], '/v1/admin/tables', undefined, { enabled: !service });
   const tableList = asItems(tables.data).filter((x) => x.active !== false);
 
   const patch = useAdminMutation<Record<string, unknown>, AdminBooking>((body) => ({ path: `/v1/admin/bookings/${booking.id}`, method: 'PATCH', body }));
@@ -61,12 +65,12 @@ function DrawerBody({ booking, timeZone }: { booking: AdminBooking; timeZone: st
     }
   };
 
-  const editable = ['CONFIRMED', 'PENDING_PAYMENT', 'SEATED', 'HELD'].includes(booking.status);
+  const editable = ['CONFIRMED', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'SEATED', 'CHECKED_IN', 'HELD'].includes(booking.status);
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2">
-        <StatusChip status={booking.status} />
+        <StatusBadge status={booking.status} />
         <Badge>{ts(booking.source)}</Badge>
         {booking.guest.visitCount > 1 && (
           <Badge tone="brand">
@@ -81,15 +85,20 @@ function DrawerBody({ booking, timeZone }: { booking: AdminBooking; timeZone: st
         ))}
       </div>
 
+      {service && <ServiceBookingDetails booking={booking as UniversalBooking} timeZone={timeZone} />}
       <dl className="grid grid-cols-2 gap-4 text-sm">
-        <div>
-          <dt className="text-ink-subtle">{t('party')}</dt>
-          <dd className="font-medium">{t('guests', { count: booking.partySize })}</dd>
-        </div>
-        <div>
-          <dt className="text-ink-subtle">{t('table')}</dt>
-          <dd className="font-medium">{booking.tableName ? `${booking.tableName}${booking.areaName ? ` · ${booking.areaName}` : ''}` : t('unassigned')}</dd>
-        </div>
+        {!service && (
+          <>
+            <div>
+              <dt className="text-ink-subtle">{t('party')}</dt>
+              <dd className="font-medium">{t('guests', { count: booking.partySize })}</dd>
+            </div>
+            <div>
+              <dt className="text-ink-subtle">{t('table')}</dt>
+              <dd className="font-medium">{booking.tableName ? `${booking.tableName}${booking.areaName ? ` · ${booking.areaName}` : ''}` : t('unassigned')}</dd>
+            </div>
+          </>
+        )}
         {booking.guest.phone && (
           <div>
             <dt className="text-ink-subtle">{t('phone')}</dt>
@@ -141,7 +150,8 @@ function DrawerBody({ booking, timeZone }: { booking: AdminBooking; timeZone: st
         </div>
       </section>
 
-      {editable && (
+      {editable && service && <ServiceMove booking={booking as UniversalBooking} timeZone={timeZone} />}
+      {editable && !service && (
         <section aria-labelledby="drawer-move" className="flex flex-col gap-3 rounded-2xl border border-line bg-canvas p-4">
           <h3 id="drawer-move" className="text-sm font-semibold">
             {t('move')}

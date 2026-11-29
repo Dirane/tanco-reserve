@@ -10,6 +10,8 @@ export interface VerifiedIdentity {
   /** Subject at the identity provider, matched to User.externalId (oidc mode). */
   externalId?: string;
   email?: string;
+  /** Token issue time (seconds since epoch), for revocation checks. */
+  issuedAt?: number;
 }
 
 /**
@@ -44,7 +46,7 @@ export class SimulatedAuthProvider implements AuthProvider {
   async verify(token: string): Promise<VerifiedIdentity> {
     const { payload } = await jwtVerify(token, this.secret, { issuer: SIM_ISSUER, algorithms: ['HS256'] });
     if (!payload.sub) throw new Error('Token has no subject');
-    return { userId: payload.sub, email: typeof payload.email === 'string' ? payload.email : undefined };
+    return { userId: payload.sub, email: typeof payload.email === 'string' ? payload.email : undefined, issuedAt: payload.iat };
   }
 }
 
@@ -75,6 +77,6 @@ export class OidcAuthProvider implements AuthProvider {
     });
     if (!payload.sub) throw new Error('Token has no subject');
     const email = payload.email ?? payload['https://tanco.app/email'];
-    return { externalId: payload.sub, email: typeof email === 'string' ? email : undefined };
+    return { externalId: payload.sub, email: typeof email === 'string' ? email : undefined, issuedAt: payload.iat };
   }
 }

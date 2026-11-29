@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "tokensValidAfter" TIMESTAMPTZ(3);

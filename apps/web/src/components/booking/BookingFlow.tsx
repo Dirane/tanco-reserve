@@ -7,12 +7,14 @@ import { Store } from 'lucide-react';
 import { ApiError, apiFetch, isApiError, newIdempotencyKey } from '@/lib/api';
 import { formatTime, todayIn } from '@/lib/format';
 import type { Catalog, ConfirmBookingResponse, Hold, Slot } from '@/lib/types';
+import { isServiceCatalog } from '@/lib/types-public';
 import { Alert, Button, EmptyState, ErrorState, LinkButton, PageSpinner } from '@/components/ui';
 import { useEmbed } from './BookingShell';
 import { DetailsForm, type GuestDetails } from './DetailsForm';
 import { useCatalog } from './hooks';
 import { RestaurantHeader } from './RestaurantHeader';
 import { SlotPicker, type SlotQuery } from './SlotPicker';
+import { ServiceCatalog } from './universal/ServiceCatalog';
 
 type Notice = { tone: 'warning' | 'danger' | 'info'; title: string; body?: string; alternatives?: Slot[] } | null;
 
@@ -27,6 +29,8 @@ export function BookingFlow({ slug }: { slug: string }) {
     }
     return <ErrorState error={catalog.error} onRetry={() => catalog.refetch()} />;
   }
+  // Service tenants (salons, clinics, studios, hotels, rentals…) get the service catalog instead.
+  if (isServiceCatalog(catalog.data)) return <ServiceCatalog catalog={catalog.data} />;
   return <Flow catalog={catalog.data} />;
 }
 

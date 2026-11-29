@@ -19,6 +19,8 @@ import { OutboxService } from '../core/outbox.service';
 import { ReservationStateService } from '../core/reservation-state.service';
 import { AppError, Errors } from '../common/errors';
 import { randomToken } from '../common/crypto';
+import { PaymentsService } from '../payments/payments.service';
+import { ServiceAvailabilityCache } from '../booking/booking.util';
 import { dayBounds, reference, todayIn, withAllocationRetry } from './admin.util';
 
 type Row = Reservation & { guest: Guest | null; payments: Payment[] };
@@ -39,6 +41,8 @@ export class AdminBookingsService {
     private readonly state: ReservationStateService,
     private readonly audit: AuditService,
     private readonly outbox: OutboxService,
+    private readonly payments: PaymentsService,
+    private readonly serviceCache: ServiceAvailabilityCache,
   ) {}
 
   /* ---------- Views ---------- */
@@ -49,6 +53,7 @@ export class AdminBookingsService {
       ? await tx.diningTable.findMany({ where: { id: { in: tableIds } }, include: { area: { select: { name: true } } } })
       : [];
     const byId = new Map(tables.map((t) => [t.id, t]));
+    const universal = await this.universalFields(tx, rows);
     return rows.map((r) => {
       const table = r.tableId ? byId.get(r.tableId) : undefined;
       const pay = r.payments[0];
@@ -71,7 +76,87 @@ export class AdminBookingsService {
         deposit: pay ? { amountMinor: pay.amountMinor, currency: pay.currency, status: pay.status, refundedMinor: pay.refundedMinor } : null,
         version: r.version,
         createdAt: r.createdAt.toISOString(),
+        ...universal(r),
       };
+    });
+  }
+
+  /** Universal booking fields for a page of rows, loaded in three batched queries (no N+1). */
+  private async universalFields(tx: Tx, rows: Row[]) {
+    const serviceIds = [...new Set(rows.map((r) => r.serviceId).filter((x): x is string => !!x))];
+    const ids = rows.filter((r) => r.model !== 'TABLE_PARTY').map((r) => r.id);
+    const sessionIds = [...new Set(rows.map((r) => r.sessionId).filter((x): x is string => !!x))];
+    const [services, allocs, sessions] = await Promise.all([
+      serviceIds.length ? tx.service.findMany({ where: { id: { in: serviceIds } }, select: { id: true, name: true } }) : [],
+      ids.length
+        ? tx.resourceAllocation.findMany({
+            where: { reservationId: { in: ids } },
+            include: { resource: { select: { id: true, name: true, type: true } } },
+            orderBy: { createdAt: 'desc' },
+          })
+        : [],
+      sessionIds.length ? tx.session.findMany({ where: { id: { in: sessionIds } }, select: { id: true, resourceId: true } }) : [],
+    ]);
+    const instructorIds = [...new Set(sessions.map((s) => s.resourceId).filter((x): x is string => !!x))];
+    const instructors = instructorIds.length ? await tx.resource.findMany({ where: { id: { in: instructorIds } }, select: { id: true, name: true, type: true } }) : [];
+    const serviceName = new Map(services.map((s) => [s.id, s.name]));
+    const sessionInstructor = new Map(sessions.map((s) => [s.id, instructors.find((i) => i.id === s.resourceId) ?? null]));
+    const byReservation = new Map<string, typeof allocs>();
+    for (const a of allocs) byReservation.set(a.reservationId!, [...(byReservation.get(a.reservationId!) ?? []), a]);
+    return (r: Row) => {
+      const own = byReservation.get(r.id) ?? [];
+      const active = own.filter((a) => a.active);
+      const latest = own[0]?.createdAt.getTime();
+      const shown = (active.length ? active : own.filter((a) => a.createdAt.getTime() === latest)).map((a) => a.resource);
+      const instructor = r.sessionId ? sessionInstructor.get(r.sessionId) : null;
+      return {
+        model: r.model,
+        serviceId: r.serviceId,
+        serviceName: r.serviceId ? (serviceName.get(r.serviceId) ?? null) : null,
+        sessionId: r.sessionId,
+        quantity: r.partySize,
+        durationMinutes: r.durationMinutes,
+        checkIn: r.checkIn,
+        checkOut: r.checkOut,
+        resources: [...shown, ...(instructor ? [instructor] : [])].map((x) => ({ id: x.id, name: x.name, type: x.type })),
+        quote: r.quote ?? null,
+        priceMinor: r.priceMinor,
+        currency: r.currency,
+        customFields: r.customFields ?? null,
+        approvalExpiresAt: r.approvalExpiresAt?.toISOString() ?? null,
+        approvedAt: r.approvedAt?.toISOString() ?? null,
+        rejectReason: r.rejectReason,
+        checkedInAt: r.checkedInAt?.toISOString() ?? null,
+      };
+    };
+  }
+
+  /** Booking model by id (dispatch between table and service flows); 404 when unknown. */
+  async modelOf(restaurant: Restaurant, id: string) {
+    const row = await this.prisma.tenantTx(restaurant.id, (tx) => tx.reservation.findUnique({ where: { id }, select: { model: true } }));
+    if (!row) throw Errors.notFound('Booking');
+    return row.model;
+  }
+
+  /** One booking (admin detail view); 404 when unknown or another tenant's. */
+  async detail(restaurant: Restaurant, id: string) {
+    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+      const row = await tx.reservation.findUnique({ where: { id }, include });
+      if (!row) throw Errors.notFound('Booking');
+      return (await this.serialize(tx, [row], restaurant.timeZone))[0]!;
+    });
+  }
+
+  /** Requests waiting for staff approval, oldest deadline first. */
+  async approvals(restaurant: Restaurant) {
+    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+      const rows = await tx.reservation.findMany({
+        where: { restaurantId: restaurant.id, status: 'PENDING_APPROVAL' },
+        include,
+        orderBy: [{ approvalExpiresAt: 'asc' }, { startAt: 'asc' }],
+        take: 500,
+      });
+      return { items: await this.serialize(tx, rows, restaurant.timeZone) };
     });
   }
 
@@ -80,7 +165,7 @@ export class AdminBookingsService {
     return (await this.serialize(tx, [row], zone))[0]!;
   }
 
-  async list(restaurant: Restaurant, q: { date?: string; status?: ReservationStatus; source?: Reservation['source'] }) {
+  async list(restaurant: Restaurant, q: { date?: string; status?: ReservationStatus; source?: Reservation['source']; serviceId?: string }) {
     const zone = restaurant.timeZone;
     const date = q.date ?? todayIn(zone);
     const { from, to } = dayBounds(date, zone);
@@ -91,6 +176,7 @@ export class AdminBookingsService {
           startAt: { gte: from, lt: to },
           ...(q.status ? { status: q.status } : { status: { notIn: HIDDEN_BY_DEFAULT } }),
           ...(q.source ? { source: q.source } : {}),
+          ...(q.serviceId ? { serviceId: q.serviceId } : {}),
         },
         include,
         orderBy: { startAt: 'asc' },
@@ -313,8 +399,15 @@ export class AdminBookingsService {
       const now = new Date();
       if (input.status === 'NO_SHOW' && now.getTime() < r.startAt.getTime() + NO_SHOW_GRACE_MINUTES * 60_000)
         throw Errors.policy(`A booking can be marked no-show ${NO_SHOW_GRACE_MINUTES} minutes after its start time`);
+      const isTable = r.model === 'TABLE_PARTY';
+      if (input.status === 'SEATED' && !isTable) throw Errors.policy('Use CHECKED_IN for this booking');
+      if (input.status === 'CHECKED_IN' && isTable) throw Errors.policy('Use SEATED for a table booking');
+      if (input.status === 'REJECTED' && !input.reason?.trim()) throw Errors.validation([{ path: 'reason', message: 'A reason is required to reject a request' }]);
       await this.state.transition(tx, r, input.status, actor, { reason: input.reason, now });
+      // Rejected requests and business-cancelled service bookings get their money back.
+      if (input.status === 'REJECTED' || (input.status === 'CANCELLED' && !isTable))
+        await this.payments.refundIfPaid(tx, r.id, input.status === 'REJECTED' ? 'request rejected' : 'cancelled by the business');
       return this.one(tx, id, restaurant.timeZone);
-    });
+    }).finally(() => this.serviceCache.invalidate(restaurant.id));
   }
 }

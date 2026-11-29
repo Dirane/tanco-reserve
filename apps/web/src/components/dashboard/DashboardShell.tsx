@@ -3,12 +3,15 @@ import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { ExternalLink, LogOut, Menu, ShieldOff, Sparkles } from 'lucide-react';
+import { ExternalLink, KeyRound, LogOut, Menu, ShieldOff, Sparkles } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { Logo } from '@/components/Logo';
 import { Badge, Drawer, EmptyState, LinkButton, PageSpinner, cn } from '@/components/ui';
 import { useRestaurant } from './hooks';
-import { hasAccess, NAV_DEV, NAV_MAIN, NAV_SETTINGS, ROUTE_ACCESS, type NavItem } from './nav';
+import { accessFor, hasAccess, navFor, type NavItem } from './nav';
+import { mustChangePassword, useIndustry, useMe } from './universal/hooks';
+import { useDT } from './universal/i18n';
+import { TenantSwitcher } from './universal/TenantSwitcher';
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTranslations('dashboard');
@@ -21,10 +24,16 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     if (ready && !session) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
   }, [ready, session, router, pathname]);
 
-  if (!ready || !session) return <PageSpinner label={t('checkingSession')} />;
+  const me = useMe();
+  const forceChange = mustChangePassword(me.data) && pathname !== '/dashboard/account';
+  useEffect(() => {
+    if (forceChange) router.replace('/dashboard/account?required=1');
+  }, [forceChange, router]);
 
-  const rule = ROUTE_ACCESS.find((r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`));
-  const allowed = !rule || hasAccess(role, rule.access);
+  if (!ready || !session || forceChange) return <PageSpinner label={t('checkingSession')} />;
+
+  const rule = accessFor(pathname);
+  const allowed = !rule || hasAccess(role, rule);
 
   return (
     <div className="min-h-dvh bg-canvas lg:grid lg:grid-cols-[236px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]">
@@ -59,11 +68,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 }
 
 function SideNav() {
-  const t = useTranslations('dashboard.nav');
+  const t = useDT('dashboard.nav');
   const { role } = useAuth();
   const pathname = usePathname();
   const restaurant = useRestaurant();
   const isDraft = restaurant.data?.status === 'DRAFT';
+  const { ready, industry, models } = useIndustry();
 
   const item = (i: NavItem) => {
     const active = i.href === '/dashboard' ? pathname === '/dashboard' : pathname === i.href || pathname.startsWith(`${i.href}/`);
@@ -88,12 +98,15 @@ function SideNav() {
     );
   };
 
-  const settings = NAV_SETTINGS.filter((i) => hasAccess(role, i.access));
-  const dev = NAV_DEV.filter((i) => hasAccess(role, i.access));
+  const nav = navFor({ industry, models, role });
+  // Until the tenant has loaded we only know Today exists everywhere.
+  const main = ready ? nav.main : nav.main.slice(0, 1);
+  const settings = ready ? nav.settings : [];
+  const dev = nav.dev;
 
   return (
     <nav aria-label={t('label')} className="flex-1 overflow-y-auto px-3 py-3">
-      <ul className="flex flex-col gap-0.5">{NAV_MAIN.filter((i) => hasAccess(role, i.access)).map(item)}</ul>
+      <ul className="flex flex-col gap-0.5">{main.map(item)}</ul>
       {settings.length > 0 && (
         <>
           <p className="mb-1 mt-6 px-3 text-xs font-semibold uppercase tracking-wider text-ink-subtle">{t('settings')}</p>
@@ -112,7 +125,8 @@ function SideNav() {
 
 function TopBar({ onMenu }: { onMenu: () => void }) {
   const t = useTranslations('dashboard');
-  const { session, membership, role, logout, switchRestaurant } = useAuth();
+  const { session, membership, role, logout } = useAuth();
+  const tu = useDT('dashboard.account');
   const router = useRouter();
   const restaurant = useRestaurant();
   const r = restaurant.data;
@@ -125,24 +139,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           <Menu size={22} aria-hidden="true" />
         </button>
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          {session && session.memberships.length > 1 ? (
-            <label className="flex min-w-0 items-center gap-2">
-              <span className="sr-only">{t('switchRestaurant')}</span>
-              <select
-                value={session.restaurantId ?? ''}
-                onChange={(e) => switchRestaurant(e.target.value)}
-                className="min-h-11 max-w-[220px] truncate rounded-xl border border-line-strong bg-surface px-3 text-[15px] font-semibold"
-              >
-                {session.memberships.map((m) => (
-                  <option key={m.restaurantId} value={m.restaurantId}>
-                    {m.restaurantName}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <p className="truncate text-base font-semibold">{r?.name ?? membership?.restaurantName}</p>
-          )}
+          <TenantSwitcher fallbackName={r?.name ?? membership?.restaurantName} />
           {r && (
             <Badge tone={r.status === 'LIVE' ? 'success' : r.status === 'DRAFT' ? 'warning' : 'danger'} dot>
               {t(`restaurantStatus.${r.status}`)}
@@ -187,6 +184,14 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
                 <p className="truncate text-sm font-medium">{session?.user.name}</p>
                 <p className="truncate text-xs text-ink-muted">{session?.user.email}</p>
               </div>
+              <Link
+                href="/dashboard/account"
+                onClick={() => setUserOpen(false)}
+                className="mt-1 flex min-h-11 w-full items-center gap-2 rounded-lg px-3 text-sm font-medium text-ink hover:bg-surface-muted"
+              >
+                <KeyRound size={16} aria-hidden="true" />
+                {tu('menuLink')}
+              </Link>
               <button
                 type="button"
                 onClick={async () => {

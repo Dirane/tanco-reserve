@@ -1,4 +1,4 @@
-import type { BookingRules, Guest, Payment, Reservation, Restaurant } from '@prisma/client';
+import type { BookingRules, Guest, Payment, Reservation, Restaurant, Service } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { env } from '../config/env';
 
@@ -17,12 +17,18 @@ export function selfService(r: Pick<Reservation, 'status' | 'startAt'>, cutoffMi
   const beforeCutoff = now < cancelCutoffAt(r.startAt, cutoffMinutes);
   return {
     beforeCutoff,
-    canCancel: beforeCutoff && ['HELD', 'PENDING_PAYMENT', 'CONFIRMED'].includes(r.status),
-    canReschedule: beforeCutoff && r.status === 'CONFIRMED',
+    canCancel: beforeCutoff && ['HELD', 'PENDING_PAYMENT', 'PENDING_APPROVAL', 'CONFIRMED'].includes(r.status),
+    canReschedule: beforeCutoff && (r.status === 'CONFIRMED' || r.status === 'PENDING_APPROVAL'),
   };
 }
 
 export type ReservationWithRelations = Reservation & { guest: Guest | null; payments: Payment[] };
+
+/** Universal additions to PublicBooking (service bookings); restaurant bookings pass nothing. */
+export interface PublicBookingExtras {
+  service?: Pick<Service, 'id' | 'name' | 'model' | 'cancelCutoffMinutes'> | null;
+  resources?: { name: string; type: string }[];
+}
 
 /** PublicBooking (docs/api-contract.md). snake_case, no internal ids. */
 export function toPublicBooking(
@@ -30,10 +36,11 @@ export function toPublicBooking(
   restaurant: Pick<Restaurant, 'slug' | 'name' | 'address' | 'phone' | 'timeZone'>,
   rules: Pick<BookingRules, 'cancelCutoffMinutes'> | null,
   now = new Date(),
+  extras: PublicBookingExtras = {},
 ) {
   const zone = restaurant.timeZone;
   const local = DateTime.fromJSDate(r.startAt).setZone(zone);
-  const cutoff = rules?.cancelCutoffMinutes ?? 0;
+  const cutoff = extras.service?.cancelCutoffMinutes ?? rules?.cancelCutoffMinutes ?? 0;
   const s = selfService(r, cutoff, now);
   const payment = [...r.payments].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
   return {
@@ -59,6 +66,15 @@ export function toPublicBooking(
       phone: restaurant.phone,
       time_zone: zone,
     },
+    model: r.model,
+    service: extras.service ? { id: extras.service.id, name: extras.service.name, model: extras.service.model } : null,
+    quantity: r.partySize,
+    duration_minutes: r.durationMinutes,
+    check_in: r.checkIn,
+    check_out: r.checkOut,
+    quote: r.quote ?? null,
+    resources: extras.resources ?? [],
+    custom_fields: r.customFields ?? null,
   };
 }
 export type PublicBooking = ReturnType<typeof toPublicBooking>;

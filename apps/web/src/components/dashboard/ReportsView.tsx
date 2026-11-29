@@ -9,6 +9,8 @@ import type { ReportResponse } from '@/lib/types';
 import { Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Input, Skeleton, useToast } from '@/components/ui';
 import { useAdminQuery, useRestaurant } from './hooks';
 import { PageHeader, StatCard } from './PageHeader';
+import { ReportExtras } from './universal/ReportExtras';
+import type { UniversalReportExtras } from '@/lib/types-admin';
 
 export function ReportsView() {
   const t = useTranslations('dashboard.reports');
@@ -88,6 +90,7 @@ export function ReportsView() {
             <StatCard label={t('noShows')} value={totals!.noShows} />
             <StatCard label={t('noShowRate')} value={`${(totals!.noShowRate * (totals!.noShowRate <= 1 ? 100 : 1)).toFixed(1)}%`} />
           </div>
+          <ReportExtras report={report.data as ReportResponse & UniversalReportExtras} />
           <Card>
             <CardHeader title={t('chartTitle')} description={t('chartSubtitle')} />
             <CardBody>
