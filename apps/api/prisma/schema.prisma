@@ -1,4 +1,4 @@
-// Tanco Reserve data model (MVP, restaurants).
+// Tanco Reserve data model (universal, multi-industry). Tenant = Restaurant row (column restaurantId), see docs/universal-design.md.
 // Rules: every tenant table has restaurantId; times are UTC timestamptz;
 // money is integer minor units + ISO currency.
 
@@ -29,11 +29,70 @@ enum ReservationStatus {
   HELD
   PENDING_PAYMENT
   CONFIRMED
+  PENDING_APPROVAL
   SEATED
+  CHECKED_IN
   COMPLETED
   CANCELLED
   NO_SHOW
   EXPIRED
+  REJECTED
+}
+
+enum BookingModel {
+  TABLE_PARTY
+  TIME_SLOT
+  CAPACITY_SESSION
+  RESOURCE_WINDOW
+  NIGHTLY_STAY
+}
+
+enum PriceUnit {
+  FLAT
+  PER_PERSON
+  PER_UNIT_TIME
+  PER_NIGHT
+}
+
+enum PaymentMode {
+  FREE
+  PAY_ON_ARRIVAL
+  DEPOSIT
+  FULL_PREPAY
+}
+
+enum ResourceType {
+  STAFF
+  ROOM
+  CHAIR
+  BAY
+  EQUIPMENT
+  VEHICLE
+  COURT
+  DESK
+  VENUE
+  UNIT
+  OTHER
+}
+
+enum SessionStatus {
+  SCHEDULED
+  CANCELLED
+}
+
+enum WaitlistStatus {
+  WAITING
+  OFFERED
+  BOOKED
+  EXPIRED
+  CANCELLED
+}
+
+enum WebhookDeliveryStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  DEAD
 }
 
 enum BookingSource {
@@ -71,6 +130,7 @@ model Restaurant {
   timeZone        String           @default("America/Chicago")
   status          RestaurantStatus @default(DRAFT)
   templateVersion String?
+  industry        String           @default("restaurant")
   publicKey       String           @unique
   allowedOrigins  String[]         @default([])
   accentColor     String           @default("#0F766E")
@@ -85,17 +145,22 @@ model Restaurant {
   bookingRules    BookingRules?
   guests          Guest[]
   reservations    Reservation[]
+  services        Service[]
+  resources       Resource[]
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique @db.Citext
-  name         String
-  passwordHash String?
-  externalId   String?      @unique // subject from the OIDC provider (Auth0) when live
-  mfaEnabled   Boolean      @default(false)
-  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
-  memberships  Membership[]
+  id                 String       @id @default(cuid())
+  email              String       @unique @db.Citext
+  name               String
+  passwordHash       String?
+  externalId         String?      @unique // subject from the OIDC provider (Auth0) when live
+  mfaEnabled         Boolean      @default(false)
+  mustChangePassword Boolean      @default(false)
+  failedLogins       Int          @default(0)
+  lockedUntil        DateTime?    @db.Timestamptz(3)
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+  memberships        Membership[]
 }
 
 model Membership {
@@ -210,34 +275,53 @@ model Guest {
 }
 
 model Reservation {
-  id             String            @id @default(cuid())
-  restaurantId   String
-  guestId        String?
-  tableId        String?
-  areaId         String?
-  partySize      Int
-  startAt        DateTime          @db.Timestamptz(3)
-  endAt          DateTime          @db.Timestamptz(3)
-  status         ReservationStatus
-  source         BookingSource     @default(WIDGET)
-  note           String?
-  holdToken      String?           @unique
-  manageToken    String            @unique
-  holdExpiresAt  DateTime?         @db.Timestamptz(3)
-  consentVersion String?
-  cancelReason   String?
-  seatedAt       DateTime?         @db.Timestamptz(3)
-  completedAt    DateTime?         @db.Timestamptz(3)
-  cancelledAt    DateTime?         @db.Timestamptz(3)
-  version        Int               @default(1)
-  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime          @updatedAt @db.Timestamptz(3)
-  restaurant     Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  guest          Guest?            @relation(fields: [guestId], references: [id])
-  allocations    TableAllocation[]
-  payments       Payment[]
+  id                  String               @id @default(cuid())
+  restaurantId        String
+  guestId             String?
+  tableId             String?
+  areaId              String?
+  partySize           Int
+  startAt             DateTime             @db.Timestamptz(3)
+  endAt               DateTime             @db.Timestamptz(3)
+  status              ReservationStatus
+  source              BookingSource        @default(WIDGET)
+  note                String?
+  holdToken           String?              @unique
+  manageToken         String               @unique
+  holdExpiresAt       DateTime?            @db.Timestamptz(3)
+  consentVersion      String?
+  cancelReason        String?
+  seatedAt            DateTime?            @db.Timestamptz(3)
+  completedAt         DateTime?            @db.Timestamptz(3)
+  cancelledAt         DateTime?            @db.Timestamptz(3)
+  model               BookingModel         @default(TABLE_PARTY)
+  serviceId           String?
+  sessionId           String?
+  durationMinutes     Int?
+  checkIn             String? // YYYY-MM-DD local (NIGHTLY_STAY)
+  checkOut            String? // YYYY-MM-DD local (NIGHTLY_STAY)
+  priceMinor          Int?
+  currency            String?
+  quote               Json?
+  customFields        Json?
+  approvalExpiresAt   DateTime?            @db.Timestamptz(3)
+  approvedAt          DateTime?            @db.Timestamptz(3)
+  rejectReason        String?
+  checkedInAt         DateTime?            @db.Timestamptz(3)
+  version             Int                  @default(1)
+  createdAt           DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
+  restaurant          Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  guest               Guest?               @relation(fields: [guestId], references: [id])
+  allocations         TableAllocation[]
+  resourceAllocations ResourceAllocation[]
+  payments            Payment[]
+  service             Service?             @relation(fields: [serviceId], references: [id])
+  session             Session?             @relation(fields: [sessionId], references: [id])
 
   @@index([restaurantId, startAt])
+  @@index([sessionId])
+  @@index([restaurantId, serviceId, startAt])
   @@index([status, holdExpiresAt])
 }
 
@@ -374,4 +458,223 @@ model SimCheckoutSession {
   status       String   @default("OPEN") // OPEN | PAID | DECLINED | EXPIRED
   metadata     Json
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
+}
+
+/**
+ * ---------------- Universal booking models (Phase 2) ----------------
+ */
+
+model Service {
+  id                  String            @id @default(cuid())
+  restaurantId        String
+  name                String
+  description         String?
+  category            String?
+  model               BookingModel
+  durationMinutes     Int               @default(60)
+  maxDurationMinutes  Int?
+  bufferBeforeMinutes Int               @default(0)
+  bufferAfterMinutes  Int               @default(0)
+  slotIntervalMinutes Int               @default(15)
+  priceMinor          Int               @default(0)
+  currency            String            @default("USD")
+  priceUnit           PriceUnit         @default(FLAT)
+  taxRateBps          Int               @default(0)
+  paymentMode         PaymentMode       @default(PAY_ON_ARRIVAL)
+  depositMinor        Int?
+  depositPercent      Int?
+  requiresApproval    Boolean           @default(false)
+  maxQuantity         Int               @default(1)
+  minNights           Int               @default(1)
+  maxNights           Int               @default(30)
+  checkInTime         String            @default("15:00")
+  checkOutTime        String            @default("11:00")
+  minNoticeMinutes    Int               @default(60)
+  maxDaysAhead        Int               @default(90)
+  cancelCutoffMinutes Int               @default(1440)
+  fulfillment         String            @default("IN_PERSON") // IN_PERSON | VIRTUAL
+  intakeFields        Json              @default("[]")
+  onlineBookable      Boolean           @default(true)
+  active              Boolean           @default(true)
+  sortOrder           Int               @default(0)
+  revision            Int               @default(1)
+  createdAt           DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @db.Timestamptz(3)
+  restaurant          Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  links               ServiceResource[]
+  sessions            Session[]
+  rates               RateOverride[]
+  reservations        Reservation[]
+
+  @@unique([restaurantId, name])
+  @@index([restaurantId, active])
+}
+
+model Resource {
+  id           String               @id @default(cuid())
+  restaurantId String
+  type         ResourceType
+  name         String
+  description  String?
+  userId       String?
+  capacity     Int                  @default(1)
+  attributes   Json                 @default("{}")
+  color        String?
+  active       Boolean              @default(true)
+  sortOrder    Int                  @default(0)
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  restaurant   Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  links        ServiceResource[]
+  hours        ResourceHours[]
+  allocations  ResourceAllocation[]
+
+  @@unique([restaurantId, name])
+}
+
+model ServiceResource {
+  id           String   @id @default(cuid())
+  restaurantId String
+  serviceId    String
+  resourceId   String
+  role         String   @default("primary")
+  service      Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resource     Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, resourceId, role])
+  @@index([restaurantId])
+}
+
+model ResourceHours {
+  id           String   @id @default(cuid())
+  restaurantId String
+  resourceId   String
+  weekday      Int // ISO weekday 1 = Monday
+  startTime    String // HH:mm local
+  endTime      String // HH:mm local
+  resource     Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId, weekday])
+}
+
+/// Staff leave, maintenance, emergency closure. resourceId null = the whole business.
+model Blackout {
+  id           String   @id @default(cuid())
+  restaurantId String
+  resourceId   String?
+  startAt      DateTime @db.Timestamptz(3)
+  endAt        DateTime @db.Timestamptz(3)
+  reason       String?
+  createdById  String?
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([restaurantId, startAt])
+}
+
+/// A scheduled occurrence of a CAPACITY_SESSION service (class, tour, group lesson).
+model Session {
+  id           String               @id @default(cuid())
+  restaurantId String
+  serviceId    String
+  resourceId   String?
+  startAt      DateTime             @db.Timestamptz(3)
+  endAt        DateTime             @db.Timestamptz(3)
+  capacity     Int
+  status       SessionStatus        @default(SCHEDULED)
+  note         String?
+  seriesId     String?
+  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
+  service      Service              @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  reservations Reservation[]
+  allocations  ResourceAllocation[]
+
+  @@index([restaurantId, startAt])
+  @@index([serviceId, startAt])
+}
+
+/// Exclusive occupation of a resource. Guarded by the no_resource_double_booking exclusion constraint.
+model ResourceAllocation {
+  id            String                   @id @default(cuid())
+  restaurantId  String
+  reservationId String?
+  sessionId     String?
+  resourceId    String
+  period        Unsupported("tstzrange")
+  active        Boolean                  @default(true)
+  createdAt     DateTime                 @default(now()) @db.Timestamptz(3)
+  reservation   Reservation?             @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  session       Session?                 @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  resource      Resource                 @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([restaurantId, resourceId])
+  @@index([reservationId])
+}
+
+/// Nightly price for one date (NIGHTLY_STAY), overrides Service.priceMinor.
+model RateOverride {
+  id           String  @id @default(cuid())
+  restaurantId String
+  serviceId    String
+  date         String // YYYY-MM-DD
+  priceMinor   Int
+  service      Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([serviceId, date])
+}
+
+model WaitlistEntry {
+  id                 String         @id @default(cuid())
+  restaurantId       String
+  serviceId          String?
+  sessionId          String?
+  date               String // YYYY-MM-DD local
+  partySize          Int
+  preferredFrom      String? // HH:mm
+  preferredTo        String? // HH:mm
+  name               String
+  email              String?        @db.Citext
+  phone              String?
+  note               String?
+  status             WaitlistStatus @default(WAITING)
+  token              String         @unique
+  offerReservationId String?
+  offerExpiresAt     DateTime?      @db.Timestamptz(3)
+  createdAt          DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([restaurantId, status, date])
+}
+
+model WebhookEndpoint {
+  id           String            @id @default(cuid())
+  restaurantId String
+  url          String
+  description  String?
+  events       String[]          @default(["*"])
+  secretEnc    String
+  active       Boolean           @default(true)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
+  deliveries   WebhookDelivery[]
+
+  @@index([restaurantId])
+}
+
+model WebhookDelivery {
+  id             String                @id @default(cuid())
+  restaurantId   String
+  endpointId     String
+  eventId        String
+  eventType      String
+  payload        Json
+  status         WebhookDeliveryStatus @default(PENDING)
+  attempts       Int                   @default(0)
+  lastStatusCode Int?
+  lastError      String?
+  nextAttemptAt  DateTime?             @db.Timestamptz(3)
+  deliveredAt    DateTime?             @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @db.Timestamptz(3)
+  endpoint       WebhookEndpoint       @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+
+  @@unique([endpointId, eventId])
+  @@index([status, nextAttemptAt])
 }

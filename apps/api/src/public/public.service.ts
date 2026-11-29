@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { BookingSource, Guest, Reservation, Restaurant } from '@prisma/client';
+import type { BookingSource, Guest, Prisma, Restaurant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import {
   CONSENT_VERSION,
@@ -312,7 +312,7 @@ export class PublicService {
       }
       const rules = await this.ctx.rules(tx, rid);
       const guest = await this.upsertGuest(tx, rid, input.guest);
-      const extra: Partial<Reservation> = {
+      const extra: Prisma.ReservationUncheckedUpdateManyInput = {
         guestId: guest.id,
         note: input.note ?? null,
         consentVersion: input.consent_version,

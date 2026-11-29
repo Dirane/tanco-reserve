@@ -43,6 +43,8 @@ export const confirmBookingSchema = z.object({
   note: z.string().max(500).optional(),
   policy_accepted: z.literal(true),
   consent_version: z.string().min(1).max(40),
+  /** Service intake answers, validated against the service's intake_fields by the API. */
+  custom_fields: z.record(z.string().max(40), z.union([z.string().max(1000), z.number(), z.boolean()])).optional(),
 });
 export type ConfirmBookingInput = z.infer<typeof confirmBookingSchema>;
 
