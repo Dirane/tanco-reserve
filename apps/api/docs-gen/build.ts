@@ -255,7 +255,7 @@ function truncate(s: string) {
 }
 
 function authLabel(m: Recording['meta']) {
-  return { none: 'none', bearer: 'Bearer token', 'public-key': 'public (optional public key)', signature: 'provider signature' }[m.auth];
+  return { none: 'none', bearer: 'Bearer token', 'public-key': 'public (optional public key)', signature: 'provider signature' }[m.auth ?? 'bearer'];
 }
 
 function typeOf(s: Json): string {

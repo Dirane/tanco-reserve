@@ -2,6 +2,7 @@ import '../test/helpers/env';
 import { execSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DateTime } from 'luxon';
 import * as S from '@tanco/shared';
@@ -19,6 +20,8 @@ import { scenario } from './scenario';
  */
 let app: INestApplication;
 let rec: DocRecorder;
+/** Setup lookups read across tenants, so they use the BYPASSRLS system role (FORCE RLS hides rows even from the owner). */
+const systemDb = new PrismaClient({ datasourceUrl: process.env.SYSTEM_DATABASE_URL });
 
 beforeAll(async () => {
   execSync('npx tsx prisma/seed.ts', { stdio: 'pipe', env: process.env, cwd: resolve(__dirname, '..') });
@@ -29,11 +32,12 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await ownerDb.$disconnect();
+  await systemDb.$disconnect();
 });
 
 describe('API documentation capture', () => {
   it('drives every endpoint and writes the reference', async () => {
-    await scenario({ rec, app, S, DateTime, db: ownerDb });
+    await scenario({ rec, app, S, DateTime, db: systemDb });
 
     const documented = new Set(rec.recordings.map((r) => `${r.meta.method} ${r.meta.route}`));
     const missing = registeredRoutes(app).filter((r) => !documented.has(r));
@@ -41,6 +45,7 @@ describe('API documentation capture', () => {
     writeDocs(resolve(__dirname, '../../../docs'), rec.recordings, version);
     // eslint-disable-next-line no-console
     console.log(`documented ${documented.size} operations, ${rec.recordings.length} examples; undocumented: ${missing.length ? missing.join(', ') : 'none'}`);
+    if (rec.warnings.length) console.log(`status notes:\n  ${rec.warnings.join('\n  ')}`);
     expect(missing).toEqual([]);
   });
 });

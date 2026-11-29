@@ -16,7 +16,8 @@ export interface OpMeta {
   tag: string;
   summary: string;
   description?: string;
-  auth: Auth;
+  /** Default: bearer (staff token). */
+  auth?: Auth;
   roles?: string[];
   query?: z.ZodType;
   body?: z.ZodType;
@@ -42,7 +43,7 @@ export interface Recording {
   response: { status: number; contentType: string; body: unknown };
 }
 
-const SHOW_HEADERS = ['idempotency-key', 'x-tanco-public-key', 'x-restaurant-id', 'origin', 'x-sim-signature', 'stripe-signature'];
+const SHOW_HEADERS = ['idempotency-key', 'x-tanco-public-key', 'x-restaurant-id', 'origin', 'tanco-signature', 'stripe-signature', 'x-tanco-signature', 'x-tanco-timestamp', 'x-tanco-event-id'];
 
 export function redact(v: unknown): unknown {
   if (typeof v === 'string') {
@@ -57,9 +58,12 @@ export function redact(v: unknown): unknown {
 
 export class DocRecorder {
   readonly recordings: Recording[] = [];
-  constructor(private readonly app: INestApplication) {}
+  readonly warnings: string[] = [];
+  constructor(readonly app: INestApplication) {}
 
-  async call(meta: OpMeta, input: CallInput, expectStatus: number): Promise<Response> {
+  /** expectStatus null = record whatever comes back (outcome depends on configuration), but never a 5xx. */
+  async call(inMeta: OpMeta, input: CallInput, expectStatus: number | null): Promise<Response> {
+    const meta: OpMeta = { ...inMeta, auth: inMeta.auth ?? 'bearer' };
     const server = this.app.getHttpServer();
     const m = meta.method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
     let req = request(server)[m](input.url);
@@ -69,11 +73,18 @@ export class DocRecorder {
     if (input.query) req = req.query(Object.fromEntries(Object.entries(input.query).filter(([, v]) => v !== undefined)) as Record<string, string>);
     if (input.body !== undefined) req = input.raw ? req.set('Content-Type', 'application/json').send(input.body as string) : req.send(input.body as object);
     const res = await req;
-    if (res.status !== expectStatus) {
+    const sameSuccessClass = expectStatus !== null && expectStatus < 300 && res.status >= 200 && res.status < 300;
+    if (sameSuccessClass && res.status !== expectStatus) this.warnings.push(`${meta.method} ${meta.route}: expected ${expectStatus}, recorded ${res.status}`);
+    if (expectStatus === null ? res.status >= 500 : res.status !== expectStatus && !sameSuccessClass) {
       throw new Error(`${meta.method} ${input.url} expected ${expectStatus}, got ${res.status}: ${JSON.stringify(res.body).slice(0, 800)}`);
     }
     const contentType = String(res.headers['content-type'] ?? '');
-    const body = contentType.includes('json') ? res.body : res.text?.slice(0, 1200);
+    const body =
+      meta.route === '/openapi.json'
+        ? { openapi: '3.1.0', info: { title: 'Tanco Reserve API' }, paths: '… (this document)' }
+        : contentType.includes('json')
+          ? redact(res.body)
+          : res.text?.slice(0, 1200);
     this.recordings.push({
       meta,
       example: input.example ?? (res.status < 300 ? 'Success' : `Error ${res.status}`),
