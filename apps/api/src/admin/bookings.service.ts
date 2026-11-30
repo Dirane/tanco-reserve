@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Guest, Payment, Reservation, ReservationStatus, Restaurant } from '@prisma/client';
+import type { Guest, Payment, Prisma, Reservation, ReservationStatus, Restaurant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import {
   adminBookingSchema,
@@ -191,6 +191,60 @@ export class AdminBookingsService {
         items,
         summary: { bookings: counted.length, covers: counted.reduce((s, r) => s + r.partySize, 0), byStatus },
       };
+    });
+  }
+
+  /**
+   * Search across dates with keyset (cursor) pagination, ordered by start time then id. The cursor is opaque
+   * (base64url of the last row's start + id), so new bookings never shift a page the way offsets do.
+   * `q` matches the guest's name, email or phone (case-insensitive) or a booking reference (TR-XXXXXX).
+   */
+  async search(
+    restaurant: Restaurant,
+    q: { from?: string; to?: string; q?: string; cursor?: string; limit?: number; status?: ReservationStatus; source?: Reservation['source']; serviceId?: string },
+  ) {
+    const zone = restaurant.timeZone;
+    const limit = q.limit ?? 50;
+    const from = q.from ? dayBounds(q.from, zone).from : undefined;
+    const to = q.to ? dayBounds(q.to, zone).to : undefined;
+    if (from && to && to <= from) throw Errors.validation([{ path: 'to', message: 'to must be on or after from' }]);
+    let after: { s: Date; i: string } | undefined;
+    if (q.cursor) {
+      try {
+        const c = JSON.parse(Buffer.from(q.cursor, 'base64url').toString('utf8')) as { s?: unknown; i?: unknown };
+        const s = new Date(String(c.s));
+        if (typeof c.i !== 'string' || Number.isNaN(s.getTime())) throw new Error('shape');
+        after = { s, i: c.i };
+      } catch {
+        throw Errors.validation([{ path: 'cursor', message: 'Invalid cursor' }]);
+      }
+    }
+    const term = q.q?.trim();
+    const ref = term && /^(TR-)?[A-Z0-9]{6}$/i.test(term) ? term.replace(/^TR-/i, '').toLowerCase() : null;
+    const where: Prisma.ReservationWhereInput = {
+      restaurantId: restaurant.id,
+      ...(from || to ? { startAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}),
+      ...(q.status ? { status: q.status } : { status: { notIn: HIDDEN_BY_DEFAULT } }),
+      ...(q.source ? { source: q.source } : {}),
+      ...(q.serviceId ? { serviceId: q.serviceId } : {}),
+      ...(term
+        ? {
+            OR: [
+              { guest: { is: { name: { contains: term, mode: 'insensitive' } } } },
+              { guest: { is: { email: { contains: term, mode: 'insensitive' } } } },
+              { guest: { is: { phone: { contains: term } } } },
+              ...(ref ? [{ id: { endsWith: ref } }] : []),
+            ],
+          }
+        : {}),
+      ...(after ? { AND: [{ OR: [{ startAt: { gt: after.s } }, { startAt: after.s, id: { gt: after.i } }] }] } : {}),
+    };
+    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+      const rows = await tx.reservation.findMany({ where, include, orderBy: [{ startAt: 'asc' }, { id: 'asc' }], take: limit + 1 });
+      const page = rows.slice(0, limit);
+      const last = page[page.length - 1];
+      const nextCursor = rows.length > limit && last ? Buffer.from(JSON.stringify({ s: last.startAt.toISOString(), i: last.id })).toString('base64url') : null;
+      return { timeZone: zone, items: await this.serialize(tx, page, zone), nextCursor, limit };
     });
   }
 

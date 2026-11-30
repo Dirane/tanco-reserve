@@ -69,6 +69,8 @@ function view(r: Restaurant, setup: SetupStatus) {
     email: r.email,
     timeZone: r.timeZone,
     status: r.status,
+    /** Why Tanco suspended the business (shown to its staff); null unless SUSPENDED. */
+    suspendedReason: r.status === 'SUSPENDED' ? r.suspendedReason : null,
     industry: r.industry,
     templateVersion: r.templateVersion,
     publicKey: r.publicKey,
@@ -147,6 +149,8 @@ export class RestaurantController {
   goLive(@Tenant() t: TenantContext, @CurrentUser() user: AuthUser) {
     return this.prisma.tenantTx(t.restaurantId, async (tx) => {
       const before = await tx.restaurant.findUniqueOrThrow({ where: { id: t.restaurantId } });
+      // Only the platform can lift a suspension (control plane → reactivate).
+      if (before.status === 'SUSPENDED') throw Errors.tenantDisabled();
       const setup = await setupStatus(tx, t.restaurantId, before.industry);
       const missing = Object.entries(setup).filter(([, v]) => !v).map(([k]) => k);
       if (missing.length)

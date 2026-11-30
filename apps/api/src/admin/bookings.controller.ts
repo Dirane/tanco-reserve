@@ -9,7 +9,7 @@ import { actorOf, CurrentUser, Tenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { ServiceBookingService } from '../booking/service-booking.service';
 import { AdminBookingsService } from './bookings.service';
-import { bookingsQuerySchema, dateQuerySchema } from './schemas';
+import { bookingsQuerySchema, dateQuerySchema, isSearchQuery } from './schemas';
 
 const listQuerySchema = bookingsQuerySchema.extend({ serviceId: z.string().min(1).max(64).optional() });
 const isServiceShaped = (body: unknown) => typeof body === 'object' && body !== null && 'serviceId' in body;
@@ -26,7 +26,8 @@ export class BookingsController {
 
   @Get('bookings')
   list(@Tenant() t: TenantContext, @Query() query: unknown) {
-    return this.bookings.list(t.restaurant, parse(listQuerySchema, query));
+    const q = parse(listQuerySchema, query);
+    return isSearchQuery(q) ? this.bookings.search(t.restaurant, q) : this.bookings.list(t.restaurant, q);
   }
 
   @Get('approvals')

@@ -53,21 +53,57 @@ test('restaurant navigation is unchanged; service businesses get the universal m
   await expect(nav(page).getByRole('link', { name: 'Tables & areas' })).toHaveCount(0);
 });
 
-test('create a service with an intake question', async ({ page, request }) => {
+test('create a service step by step, then edit with save-and-continue', async ({ page, request }) => {
   await staffLogin(page, request, MANAGERS.salon);
   await page.goto('/dashboard/services/new');
   await page.getByRole('button', { name: /Appointments/ }).click();
+  const steps = page.getByRole('navigation', { name: 'New service steps' });
+  await expect(steps.getByText('Step 1 of 6')).toBeVisible();
+  await expect(steps.getByText('Next: Availability')).toBeVisible();
+
+  // A step can't be left with problems in it.
+  await page.getByRole('button', { name: 'Continue to Availability' }).click();
+  await expect(page.getByText('Fix the highlighted fields to continue.')).toBeVisible();
+  await expect(steps.getByText('Step 1 of 6')).toBeVisible();
+
   const name = `Express blow-dry ${Date.now() % 100000}`;
   await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('tab', { name: 'Pricing' }).click();
+  await page.getByRole('button', { name: 'Continue to Availability' }).click();
+  await expect(steps.getByText('Step 2 of 6')).toBeVisible();
+  await expect(steps.getByText('1 of 6 complete')).toBeVisible();
+  await expect(steps.getByRole('button', { name: /General \(completed\)/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue to Pricing' }).click();
   await expect(page.getByRole('heading', { name: 'Price preview' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Forms' }).click();
+  await page.getByRole('button', { name: 'Continue to Resources' }).click();
+  await page.getByRole('button', { name: 'Continue to Forms' }).click();
   await page.getByRole('button', { name: 'Add question' }).click();
-  await page.getByLabel('Question', { exact: true }).fill('Hair length');
+  // The new question is focused with its placeholder selected, so typing replaces it.
+  await expect(page.getByLabel('Question', { exact: true })).toBeFocused();
+  await page.keyboard.type('Hair length');
+  await expect(page.getByLabel('Question', { exact: true })).toHaveValue('Hair length');
   await expect(page.getByLabel('Field key')).toHaveValue('hair_length');
+  await page.getByRole('button', { name: 'Continue to Policies' }).click();
+  await expect(steps.getByText('This is the last step.')).toBeVisible();
   await page.getByRole('button', { name: 'Create service' }).click();
   await expect(page.getByText(`${name} created`)).toBeVisible();
   await expect(page).toHaveURL(/\/dashboard\/services\/[^/]+$/);
+  await expect(page.getByText(`${name} is created`)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Add another service' })).toBeVisible();
+  // No staff linked yet, so the notice points at the one thing still needed.
+  await expect(page.getByText('One more step before customers can book it')).toBeVisible();
+  await page.getByRole('button', { name: 'Choose staff or resources' }).click();
+  await expect(page.getByRole('tab', { name: 'Resources' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'General' }).click();
+
+  // Editing: clear saved/unsaved status, and "Save and go to" moves on after saving.
+  await expect(page.getByText('All changes saved')).toBeVisible();
+  await page.getByLabel('Category').fill('Styling');
+  await expect(page.getByText('Unsaved changes')).toBeVisible();
+  await page.getByRole('button', { name: 'Save and go to Availability' }).click();
+  await expect(page.getByText(`${name} saved`)).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Availability' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('All changes saved')).toBeVisible();
+
   await page.goto('/dashboard/services');
   await expect(page.getByRole('link', { name })).toBeVisible();
 });
@@ -179,9 +215,13 @@ test('signup → industry template → go live', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Start from a template' })).toBeVisible();
   await page.getByRole('button', { name: 'Apply template' }).click();
   await expect(page.getByText(/Template applied/)).toBeVisible({ timeout: 30_000 });
+  const steps = page.getByRole('navigation', { name: 'Setup steps' });
+  await expect(steps.getByText('Step 2 of 4')).toBeVisible();
+  await expect(steps.getByText('2 of 4 complete')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Finish setup, 2 of 4 steps complete' })).toBeVisible();
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByText('Check what was created')).toBeVisible();
-  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Looks good, continue' }).click();
   await page.getByRole('button', { name: 'Go live', exact: true }).click();
   await expect(page.getByText("You're live! Customers can now book.")).toBeVisible();
 });

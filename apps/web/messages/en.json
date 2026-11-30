@@ -3,18 +3,18 @@
     "checkingSession": "Checking your session…",
     "skip": "Skip to content",
     "noAccessTitle": "You don't have access to this page",
-    "noAccessBody": "Ask the restaurant owner if you need this permission.",
+    "noAccessBody": "Ask the business owner if you need this permission.",
     "backToToday": "Back to Today",
     "menu": "Menu",
     "openMenu": "Open menu",
-    "switchRestaurant": "Switch restaurant",
+    "switchRestaurant": "Switch business",
     "viewBookingPage": "View booking page",
     "finishSetup": "Finish setup",
     "userMenu": "Account menu",
     "logout": "Sign out",
-    "draftBanner": "Your restaurant is in draft and not taking online bookings yet.",
+    "draftBanner": "Your business is in draft and not taking online bookings yet.",
     "draftBannerCta": "Finish setup and go live →",
-    "draftBannerStaff": "This restaurant is in draft. The owner can make it live from the setup wizard.",
+    "draftBannerStaff": "This business is in draft. The owner can make it live from the setup page.",
     "restaurantStatus": {
       "DRAFT": "Draft",
       "LIVE": "Live",
@@ -275,26 +275,26 @@
     },
     "settings": {
       "restaurant": {
-        "title": "Restaurant",
-        "subtitle": "Details guests see on your booking page and in emails.",
+        "title": "Business details",
+        "subtitle": "Details customers see on your booking page and in emails.",
         "detailsTitle": "Details",
         "detailsBody": "Name, contact and location.",
         "publicTitle": "Booking page",
         "bookingUrl": "Your public booking link",
         "statusLabel": "Status",
-        "name": "Restaurant name",
+        "name": "Business name",
         "description": "Short description",
         "descriptionHint": "One or two sentences shown at the top of your booking page.",
         "address": "Address",
         "phone": "Phone",
-        "phoneHint": "Shown to guests with large parties or late changes.",
+        "phoneHint": "Shown to customers who need to reach you, for example about a large group or a late change.",
         "email": "Email",
         "timeZone": "Time zone",
         "timeZoneHint": "All booking times use this zone.",
         "save": "Save changes",
-        "saved": "Restaurant details saved",
+        "saved": "Business details saved",
         "errors": {
-          "name": "Enter your restaurant's name.",
+          "name": "Enter your business name.",
           "email": "Enter a valid email.",
           "fix": "Please check the highlighted fields.",
           "generic": "Couldn't save. Please try again.",
@@ -313,7 +313,7 @@
       "goLive": {
         "title": "Go live",
         "draftBody": "When everything below is ready, open online bookings.",
-        "liveBody": "Your restaurant is taking online bookings.",
+        "liveBody": "Your business is taking online bookings.",
         "hasTables": "Tables added",
         "hasPeriods": "Opening hours set",
         "hasRules": "Booking rules saved",
@@ -501,7 +501,7 @@
         },
         "failed": "That didn't work. Please try again.",
         "membersTitle": "Members",
-        "membersBody": "People who can sign in to this restaurant.",
+        "membersBody": "People who can sign in to this business.",
         "you": "you",
         "remove": "Remove {name}",
         "inviteTitle": "Invite someone",
@@ -513,12 +513,12 @@
         "role": "Role",
         "roleHint": {
           "OWNER": "Full access, including team, widget, audit and going live.",
-          "MANAGER": "Bookings, guests, reports and restaurant settings.",
+          "MANAGER": "Bookings, customers, reports and business settings.",
           "HOST": "Today, timeline, new bookings and guests."
         },
         "send": "Send invite",
         "removeTitle": "Remove {name}?",
-        "removeBody": "They will no longer be able to sign in to this restaurant.",
+        "removeBody": "They will no longer be able to sign in to this business.",
         "cancel": "Cancel",
         "removed": "Member removed",
         "confirmRemove": "Remove"
@@ -635,8 +635,15 @@
         "done": "Created {tables} tables with hours and rules",
         "hasBookings": "You already have upcoming bookings, so we didn't replace your setup. Edit tables and hours directly instead.",
         "failed": "Couldn't create the floor."
-      }
-    }
+      },
+      "resumeHint": "We've opened the first step that still needs attention."
+    },
+    "finishSetupProgress": "{done}/{total}",
+    "finishSetupLabel": "Finish setup, {done} of {total} steps complete",
+    "draftBannerProgress": "{done} of {total} setup steps done.",
+    "suspendedBanner": "Tanco has suspended this business, so online booking is offline.",
+    "suspendedReason": "Reason: {reason}.",
+    "suspendedHelp": "Existing bookings are kept. Contact Tanco support to resolve it."
   },
   "devInbox": {
     "title": "Dev inbox",
@@ -656,7 +663,8 @@
     "channels": {
       "all": "All",
       "email": "Email",
-      "sms": "SMS"
+      "sms": "SMS",
+      "webhook": "Webhooks"
     },
     "filterTo": "Filter by recipient",
     "error": "Couldn't load the inbox",
@@ -672,7 +680,9 @@
       "html": "Rendered",
       "text": "Plain text"
     },
-    "emailFrame": "Email: {subject}"
+    "emailFrame": "Email: {subject}",
+    "signatureValid": "Signature verified",
+    "signatureInvalid": "Signature invalid"
   },
   "landing": {
     "eyebrow": "Online booking for every kind of business",
@@ -770,7 +780,8 @@
     "aside2": "Check-in, no-shows and guest notes",
     "aside3": "Payments, refunds and reminders",
     "asideToday": "Today",
-    "asideBooked": "{count} booked"
+    "asideBooked": "{count} booked",
+    "signingIn": "Signing you in…"
   },
   "meta": {
     "brand": "Tanco Reserve",
@@ -801,7 +812,18 @@
     "copy": "Copy",
     "copied": "Copied to clipboard",
     "search": "Search",
-    "refresh": "Refresh"
+    "refresh": "Refresh",
+    "steps": {
+      "stepOf": "Step {current} of {total}",
+      "complete": "{done} of {total} complete",
+      "progressLabel": "Progress",
+      "next": "Next: {step}",
+      "last": "This is the last step.",
+      "allDone": "All steps complete.",
+      "stateDone": "completed",
+      "stateCurrent": "current step",
+      "stateTodo": "not done yet"
+    }
   },
   "status": {
     "HELD": "Held",
@@ -814,11 +836,11 @@
     "EXPIRED": "Expired"
   },
   "booking": {
-    "loading": "Loading restaurant…",
+    "loading": "Loading…",
     "skipToContent": "Skip to content",
     "poweredBy": "Reservations by <brand>Tanco Reserve</brand>",
-    "notFoundTitle": "Restaurant not found",
-    "notFoundBody": "We couldn't find this restaurant. Check the link and try again.",
+    "notFoundTitle": "Business not found",
+    "notFoundBody": "We couldn't find this business. Check the link and try again.",
     "backHome": "Go to Tanco Reserve",
     "rateLimited": "Too many attempts. Please wait a moment and try again.",
     "holdError": "We couldn't reserve that time",
@@ -956,7 +978,9 @@
         "REFUNDED": "refunded",
         "PENDING": "awaiting payment"
       }
-    }
+    },
+    "unavailableTitle": "This business isn't taking online bookings",
+    "unavailableBody": "Online booking is paused for now. Existing bookings are not affected; contact the business directly if you need to change one."
   },
   "manage": {
     "loading": "Loading your booking…",
@@ -1054,6 +1078,10 @@
     "emailInvalid": "Enter a valid email address, like name@example.com.",
     "rateLimited": "Too many requests. Please wait a few minutes and try again.",
     "generic": "We couldn't send the links. Please try again.",
-    "devHint": "Demo emails aren't really sent. Find the link in the <inbox>Dev inbox</inbox>."
+    "devHint": "Demo emails aren't really sent. Find the link in the <inbox>Dev inbox</inbox>.",
+    "hoursAndMap": "Hours & map",
+    "hoursLocation": "Hours and location",
+    "location": "Location",
+    "mapTitle": "Map showing {address}"
   }
 }

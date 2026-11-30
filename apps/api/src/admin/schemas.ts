@@ -11,7 +11,16 @@ export const bookingsQuerySchema = z.object({
   date: isoDate.optional(),
   status: z.enum(RESERVATION_STATUSES).optional(),
   source: z.enum(BOOKING_SOURCES).optional(),
+  /** Search mode (spec §16: search, filters, cursor pagination). Any of these switches from the one-day list. */
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+  cursor: z.string().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
 });
+
+export const isSearchQuery = (q: { from?: string; to?: string; q?: string; cursor?: string; limit?: number }) =>
+  q.from !== undefined || q.to !== undefined || q.q !== undefined || q.cursor !== undefined || q.limit !== undefined;
 
 export const rangeQuerySchema = z.object({
   from: isoDate.optional(),

@@ -349,7 +349,7 @@ describe('universal public API', () => {
       // Check-out morning and check-in afternoon do not overlap: arriving on the check-out day works.
       await svcHold({ tenant: h.slug, service_id: h.king.id, check_in: co, check_out: localDate(7) }).expect(201);
 
-      const b = await http.post('/v1/public/bookings').send(confirmBody(hold.body.hold_token)).expect(201);
+      const b = await http.post('/v1/public/bookings').send(confirmBody(hold.body.hold_token)).expect(202);
       expect(b.body.status).toBe('PENDING_PAYMENT');
       const sessionId = String(b.body.checkout_url).split('/').pop()!;
       const sim = await http.get(`/v1/dev/sim/checkout/${sessionId}`).expect(200);
@@ -403,7 +403,7 @@ describe('universal public API', () => {
       );
       const h = await svcHold({ tenant: s.slug, service_id: s.haircut.id, start: at(date, '09:00') }).expect(201);
       expect(h.body).toMatchObject({ deposit_required: true, deposit: { amount_minor: 900, currency: 'USD' }, quote: { due_now_minor: 900, balance_minor: 3600 } });
-      const b = await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(201);
+      const b = await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(202);
       expect(b.body.status).toBe('PENDING_PAYMENT');
       const sessionId = String(b.body.checkout_url).split('/').pop()!;
       await http.post(`/v1/dev/sim/checkout/${sessionId}/pay`).expect(200);

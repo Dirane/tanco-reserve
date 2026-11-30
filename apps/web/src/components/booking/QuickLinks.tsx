@@ -3,9 +3,20 @@ import { useId, useState, type ComponentType, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { DateTime, Info } from 'luxon';
-import { Clock, ExternalLink, Globe, Instagram, MapPin, Phone, Search, UtensilsCrossed, Tag } from 'lucide-react';
+import {
+  Clock,
+  ExternalLink,
+  Globe,
+  Instagram,
+  MapPin,
+  Phone,
+  Search,
+  UtensilsCrossed,
+  Tag,
+} from 'lucide-react';
 import { hhmmLabel } from '@/lib/format';
 import type { Catalog, OpeningHour } from '@/lib/types';
+import { directionsUrl, mapEmbedUrl } from '@/lib/maps';
 import { cn } from '@/components/ui';
 import { useEmbed } from './BookingShell';
 
@@ -15,7 +26,17 @@ const pill =
 
 type Icon = ComponentType<{ size?: number; 'aria-hidden'?: boolean; className?: string }>;
 
-function Pill({ href, icon: I, children, external }: { href: string; icon: Icon; children: ReactNode; external?: boolean }) {
+function Pill({
+  href,
+  icon: I,
+  children,
+  external,
+}: {
+  href: string;
+  icon: Icon;
+  children: ReactNode;
+  external?: boolean;
+}) {
   const t = useTranslations('bookingLinks');
   const inner = (
     <>
@@ -51,39 +72,91 @@ function Pill({ href, icon: I, children, external }: { href: string; icon: Icon;
 }
 
 /** Weekly booking hours, Monday first, today highlighted in the business time zone. */
-function HoursPanel({ id, hours, zone }: { id: string; hours: OpeningHour[]; zone: string }) {
+function HoursPanel({
+  id,
+  hours,
+  zone,
+  mapUrl,
+  address,
+}: {
+  id: string;
+  hours: OpeningHour[];
+  zone: string;
+  mapUrl: string | null;
+  address?: string | null;
+}) {
   const t = useTranslations('bookingLinks');
   const today = DateTime.now().setZone(zone).weekday;
   const names = Info.weekdays('long');
   return (
-    <section id={id} aria-label={t('hoursTitle')} className="mt-3 w-full max-w-sm rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]">
-      <h2 className="mb-2 text-[15px] font-semibold text-ink">{t('hoursTitle')}</h2>
-      <dl className="flex flex-col gap-0.5 text-[15px]">
-        {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
-          const day = hours.filter((h) => h.weekday === wd);
-          const isToday = wd === today;
-          return (
-            <div key={wd} className={cn('flex justify-between gap-4 rounded-lg px-2 py-1.5', isToday && 'bg-accent-soft font-semibold')}>
-              <dt>
-                {names[wd - 1]}
-                {isToday && <span className="sr-only"> ({t('today')})</span>}
-              </dt>
-              <dd className="tabular text-right">
-                {day.length ? (
-                  day.map((h) => <span key={`${h.start}-${h.end}`} className="block">{`${hhmmLabel(h.start)} – ${hhmmLabel(h.end)}`}</span>)
-                ) : (
-                  <span className="text-ink-muted">{t('closed')}</span>
-                )}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
+    <section
+      id={id}
+      aria-label={mapUrl ? t('hoursLocation') : t('hoursTitle')}
+      className={cn(
+        'mt-3 w-full rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]',
+        mapUrl ? 'max-w-2xl' : 'max-w-sm',
+      )}
+    >
+      <div className={cn(mapUrl && 'grid gap-4 sm:grid-cols-2')}>
+        {hours.length > 0 && (
+          <div>
+            <h2 className="mb-2 text-[15px] font-semibold text-ink">{t('hoursTitle')}</h2>
+            <dl className="flex flex-col gap-0.5 text-[15px]">
+              {[1, 2, 3, 4, 5, 6, 7].map((wd) => {
+                const day = hours.filter((h) => h.weekday === wd);
+                const isToday = wd === today;
+                return (
+                  <div
+                    key={wd}
+                    className={cn(
+                      'flex justify-between gap-4 rounded-lg px-2 py-1.5',
+                      isToday && 'bg-accent-soft font-semibold',
+                    )}
+                  >
+                    <dt>
+                      {names[wd - 1]}
+                      {isToday && <span className="sr-only"> ({t('today')})</span>}
+                    </dt>
+                    <dd className="tabular text-right">
+                      {day.length ? (
+                        day.map((h) => (
+                          <span
+                            key={`${h.start}-${h.end}`}
+                            className="block"
+                          >{`${hhmmLabel(h.start)} – ${hhmmLabel(h.end)}`}</span>
+                        ))
+                      ) : (
+                        <span className="text-ink-muted">{t('closed')}</span>
+                      )}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </div>
+        )}
+        {mapUrl && (
+          <div>
+            <h2 className="mb-2 text-[15px] font-semibold text-ink">{t('location')}</h2>
+            {address && <p className="mb-2 text-[15px] text-ink-muted">{address}</p>}
+            <iframe
+              src={mapUrl}
+              title={t('mapTitle', { address: address ?? '' })}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              className="aspect-[4/3] w-full rounded-xl border border-line"
+            />
+          </div>
+        )}
+      </div>
     </section>
   );
 }
 
-function menuLabel(industry: string | undefined, t: ReturnType<typeof useTranslations<'bookingLinks'>>) {
+function menuLabel(
+  industry: string | undefined,
+  t: ReturnType<typeof useTranslations<'bookingLinks'>>,
+) {
   if (!industry || industry === 'restaurant') return { label: t('menu'), icon: UtensilsCrossed };
   if (industry === 'hotel' || industry === 'rental') return { label: t('rates'), icon: Tag };
   return { label: t('prices'), icon: Tag };
@@ -94,16 +167,25 @@ function menuLabel(industry: string | undefined, t: ReturnType<typeof useTransla
  * call, hours, find my booking, website, Instagram. Embedded widget: only "Find my booking", because the
  * host website already shows the rest.
  */
-export function QuickLinks({ catalog }: { catalog: Pick<Catalog, 'restaurant' | 'opening_hours'> }) {
+export function QuickLinks({
+  catalog,
+}: {
+  catalog: Pick<Catalog, 'restaurant' | 'opening_hours'>;
+}) {
   const t = useTranslations('bookingLinks');
   const { embed, href } = useEmbed();
   const [hoursOpen, setHoursOpen] = useState(false);
   const hoursId = useId();
   const r = catalog.restaurant;
-  const find = <Pill href={href(`/${r.slug}/find`)} icon={Search}>{t('findBooking')}</Pill>;
+  const find = (
+    <Pill href={href(`/${r.slug}/find`)} icon={Search}>
+      {t('findBooking')}
+    </Pill>
+  );
   if (embed) return <nav aria-label={t('label')}>{find}</nav>;
   const menu = menuLabel(r.industry, t);
   const hours = catalog.opening_hours ?? [];
+  const mapUrl = mapEmbedUrl(r.address);
   return (
     // inline-size containment: the scrolling row never widens the page on phones.
     <nav aria-label={t('label')} className="w-full [contain:inline-size]">
@@ -117,7 +199,7 @@ export function QuickLinks({ catalog }: { catalog: Pick<Catalog, 'restaurant' | 
         )}
         {r.address && (
           <li>
-            <Pill href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(r.address)}`} icon={MapPin} external>
+            <Pill href={directionsUrl(r.address)} icon={MapPin} external>
               {t('directions')}
             </Pill>
           </li>
@@ -129,11 +211,17 @@ export function QuickLinks({ catalog }: { catalog: Pick<Catalog, 'restaurant' | 
             </Pill>
           </li>
         )}
-        {hours.length > 0 && (
+        {(hours.length > 0 || mapUrl) && (
           <li>
-            <button type="button" aria-expanded={hoursOpen} aria-controls={hoursId} onClick={() => setHoursOpen((o) => !o)} className={cn(pill, hoursOpen && 'border-accent bg-accent-soft')}>
+            <button
+              type="button"
+              aria-expanded={hoursOpen}
+              aria-controls={hoursId}
+              onClick={() => setHoursOpen((o) => !o)}
+              className={cn(pill, hoursOpen && 'border-accent bg-accent-soft')}
+            >
               <Clock size={17} aria-hidden="true" className="text-accent" />
-              {t('hours')}
+              {mapUrl ? t('hoursAndMap') : t('hours')}
             </button>
           </li>
         )}
@@ -153,7 +241,15 @@ export function QuickLinks({ catalog }: { catalog: Pick<Catalog, 'restaurant' | 
           </li>
         )}
       </ul>
-      {hoursOpen && <HoursPanel id={hoursId} hours={hours} zone={r.time_zone} />}
+      {hoursOpen && (
+        <HoursPanel
+          id={hoursId}
+          hours={hours}
+          zone={r.time_zone}
+          mapUrl={mapUrl}
+          address={r.address}
+        />
+      )}
     </nav>
   );
 }

@@ -5,7 +5,8 @@
  *  - Six LIVE service businesses built from the industry templates (packages/shared/src/templates/industries.ts),
  *    one per booking model, each with a few bookings so dashboards are not empty.
  * Logins (password demo1234): owner@demo.tanco (MFA on; OWNER of every demo business), manager@demo.tanco,
- * host@demo.tanco (Bella), sushi.*@demo.tanco (Sushi Kaze), manager@<short>.demo.tanco per service business (MFA off).
+ * host@demo.tanco (Bella), sushi.*@demo.tanco (Sushi Kaze), manager@<short>.demo.tanco per service business (MFA off),
+ * admin@tanco.demo (Tanco platform admin: platform console only, MFA on).
  * Run: pnpm db:seed
  */
 import { Prisma, PrismaClient, type BookingSource, type ReservationStatus, type Service } from '@prisma/client';
@@ -451,6 +452,9 @@ async function main() {
   const hash = await bcrypt.hash('demo1234', 10);
   await seedRestaurants(hash);
   const owner = await db.user.findUniqueOrThrow({ where: { email: 'owner@demo.tanco' } });
+  // Tanco operator for the platform console (/platform): no business membership, MFA required.
+  const admin = await upsertUser('admin@tanco.demo', 'Tanco Platform Admin', hash, true);
+  await db.user.update({ where: { id: admin.id }, data: { isPlatformAdmin: true } });
   const results = [];
   for (const def of SERVICE_TENANTS) results.push(await seedServiceTenant(def, owner, hash));
 
@@ -472,6 +476,7 @@ async function main() {
   console.table(rows);
   console.log('Booking pages: http://localhost:3000/<slug>   Dashboard: http://localhost:3000/login');
   console.log('Password for every demo login: demo1234. owner@demo.tanco (MFA code in the Dev Inbox) owns every demo business.');
+  console.log('Platform console: admin@tanco.demo (Tanco operator, MFA code in the Dev Inbox) → http://localhost:3000/platform');
 }
 
 main()

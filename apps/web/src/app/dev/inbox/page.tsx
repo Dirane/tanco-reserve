@@ -5,6 +5,6 @@ export const metadata: Metadata = { title: 'Dev inbox', robots: { index: false }
 
 export default async function DevInboxPage({ searchParams }: PageProps<'/dev/inbox'>) {
   const sp = await searchParams;
-  const channel = sp.channel === 'email' || sp.channel === 'sms' ? sp.channel : 'all';
+  const channel = sp.channel === 'email' || sp.channel === 'sms' || sp.channel === 'webhook' ? sp.channel : 'all';
   return <DevInbox initialChannel={channel} />;
 }

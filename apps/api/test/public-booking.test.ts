@@ -330,4 +330,16 @@ describe('public booking API', () => {
       await http.get('/v1/public/bookings/nope/ics').expect(404);
     });
   });
+
+  it('spec §16 error contract: suspended tenant → 403 TENANT_DISABLED with a request id, nothing public is served', async () => {
+    const { restaurant } = await createRestaurant({ slug: 'p-suspended' });
+    const holdOk = await hold('p-suspended', at('19:00')).expect(201);
+    await sys.restaurant.update({ where: { id: restaurant.id }, data: { status: 'SUSPENDED' } });
+    const cat = await http.get('/v1/public/tenants/p-suspended/catalog').expect(403);
+    expect(cat.body.error).toMatchObject({ code: 'TENANT_DISABLED', message: 'This business is not available' });
+    expect(cat.body.error.request_id).toEqual(expect.any(String));
+    await hold('p-suspended', at('20:00')).expect(403);
+    const b = await http.post('/v1/public/bookings').send(bookingBody(holdOk.body.hold_token)).expect(403);
+    expect(b.body.error.code).toBe('TENANT_DISABLED');
+  });
 });

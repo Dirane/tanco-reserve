@@ -230,7 +230,9 @@
       "barTotalDue": "Total {total} · {due} now",
       "showDetails": "Show price details",
       "hideDetails": "Hide price details",
-      "chooseFirst": "Choose a time to continue."
+      "chooseFirst": "Choose a time to continue.",
+      "chooseFirstStay": "Choose your dates to continue.",
+      "chooseFirstSession": "Choose a class to continue."
     },
     "quote": {
       "line": "{label} × {unit}",

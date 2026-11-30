@@ -155,6 +155,8 @@ export interface LoginResponse {
   memberships?: Membership[];
   mfaRequired?: boolean;
   challengeId?: string;
+  /** Tanco operator: may open the platform console. */
+  platformAdmin?: boolean;
 }
 
 export interface Restaurant {
@@ -167,6 +169,8 @@ export interface Restaurant {
   email: string | null;
   timeZone: string;
   status: RestaurantStatus;
+  /** Why Tanco suspended the business; null unless SUSPENDED. */
+  suspendedReason?: string | null;
   templateVersion: string | null;
   publicKey: string;
   allowedOrigins: string[];

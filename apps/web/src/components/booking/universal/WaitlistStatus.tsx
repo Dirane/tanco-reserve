@@ -1,4 +1,5 @@
 'use client';
+import { BusinessUnavailable, isBusinessUnavailable } from '../BusinessUnavailable';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, CalendarDays, Clock, Hash, ListOrdered, Package } from 'lucide-react';
@@ -30,6 +31,7 @@ export function WaitlistStatusView({ slug, token }: { slug: string; token: strin
 
   if (q.isPending) return <PageSpinner label={t('loading')} />;
   if (q.isError) {
+    if (isBusinessUnavailable(q.error)) return <BusinessUnavailable />;
     if (isApiError(q.error, 'NOT_FOUND')) return <EmptyState title={t('notFoundTitle')} description={t('notFoundBody')} action={<LinkButton href={href(`/${slug}`)} variant="secondary">{t('backToBusiness')}</LinkButton>} />;
     return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   }

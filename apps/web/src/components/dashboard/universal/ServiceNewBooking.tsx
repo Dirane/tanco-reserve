@@ -183,7 +183,7 @@ function BookingForm({ service: s, zone }: { service: Service; zone: string }) {
     <form noValidate onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
       <div className="flex flex-col gap-6">
         {formError && (
-          <Alert tone="danger" live>
+          <Alert tone="danger" live reveal>
             {formError}
           </Alert>
         )}

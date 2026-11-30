@@ -26,3 +26,16 @@ test('unauthenticated dashboard visit redirects to login', async ({ page }) => {
   await page.goto('/dashboard/guests');
   await expect(page).toHaveURL(/\/login\?next=%2Fdashboard%2Fguests/);
 });
+
+test('number fields: clearing and retyping gives the typed value (no "03")', async ({ page, request }) => {
+  await staffLogin(page, request, 'manager@demo.tanco');
+  await page.goto('/dashboard/new');
+  const party = page.getByLabel('Party size');
+  await party.click();
+  await party.press('Backspace');
+  await expect(party).toHaveValue('');
+  await party.pressSequentially('3');
+  await expect(party).toHaveValue('3');
+  await party.blur();
+  await expect(party).toHaveValue('3');
+});

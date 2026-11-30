@@ -13,7 +13,10 @@ import { EVENT_ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, verifyTancoSignatu
 /** Query for GET /v1/dev/inbox (dev-only endpoint, so the schema lives here rather than in @tanco/shared). */
 const inboxQuerySchema = z.object({
   channel: z.enum(['email', 'sms', 'webhook']).optional(),
+  /** Exact recipient (case-insensitive), used by tests and tools. */
   to: z.string().trim().min(1).max(320).optional(),
+  /** Partial recipient search for the Dev inbox filter box ("olivia" finds olivia.martin@…). */
+  q: z.string().trim().min(1).max(320).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
@@ -47,7 +50,7 @@ export class DevInboxController {
     const q = parse(inboxQuerySchema, query);
     const allowed = devOnly(...(q.channel ? [q.channel] : (['email', 'sms', 'webhook'] as const)));
     const rows = await this.prisma.system.simMessage.findMany({
-      where: { channel: { in: allowed }, ...(q.to ? { to: { equals: q.to, mode: 'insensitive' } } : {}) },
+      where: { channel: { in: allowed }, ...(q.to ? { to: { equals: q.to, mode: 'insensitive' } } : {}), ...(q.q ? { to: { contains: q.q, mode: 'insensitive' } } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: q.limit,
     });

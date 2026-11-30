@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createServiceSchema } from '@tanco/shared';
-import { defaultDraft, draftFieldFor, draftToPayload, errorTabs, issuesToErrors, majorToMinor, previewQuote, validateDraft } from './service-form';
+import { defaultDraft, draftFieldFor, draftToPayload, errorTabs, issuesToErrors, majorToMinor, previewQuote, tabErrors, validateDraft } from './service-form';
 
 describe('service editor model', () => {
   it('defaults per booking model are valid for the shared schema', () => {
@@ -30,6 +30,17 @@ describe('service editor model', () => {
     const stay = { ...defaultDraft('NIGHTLY_STAY'), name: 'Room', minNights: 5, maxNights: 2 };
     expect(validateDraft(stay, 'create').maxNights).toBeTruthy();
     expect(validateDraft({ ...defaultDraft('TIME_SLOT'), name: 'x', paymentMode: 'DEPOSIT', deposit: '' }, 'create').deposit).toBeTruthy();
+  });
+
+  it('reports every tab with problems, and errors per tab for step-by-step creation', () => {
+    const d = { ...defaultDraft('TIME_SLOT'), name: '', price: 'x' };
+    const e = validateDraft(d, 'create');
+    expect(e.price).toBe('Enter an amount like 25 or 25.50');
+    expect(e.name).toBeTruthy();
+    expect(errorTabs(e)).toEqual(new Set(['general', 'pricing']));
+    expect(Object.keys(tabErrors(e, 'general'))).toEqual(['name']);
+    expect(Object.keys(tabErrors(e, 'pricing'))).toEqual(['price']);
+    expect(tabErrors(e, 'availability')).toEqual({});
   });
 
   it('maps API VALIDATION_ERROR paths to draft fields', () => {

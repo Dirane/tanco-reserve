@@ -110,7 +110,7 @@ export function QuoteSummary({
           {quote && selection && <QuoteBreakdown quote={quote} />}
           {children}
           {cta}
-          {cta && !selection && <p className="text-center text-sm text-ink-muted">{t('chooseFirst')}</p>}
+          {cta && !selection && <p className="text-center text-sm text-ink-muted">{t(service.model === 'NIGHTLY_STAY' ? 'chooseFirstStay' : service.model === 'CAPACITY_SESSION' ? 'chooseFirstSession' : 'chooseFirst')}</p>}
         </div>
       </aside>
       {/* Phone bottom bar */}

@@ -43,7 +43,7 @@ describe('approval workflow', () => {
       [{ resourceId: adv.id }],
     );
     const h = await http.post('/v1/public/booking-holds').send({ tenant: t.slug, service_id: svc.id, start: at(date, '10:00') }).expect(201);
-    const b = await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(201);
+    const b = await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(opts.deposit ? 202 : 201);
     let paymentSession: string | null = null;
     if (opts.deposit) {
       expect(b.body.status).toBe('PENDING_PAYMENT');

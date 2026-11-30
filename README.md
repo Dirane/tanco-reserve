@@ -30,6 +30,7 @@ Password for every login: `demo1234`. `owner@demo.tanco` owns every business (MF
 | | |
 |---|---|
 | Staff dashboard | http://localhost:3000/login · new business: http://localhost:3000/signup |
+| Tanco platform console | http://localhost:3000/platform · `admin@tanco.demo` (MFA code in the Dev Inbox) |
 | Dev Inbox (simulated email / SMS / webhooks) | http://localhost:3000/dev/inbox |
 | Widget demo | http://localhost:3000/widget/demo.html |
 | API · interactive reference | http://localhost:3001/docs (`/openapi.json`, `/health`, `/ready`) |
@@ -75,6 +76,8 @@ flowchart LR
 ```
 
 ## Documentation
+- **New developer? Start with [docs/developer-handover.md](docs/developer-handover.md)** (concepts, logins, code, database, changing the API, going live with real keys) and its video `../Tanco_Reserve_Developer_Handover.mp4`
+- [packages/sdk/README.md](packages/sdk/README.md): `@tanco/sdk` typed client and webhook verification
 - [docs/api-reference.md](docs/api-reference.md) + [docs/openapi.json](docs/openapi.json): every endpoint with real captured examples
 - [docs/universal-design.md](docs/universal-design.md): booking models, data model, state machine, pricing
 - [docs/modules](docs/modules): one page per module (00 foundation → 16 production readiness)

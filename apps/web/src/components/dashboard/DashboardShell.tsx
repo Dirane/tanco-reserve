@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth';
 import { Logo } from '@/components/Logo';
 import { Badge, Drawer, EmptyState, LinkButton, PageSpinner, cn } from '@/components/ui';
 import { useRestaurant } from './hooks';
+import { industryProgress, restaurantProgress, type SetupFacts } from './setup-progress';
 import { accessFor, hasAccess, navFor, type NavItem } from './nav';
 import { mustChangePassword, useIndustry, useMe } from './universal/hooks';
 import { useDT } from './universal/i18n';
@@ -53,7 +54,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           {allowed ? (
             children
           ) : (
-            <EmptyState icon={ShieldOff} title={t('noAccessTitle')} description={t('noAccessBody')} action={<LinkButton href="/dashboard" variant="secondary">{t('backToToday')}</LinkButton>} />
+            <EmptyState icon={ShieldOff} headingLevel={1} title={t('noAccessTitle')} description={t('noAccessBody')} action={<LinkButton href="/dashboard" variant="secondary">{t('backToToday')}</LinkButton>} />
           )}
         </main>
       </div>
@@ -131,6 +132,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   const restaurant = useRestaurant();
   const r = restaurant.data;
   const [userOpen, setUserOpen] = useState(false);
+  const { isRestaurant } = useIndustry();
+  const progress = r ? (isRestaurant ? restaurantProgress(r) : industryProgress(r as unknown as SetupFacts)) : null;
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur">
@@ -153,9 +156,19 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           )}
         </div>
         {r?.status === 'DRAFT' && role === 'OWNER' && (
-          <LinkButton href="/dashboard/setup" size="sm" className="hidden min-h-10 sm:inline-flex">
+          <LinkButton
+            href="/dashboard/setup"
+            size="sm"
+            className="hidden min-h-10 sm:inline-flex"
+            aria-label={progress ? t('finishSetupLabel', { done: progress.doneCount, total: progress.total }) : undefined}
+          >
             <Sparkles size={15} aria-hidden="true" />
             {t('finishSetup')}
+            {progress && (
+              <span aria-hidden="true" className="rounded-full bg-white/20 px-1.5 text-xs tabular">
+                {t('finishSetupProgress', { done: progress.doneCount, total: progress.total })}
+              </span>
+            )}
           </LinkButton>
         )}
         <div className="relative">
@@ -207,11 +220,16 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           )}
         </div>
       </div>
+      {r?.status === 'SUSPENDED' && (
+        <div role="alert" className="border-t border-danger/20 bg-danger-soft px-4 py-2 text-sm text-danger sm:px-6 lg:px-8">
+          <span className="font-semibold">{t('suspendedBanner')}</span> {r.suspendedReason ? t('suspendedReason', { reason: r.suspendedReason }) : null} {t('suspendedHelp')}
+        </div>
+      )}
       {r?.status === 'DRAFT' && (
         <div className="border-t border-warning/20 bg-warning-soft px-4 py-2 text-sm text-warning sm:px-6 lg:px-8">
           {role === 'OWNER' ? (
             <>
-              {t('draftBanner')}{' '}
+              {t('draftBanner')} {progress && <span className="font-medium">{t('draftBannerProgress', { done: progress.doneCount, total: progress.total })}</span>}{' '}
               <Link href="/dashboard/setup" className="font-semibold underline underline-offset-2">
                 {t('draftBannerCta')}
               </Link>

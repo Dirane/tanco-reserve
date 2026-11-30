@@ -1,4 +1,5 @@
 'use client';
+import { BusinessUnavailable, isBusinessUnavailable } from './BusinessUnavailable';
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -28,7 +29,7 @@ export function FindBooking({ slug }: { slug: string }) {
   const emailRef = useRef<HTMLInputElement>(null);
 
   if (catalog.isPending) return <PageSpinner label={t('findTitle')} />;
-  if (catalog.isError) return <ErrorState error={catalog.error} onRetry={() => catalog.refetch()} />;
+  if (catalog.isError) return isBusinessUnavailable(catalog.error) ? <BusinessUnavailable /> : <ErrorState error={catalog.error} onRetry={() => catalog.refetch()} />;
   const r = catalog.data.restaurant;
 
   const submit = async (e: FormEvent) => {

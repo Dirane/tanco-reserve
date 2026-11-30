@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import type { DateTime as LuxonDateTime } from 'luxon';
 import type * as Shared from '@tanco/shared';
 import { SimulatedPaymentProvider } from '../src/integrations/payment/simulated-payment.provider';
+import { suspendSchema } from '../src/control-plane/control-plane.service';
 import type { Auth, CallInput, DocRecorder, OpMeta } from './recorder';
 
 /**
@@ -56,6 +57,7 @@ export async function scenario(ctx: Ctx) {
   await universalAdmin(tok.salonOwner, tok.fitness, tok.hotel);
   await platform(tok.salonOwner);
   await onboarding();
+  await controlPlane();
   await dev();
 }
 
@@ -339,7 +341,17 @@ async function adminConfig(tok: string, owner: string) {
 
 async function adminBookings(tok: string) {
   const t = { tag: 'Admin · Bookings', roles: ['OWNER', 'MANAGER', 'HOST'] };
-  const list = await call({ ...t, method: 'GET', route: '/v1/admin/bookings', summary: 'Bookings for a day (all models)' }, { url: '/v1/admin/bookings', token: tok, query: { date: bellaDate } }, 200);
+  const listMeta = {
+    ...t,
+    method: 'GET' as const,
+    route: '/v1/admin/bookings',
+    summary: 'Bookings: one day, or search across dates with cursor pagination',
+    description:
+      'Without search parameters: one local day (`date`, default today) with a summary. With any of `from`, `to`, `q`, `cursor`, `limit`: search mode, ordered by start then id, `limit` 1–200 (default 50), and `nextCursor` to pass back as `cursor` (null on the last page). `q` matches guest name, email, phone or a reference (TR-XXXXXX).',
+  };
+  const list = await call(listMeta, { url: '/v1/admin/bookings', token: tok, query: { date: bellaDate }, example: 'One day' }, 200);
+  await call(listMeta, { url: '/v1/admin/bookings', token: tok, query: { from: bellaDate, limit: 2 }, example: 'Search with a page size (pass nextCursor back as cursor)' }, 200);
+  await call(listMeta, { url: '/v1/admin/bookings', token: tok, query: { q: 'chen', from: bellaDate }, example: 'Text search' }, 200);
   const first = items(list)[0];
   if (first) await call({ ...t, method: 'GET', route: '/v1/admin/bookings/{id}', summary: 'One booking with guest, payments and history' }, { url: `/v1/admin/bookings/${first.id}`, token: tok }, 200);
   const create: OpMeta = { ...t, method: 'POST', route: '/v1/admin/bookings', summary: 'Create a booking as staff (phone, walk-in, or any service model)', description: 'Restaurant shape `{start?, partySize, tableId?, source, guest}` (no start = walk-in now) or service shape `{serviceId, start | sessionId | checkIn+checkOut, quantity, …}`. Staff may override notice and booking window, never conflicts.', body: Sx.adminBookingSchema, idempotent: true };
@@ -487,6 +499,25 @@ async function onboarding() {
   await call(pw, { url: '/v1/auth/password', token: tok, body: { currentPassword: 'wrong', newPassword: 'another-long-pass-7' }, example: 'Wrong current password' }, 422);
   const np = await call(pw, { url: '/v1/auth/password', token: tok, body: { currentPassword: 'a-long-passphrase-42', newPassword: 'another-long-pass-7' }, example: 'Changed' }, 200);
   await call({ tag: 'Auth', method: 'POST', route: '/v1/auth/logout', summary: 'Sign out (client drops the token)' }, { url: '/v1/auth/logout', token: np.accessToken }, 204);
+}
+
+/* ------------------------------ platform control plane ------------------------------ */
+
+async function controlPlane() {
+  const login = await raw('POST', '/v1/auth/login', undefined, { email: 'admin@tanco.demo', password: 'demo1234' });
+  const ses = await raw('POST', '/v1/auth/mfa/verify', undefined, { challengeId: login.challengeId, code: await mfaCode('admin@tanco.demo') });
+  const tok = ses.accessToken as string;
+  const t = { tag: 'Platform (Tanco operators)', roles: ['PLATFORM_ADMIN'] };
+  const note = 'Tanco operators only: `isPlatformAdmin` users with MFA. Cross-tenant by design, counts only (no customer data); every write is recorded in the business\'s own audit log.';
+  await call({ ...t, method: 'GET', route: '/v1/platform/overview', summary: 'Platform totals (businesses by status and industry, recent bookings)', description: note }, { url: '/v1/platform/overview', token: tok }, 200);
+  await call({ ...t, method: 'GET', route: '/v1/platform/tenants', summary: 'All businesses (search, status filter, cursor pagination)', description: note }, { url: '/v1/platform/tenants', token: tok, query: { limit: 3 } }, 200);
+  const sushi = await DB.restaurant.findUniqueOrThrow({ where: { slug: 'sushi-kaze' } });
+  await call({ ...t, method: 'GET', route: '/v1/platform/tenants/{id}', summary: 'One business: team, status, platform actions' }, { url: `/v1/platform/tenants/${sushi.id}`, token: tok }, 200);
+  const suspend: OpMeta = { ...t, method: 'POST', route: '/v1/platform/tenants/{id}/suspend', summary: 'Suspend a business (public API answers 403 TENANT_DISABLED)', description: 'Staff can still sign in and see the reason; only the platform can reactivate.', body: suspendSchema } as OpMeta;
+  await call(suspend, { url: `/v1/platform/tenants/${sushi.id}/suspend`, token: tok, body: { reason: 'Payment dispute under review' } }, 200);
+  await call({ ...t, method: 'POST', route: '/v1/platform/tenants/{id}/reactivate', summary: 'Lift a suspension (restores the previous status)' } as OpMeta, { url: `/v1/platform/tenants/${sushi.id}/reactivate`, token: tok }, 200);
+  const owner = (await raw('POST', '/v1/auth/login', undefined, { email: 'manager@demo.tanco', password: 'demo1234' })).accessToken;
+  await call({ ...t, method: 'GET', route: '/v1/platform/tenants', summary: 'All businesses (search, status filter, cursor pagination)' }, { url: '/v1/platform/tenants', token: owner, example: 'A business user is refused' }, 403);
 }
 
 /* ------------------------------ dev tools ------------------------------ */

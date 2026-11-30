@@ -49,6 +49,10 @@ describe('Dev API', () => {
     expect(emails.body.items.map((i: { subject: string }) => i.subject)).toEqual(['Second', 'First']);
     const ana = await http().get('/v1/dev/inbox?to=ANA@example.com').expect(200);
     expect(ana.body.items).toHaveLength(1);
+    // Partial, case-insensitive search for the filter box; `to` stays exact.
+    const partial = await http().get('/v1/dev/inbox?q=AN').expect(200);
+    expect(partial.body.items.map((i: { to: string }) => i.to)).toContain('ana@example.com');
+    expect((await http().get('/v1/dev/inbox?to=ana').expect(200)).body.items).toHaveLength(0);
     const one = await http().get('/v1/dev/inbox?limit=1').expect(200);
     expect(one.body.items).toHaveLength(1);
     const bad = await http().get('/v1/dev/inbox?channel=fax').expect(400);

@@ -197,7 +197,7 @@ describe('universal admin API', () => {
       const a = api();
       const s = await a.post('/v1/admin/sessions', { serviceId: yoga.id, startAt: at(date, '18:00'), capacity: 5, resourceId: coach.id }).expect(201);
       const h = await http().post('/v1/public/booking-holds').send({ tenant: t.slug, service_id: yoga.id, session_id: s.body.id, quantity: 2 }).expect(201);
-      const b = await http().post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(201);
+      const b = await http().post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(202);
       const sessionId = String(b.body.checkout_url).split('/').pop()!;
       await http().post(`/v1/dev/sim/checkout/${sessionId}/pay`).expect(200);
       const held = await http().post('/v1/public/booking-holds').send({ tenant: t.slug, service_id: yoga.id, session_id: s.body.id }).expect(201);

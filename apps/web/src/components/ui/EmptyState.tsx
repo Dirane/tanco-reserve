@@ -2,7 +2,9 @@ import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from './cn';
 
-export function EmptyState({ icon: Icon, title, description, action, className }: { icon?: LucideIcon; title: ReactNode; description?: ReactNode; action?: ReactNode; className?: string }) {
+/** `headingLevel` makes the title a real heading (e.g. 1 when the empty state is the whole page). */
+export function EmptyState({ icon: Icon, title, description, action, className, headingLevel }: { icon?: LucideIcon; title: ReactNode; description?: ReactNode; action?: ReactNode; className?: string; headingLevel?: 1 | 2 | 3 }) {
+  const Title = headingLevel ? (`h${headingLevel}` as const) : 'p';
   return (
     <div className={cn('flex flex-col items-center justify-center gap-2 px-6 py-12 text-center', className)}>
       {Icon && (
@@ -10,7 +12,7 @@ export function EmptyState({ icon: Icon, title, description, action, className }
           <Icon size={22} aria-hidden="true" />
         </span>
       )}
-      <p className="text-base font-semibold text-ink">{title}</p>
+      <Title className="text-base font-semibold text-ink">{title}</Title>
       {description && <p className="max-w-sm text-sm text-ink-muted">{description}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>

@@ -63,6 +63,27 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 ) {
   const auto = useId();
   const id = idProp ?? auto;
+  // Number fields: while focused, show exactly what is typed (even empty), so clearing "2" and typing "3"
+  // gives "3", not "03" or "13" from a parent that maps "" to 0 or 1. On blur the stored value shows again.
+  const [draft, setDraft] = useState<string | null>(null);
+  const numeric = rest.type === 'number';
+  const numberProps = numeric
+    ? {
+        value: draft ?? (rest.value as string | number | undefined) ?? '',
+        onFocus: (e: React.FocusEvent<HTMLInputElement>) => {
+          setDraft(String(rest.value ?? ''));
+          rest.onFocus?.(e);
+        },
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+          setDraft(e.target.value);
+          rest.onChange?.(e);
+        },
+        onBlur: (e: React.FocusEvent<HTMLInputElement>) => {
+          setDraft(null);
+          rest.onBlur?.(e);
+        },
+      }
+    : {};
   return (
     <FieldShell id={id} label={label} hint={hint} error={error} optional={optional} className={wrapperClassName}>
       <input
@@ -72,6 +93,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
         aria-describedby={describedBy(id, hint, error)}
         className={cn(control, borderFor(error), className)}
         {...rest}
+        {...numberProps}
       />
     </FieldShell>
   );

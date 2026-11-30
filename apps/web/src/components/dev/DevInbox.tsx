@@ -2,14 +2,14 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Inbox, Mail, MessageSquare, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Inbox, Mail, MessageSquare, Pause, Play, RefreshCw, Trash2, Webhook } from 'lucide-react';
 import { DateTime } from 'luxon';
 import { apiFetch } from '@/lib/api';
 import type { InboxItem } from '@/lib/types';
 import { Logo } from '@/components/Logo';
 import { Badge, Button, EmptyState, ErrorState, SimulatedBadge, Skeleton, cn, useToast } from '@/components/ui';
 
-type Channel = 'all' | 'email' | 'sms';
+type Channel = 'all' | 'email' | 'sms' | 'webhook';
 
 export function DevInbox({ initialChannel }: { initialChannel: Channel }) {
   const t = useTranslations('devInbox');
@@ -25,7 +25,7 @@ export function DevInbox({ initialChannel }: { initialChannel: Channel }) {
   const q = useQuery({
     queryKey: ['dev-inbox', channel, to.trim()],
     queryFn: ({ signal }) =>
-      apiFetch<{ items: InboxItem[] }>('/v1/dev/inbox', { query: { channel: channel === 'all' ? undefined : channel, to: to.trim() || undefined, limit: 100 }, signal }),
+      apiFetch<{ items: InboxItem[] }>('/v1/dev/inbox', { query: { channel: channel === 'all' ? undefined : channel, q: to.trim() || undefined, limit: 100 }, signal }),
     refetchInterval: auto ? 4000 : false,
     placeholderData: (prev) => prev,
   });
@@ -48,7 +48,7 @@ export function DevInbox({ initialChannel }: { initialChannel: Channel }) {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas">
+    <div className="flex min-h-dvh flex-col bg-canvas md:h-dvh">
       <header className="border-b border-line bg-surface">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 sm:px-6">
           <Logo compact />
@@ -86,11 +86,11 @@ export function DevInbox({ initialChannel }: { initialChannel: Channel }) {
         </div>
       </header>
 
-      <main id="main" className="mx-auto grid w-full max-w-7xl flex-1 gap-0 md:grid-cols-[380px_minmax(0,1fr)]">
+      <main id="main" className="mx-auto grid w-full max-w-7xl flex-1 gap-0 md:min-h-0 md:grid-cols-[380px_minmax(0,1fr)] md:overflow-hidden">
         <section aria-label={t('listLabel')} className={cn('flex min-h-0 flex-col border-line bg-surface md:border-r', selected && 'hidden md:flex')}>
           <div className="flex flex-col gap-3 border-b border-line p-3">
             <div role="group" aria-label={t('channel')} className="flex gap-1 rounded-xl bg-surface-muted p-1">
-              {(['all', 'email', 'sms'] as const).map((c) => (
+              {(['all', 'email', 'sms', 'webhook'] as const).map((c) => (
                 <button
                   key={c}
                   type="button"
@@ -127,7 +127,7 @@ export function DevInbox({ initialChannel }: { initialChannel: Channel }) {
             ) : (
               <ul>
                 {items.map((m) => {
-                  const Icon = m.channel === 'sms' ? MessageSquare : Mail;
+                  const Icon = m.channel === 'sms' ? MessageSquare : m.channel === 'webhook' ? Webhook : Mail;
                   return (
                     <li key={m.id} className="border-b border-line">
                       <button
@@ -154,7 +154,7 @@ export function DevInbox({ initialChannel }: { initialChannel: Channel }) {
           </div>
         </section>
 
-        <section aria-label={t('detailLabel')} className={cn('min-w-0 flex-col', selected ? 'flex' : 'hidden md:flex')}>
+        <section aria-label={t('detailLabel')} className={cn('min-w-0 flex-col md:min-h-0 md:overflow-y-auto', selected ? 'flex' : 'hidden md:flex')}>
           {selected ? (
             <MessageView item={selected} onBack={() => setSelectedId(null)} />
           ) : (
@@ -178,7 +178,11 @@ function MessageView({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={item.channel === 'sms' ? 'info' : 'brand'}>{item.channel.toUpperCase()}</Badge>
-          <Badge>{item.status}</Badge>
+          {item.channel === 'webhook' ? (
+            <Badge tone={item.status === 'SIGNATURE_INVALID' ? 'danger' : 'success'}>{t(item.status === 'SIGNATURE_INVALID' ? 'signatureInvalid' : 'signatureValid')}</Badge>
+          ) : (
+            <Badge>{item.status}</Badge>
+          )}
           <SimulatedBadge />
         </div>
         <h2 className="mt-2 text-lg font-semibold">{item.subject ?? t('noSubject')}</h2>
@@ -196,7 +200,9 @@ function MessageView({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         )}
       </div>
       <div className="flex-1 bg-surface-muted p-4 sm:p-6">
-        {item.channel === 'sms' ? (
+        {item.channel === 'webhook' ? (
+          <pre className="overflow-x-auto rounded-xl bg-surface p-4 font-mono text-[13px] leading-relaxed">{prettyJson(item.body)}</pre>
+        ) : item.channel === 'sms' ? (
           <div className="max-w-sm rounded-2xl rounded-bl-sm bg-surface px-4 py-3 text-[15px] leading-relaxed shadow-[var(--shadow-card)] whitespace-pre-wrap">{item.body}</div>
         ) : view === 'html' && item.html ? (
           // sandbox="" = no scripts, no forms, no same-origin access: the email is inert.
@@ -207,4 +213,14 @@ function MessageView({ item, onBack }: { item: InboxItem; onBack: () => void }) 
       </div>
     </div>
   );
+}
+
+/** Webhook bodies are JSON: indent them for reading; anything else is shown as received. */
+function prettyJson(body: string | null) {
+  if (!body) return '';
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
 }

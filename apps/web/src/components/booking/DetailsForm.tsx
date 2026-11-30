@@ -119,7 +119,7 @@ export function DetailsForm({
       )}
 
       {formError && (
-        <Alert tone="danger" live>
+        <Alert tone="danger" live reveal>
           {formError}
         </Alert>
       )}

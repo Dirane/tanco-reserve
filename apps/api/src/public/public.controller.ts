@@ -80,7 +80,9 @@ export class PublicController {
     const restaurant = await this.svc.restaurantForBooking(input.hold_token, callerOf(req), key, body);
     const out = await this.idem.run({ restaurantId: restaurant.id, scope: BOOKING_SCOPE, key, body }, async () => {
       if (restaurant.status !== 'LIVE') throw this.svc.notLive();
-      return { status: 201, body: await this.svc.confirmBooking(restaurant, input, sourceOf(req)) };
+      const booking = await this.svc.confirmBooking(restaurant, input, sourceOf(req));
+      // Spec §16 PAYMENT_PENDING (202): accepted, but not final until the payment webhook arrives.
+      return { status: (booking as { status?: string }).status === 'PENDING_PAYMENT' ? 202 : 201, body: booking };
     });
     res.status(out.status);
     return out.body;

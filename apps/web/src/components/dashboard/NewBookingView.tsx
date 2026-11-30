@@ -146,7 +146,7 @@ function NewBookingForm({ zone }: { zone: string }) {
             <CardBody className="flex flex-col gap-4">
               <p className="text-sm text-ink-muted">{kind === 'WALK_IN' ? t('walkInSummary') : t('phoneSummary')}</p>
               {formError && (
-                <Alert tone="danger" live>
+                <Alert tone="danger" live reveal>
                   {formError}
                 </Alert>
               )}

@@ -12,7 +12,7 @@ import { DEMO_ACCOUNTS, DEMO_MODE } from '@/components/marketing/demo-data';
 import { useDT } from './universal/i18n';
 import { lockedUntilFrom, useCountdown } from './universal/lockout';
 
-type Step = 'credentials' | 'mfa' | 'restaurant';
+type Step = 'credentials' | 'mfa' | 'restaurant' | 'done';
 
 function formatCountdown(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -38,8 +38,10 @@ export function LoginForm({ next }: { next: string }) {
   const lockSeconds = useCountdown(lockedUntil);
   const locked = lockSeconds > 0;
 
+  // Tanco operators who are not members of any business land in the platform console.
   useEffect(() => {
-    if (ready && session && step === 'credentials') router.replace(next);
+    if (!ready || !session || (step !== 'credentials' && step !== 'done')) return;
+    router.replace(session.platformAdmin && session.memberships.length === 0 ? '/platform' : next);
   }, [ready, session, step, next, router]);
 
   useEffect(() => {
@@ -48,8 +50,7 @@ export function LoginForm({ next }: { next: string }) {
 
   const afterLogin = (memberships: unknown[]) => {
     setLockedUntil(null);
-    if (memberships.length > 1) setStep('restaurant');
-    else router.replace(next);
+    setStep(memberships.length > 1 ? 'restaurant' : 'done');
   };
 
   const describe = (e: unknown) => {
@@ -153,6 +154,11 @@ export function LoginForm({ next }: { next: string }) {
 
   return (
     <AuthLayout aside={aside} backLabel={ts('backHome')} switchPrompt={tl('noAccount')} switchLabel={ts('getStarted')} switchHref="/signup">
+      {step === 'done' && (
+        <p role="status" className="py-6 text-center text-ink-muted">
+          {tl('signingIn')}
+        </p>
+      )}
       {step === 'credentials' && (
         <div className="flex flex-col gap-6">
           <div>

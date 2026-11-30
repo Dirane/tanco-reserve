@@ -1,4 +1,4 @@
-import { createServiceSchema, patchServiceSchema, quoteFor, type IntakeField, type PaymentMode, type PriceUnit, type Quote, type ServiceModel } from '@tanco/shared';
+import { createServiceSchema, patchServiceSchema, quoteFor, type IntakeField, type PaymentMode, type PriceUnit, type Quote, type ResourceType, type ServiceModel } from '@tanco/shared';
 import type { Service, ServiceLink } from '@/lib/types-admin';
 
 /**
@@ -256,10 +256,15 @@ export function validateDraft(d: ServiceDraft, mode: 'create' | 'patch'): FieldE
     else if (d.depositKind === 'fixed' && Number.isNaN(body.depositMinor)) errors.deposit = 'Enter an amount like 25 or 25.50';
     else if (d.depositKind === 'percent' && !(Number(d.deposit) >= 1 && Number(d.deposit) <= 100)) errors.deposit = 'Enter a percentage between 1 and 100';
   }
-  if (Object.keys(errors).length) return errors;
   const schema = mode === 'create' ? createServiceSchema : patchServiceSchema;
   const res = schema.safeParse(body);
-  return res.success ? {} : issuesToErrors(res.error.issues);
+  // Money messages above are friendlier than the schema's, so they win for the same field.
+  return res.success ? errors : { ...issuesToErrors(res.error.issues), ...errors };
+}
+
+/** Errors that belong to one tab, so a step-by-step flow can check just the step being left. */
+export function tabErrors(errors: FieldErrors, tab: ServiceTab): FieldErrors {
+  return Object.fromEntries(Object.entries(errors).filter(([k, v]) => v && (FIELD_TAB[k as keyof ServiceDraft] ?? 'general') === tab));
 }
 
 export function errorTabs(errors: FieldErrors): Set<ServiceTab> {
@@ -303,6 +308,61 @@ export function previewQuote(d: ServiceDraft, sample: QuoteSample): Quote | null
 }
 
 /** Suggested resource roles per model ("provider" + "room" for a dental check-up, etc.). */
+/**
+ * A "role" in the API is a requirement of the service: each booking takes one free resource per role
+ * (e.g. one `provider` and one `room`). The UI never shows the key; it shows a requirement label.
+ */
+export const REQUIREMENT_PRESETS = ['provider', 'instructor', 'room', 'equipment'] as const;
+
+/** Resource type that naturally fills a requirement (listed first); null = any type. */
+export function preferredType(role: string): ResourceType | null {
+  switch (role) {
+    case 'provider':
+    case 'instructor':
+      return 'STAFF';
+    case 'room':
+      return 'ROOM';
+    case 'equipment':
+      return 'EQUIPMENT';
+    default:
+      return null;
+  }
+}
+
+/** The type to list first for a requirement: the preset's type, else the one type its linked resources share. */
+export function requirementType(role: string, links: readonly { role: string; resourceType?: ResourceType | null }[]): ResourceType | null {
+  const preset = preferredType(role);
+  if (preset) return preset;
+  const types = new Set(links.filter((l) => l.role === role).map((l) => l.resourceType));
+  const [only] = [...types];
+  return types.size === 1 && only ? only : null;
+}
+
+/** i18n key under `serviceEditor.requirement` for known keys, otherwise null (use `humanizeRole`). */
+export function requirementKey(role: string, model: ServiceModel): string | null {
+  if (role === 'primary') return `primary.${model}`;
+  return (REQUIREMENT_PRESETS as readonly string[]).includes(role) ? role : null;
+}
+
+export function humanizeRole(role: string): string {
+  const s = role.replace(/_/g, ' ').trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** "Wash station" → "wash_station"; null when nothing usable is left. */
+export function roleFromLabel(label: string): string | null {
+  let r = label
+    .trim()
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 30);
+  if (!r) return null;
+  if (!/^[a-z]/.test(r)) r = `r_${r}`.slice(0, 30);
+  return r;
+}
+
 export function suggestedRoles(model: ServiceModel): string[] {
   switch (model) {
     case 'TIME_SLOT':

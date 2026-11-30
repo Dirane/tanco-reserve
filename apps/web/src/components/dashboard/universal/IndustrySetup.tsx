@@ -3,81 +3,82 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Circle, PartyPopper, Rocket } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Circle, PartyPopper, Rocket } from 'lucide-react';
 import { isApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import type { Restaurant } from '@/lib/types';
 import type { IndustrySetupResult, IndustryTemplate, Tenant } from '@/lib/types-admin';
-import { Alert, Badge, Button, Card, CardBody, CardHeader, ErrorState, LinkButton, Skeleton, cn, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, ErrorState, LinkButton, Skeleton, StepProgress, cn, useToast } from '@/components/ui';
 import { asItems, useAdminMutation, useAdminQuery, type ListResponse } from '../hooks';
 import { PageHeader } from '../PageHeader';
+import { INDUSTRY_STEPS, industryProgress, type IndustryStep, type SetupFacts } from '../setup-progress';
 import { RestaurantForm } from '../settings/RestaurantForm';
 import { useResources, useServices, useTenant } from './hooks';
 import { useDT } from './i18n';
 import { INDUSTRY_ICONS } from './industries';
 
-const STEPS = ['template', 'details', 'review', 'live'] as const;
-type Step = (typeof STEPS)[number];
-
-/** Which step to open first: template until services exist, then review. */
-export function initialStep(t: Pick<Tenant, 'status' | 'setup'>): Step {
+/** Which step to open first: the first one that still needs work (Go live once everything else is done). */
+export function initialStep(t: SetupFacts): IndustryStep {
   if (t.status === 'LIVE') return 'live';
-  return t.setup?.hasServices ? 'review' : 'template';
+  return industryProgress(t).next;
 }
 
 /**
  * Setup wizard for service businesses (salon, clinic, studio, hotel, rental, garage…):
  * apply an industry template → business details → review services/resources → go live.
+ * Progress comes from saved data, so it resumes where the owner left off.
  * Restaurants keep the Phase 1 SetupWizard (tables, periods, rules).
  */
 export function IndustrySetup({ onRestaurant }: { onRestaurant: () => void }) {
   const t = useDT('dashboard.industrySetup');
   const tenant = useTenant();
-  const [step, setStep] = useState<Step | null>(null);
+  const [step, setStep] = useState<IndustryStep | null>(null);
+  const [completed, setCompleted] = useState<string[]>([]);
   if (tenant.isPending) return <Skeleton className="h-96" />;
   if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
   const r = tenant.data!;
+  const progress = industryProgress(r, completed);
+  const resumed = step === null && r.status !== 'LIVE' && progress.doneCount > 0;
   const current = step ?? initialStep(r);
-  const idx = STEPS.indexOf(current);
-  const go = (s: Step) => setStep(s);
+  const go = (s: IndustryStep) => {
+    setStep(s);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  /** Mark `from` complete and move on to the next step. */
+  const advance = (from: IndustryStep) => {
+    setCompleted((c) => [...new Set([...c, from])]);
+    const i = INDUSTRY_STEPS.indexOf(from);
+    go(INDUSTRY_STEPS[Math.min(INDUSTRY_STEPS.length - 1, i + 1)]!);
+  };
 
   return (
     <>
       <PageHeader title={t('title')} description={r.status === 'LIVE' ? t('subtitleLive') : t('subtitle')} />
-      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <nav aria-label={t('stepsLabel')}>
-          <ol className="flex gap-2 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible">
-            {STEPS.map((s, i) => {
-              const state = i < idx ? 'done' : i === idx ? 'current' : 'todo';
-              return (
-                <li key={s} className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => go(s)}
-                    aria-current={state === 'current' ? 'step' : undefined}
-                    className={cn('flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm', state === 'current' ? 'bg-surface font-semibold shadow-[var(--shadow-card)]' : 'text-ink-muted hover:bg-surface-muted')}
-                  >
-                    <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold', state === 'done' ? 'bg-success text-white' : state === 'current' ? 'bg-brand text-white' : 'border border-line-strong')}>
-                      {state === 'done' ? <Check size={14} aria-hidden="true" /> : i + 1}
-                    </span>
-                    <span className="whitespace-nowrap">{t(`steps.${s}`)}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+      {resumed && (
+        <Alert tone="info" className="mb-4">
+          {t('resumeHint')}
+        </Alert>
+      )}
+      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <StepProgress
+          label={t('stepsLabel')}
+          orientation="vertical"
+          current={current}
+          onSelect={(k) => go(k as IndustryStep)}
+          steps={INDUSTRY_STEPS.map((s) => ({ key: s, label: t(`steps.${s}`), done: progress.done[s] }))}
+          className="lg:sticky lg:top-24 lg:self-start"
+        />
         <div className="min-w-0">
-          {current === 'template' && <TemplateStep tenant={r} onApplied={(res) => (res.tableTemplate ? onRestaurant() : go('details'))} onSkip={() => go('details')} />}
+          {current === 'template' && <TemplateStep tenant={r} onApplied={(res) => (res.tableTemplate ? onRestaurant() : advance('template'))} onSkip={() => advance('template')} />}
           {current === 'details' && (
             <Card>
               <CardHeader title={t('detailsTitle')} description={t('detailsBody')} />
               <CardBody>
-                <RestaurantForm restaurant={r as unknown as Restaurant} onSaved={() => go('review')} submitLabel={t('saveContinue')} />
+                <RestaurantForm restaurant={r as unknown as Restaurant} onSaved={() => advance('details')} submitLabel={t('saveContinue')} />
               </CardBody>
             </Card>
           )}
-          {current === 'review' && <ReviewStep onBack={() => go('details')} onNext={() => go('live')} />}
+          {current === 'review' && <ReviewStep onBack={() => go('details')} onNext={() => advance('review')} />}
           {current === 'live' && <LiveStep tenant={r} />}
         </div>
       </div>
@@ -254,8 +255,8 @@ function ReviewStep({ onBack, onNext }: { onBack: () => void; onNext: () => void
           <ArrowLeft size={16} aria-hidden="true" />
           {t('back')}
         </Button>
-        <Button variant="secondary" onClick={onNext}>
-          {t('next')}
+        <Button onClick={onNext}>
+          {t('reviewContinue')}
           <ArrowRight size={16} aria-hidden="true" />
         </Button>
       </div>

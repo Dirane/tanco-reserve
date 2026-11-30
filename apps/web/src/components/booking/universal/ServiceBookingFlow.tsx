@@ -1,4 +1,5 @@
 'use client';
+import { BusinessUnavailable, isBusinessUnavailable } from '../BusinessUnavailable';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CalendarDays, SearchX, Store, UserRound } from 'lucide-react';
@@ -34,6 +35,7 @@ export function ServiceBookingFlow({ slug, serviceId }: { slug: string; serviceI
   const { href } = useEmbed();
   if (catalog.isPending) return <PageSpinner label={t('loading')} />;
   if (catalog.isError) {
+    if (isBusinessUnavailable(catalog.error)) return <BusinessUnavailable />;
     if (isApiError(catalog.error, 'NOT_FOUND'))
       return <EmptyState icon={Store} title={t('businessNotFound')} description={t('businessNotFoundBody')} action={<LinkButton href="/" variant="secondary">{t('home')}</LinkButton>} />;
     return <ErrorState error={catalog.error} onRetry={() => catalog.refetch()} />;

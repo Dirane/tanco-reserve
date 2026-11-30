@@ -69,7 +69,7 @@ export function RestaurantForm({ restaurant, onSaved, submitLabel }: { restauran
   return (
     <form noValidate onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
       {formError && (
-        <Alert tone="danger" live className="sm:col-span-2">
+        <Alert tone="danger" live reveal className="sm:col-span-2">
           {formError}
         </Alert>
       )}

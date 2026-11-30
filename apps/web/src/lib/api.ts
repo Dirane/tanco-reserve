@@ -17,6 +17,7 @@ export type ApiErrorCode =
   | 'INVALID_TRANSITION'
   | 'IDEMPOTENCY_CONFLICT'
   | 'RESTAURANT_NOT_LIVE'
+  | 'TENANT_DISABLED'
   | 'RATE_LIMITED'
   | 'WEBHOOK_SIGNATURE_INVALID'
   | 'INTERNAL_ERROR'
@@ -104,7 +105,7 @@ export function buildUrl(path: string, query?: Query): string {
 }
 
 export async function apiFetch<T>(path: string, opts: RequestOptions = {}): Promise<T> {
-  const isAdmin = path.startsWith('/v1/admin') || path.startsWith('/v1/auth');
+  const isAdmin = path.startsWith('/v1/admin') || path.startsWith('/v1/auth') || path.startsWith('/v1/platform');
   const headers: Record<string, string> = { Accept: 'application/json', ...opts.headers };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.idempotencyKey) headers['Idempotency-Key'] = opts.idempotencyKey;

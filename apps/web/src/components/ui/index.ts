@@ -9,3 +9,4 @@ export { EmptyState } from './EmptyState';
 export { Alert } from './Alert';
 export { ErrorState } from './ErrorState';
 export { cn } from './cn';
+export { StepProgress, type StepItem } from './Steps';

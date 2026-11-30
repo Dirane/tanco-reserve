@@ -1,4 +1,5 @@
 'use client';
+import { BusinessUnavailable, isBusinessUnavailable } from '../BusinessUnavailable';
 import { useCallback, useState } from 'react';
 import { CalendarDays, Gift, Package, TimerOff } from 'lucide-react';
 import { isApiError } from '@/lib/api';
@@ -43,7 +44,9 @@ export function ClaimHold({ slug, holdToken }: { slug: string; holdToken: string
       />
     );
   }
+  if (hold.isError && isBusinessUnavailable(hold.error)) return <BusinessUnavailable />;
   if (hold.isError) return <ErrorState error={hold.error} onRetry={() => hold.refetch()} />;
+  if (catalog.isError && isBusinessUnavailable(catalog.error)) return <BusinessUnavailable />;
   if (catalog.isError) return <ErrorState error={catalog.error} onRetry={() => catalog.refetch()} />;
   return <Claim catalog={catalog.data as UniversalCatalog} hold={hold.data!} holdToken={holdToken} onExpired={onExpired} />;
 }

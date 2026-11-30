@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { ArrowLeft, ArrowRight, Check, Coffee, PartyPopper, Utensils, Wine } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Coffee, PartyPopper, Utensils, Wine } from 'lucide-react';
 import { RESTAURANT_STYLES, generateTables, type RestaurantStyle } from '@tanco/shared';
 import { isApiError } from '@/lib/api';
-import { Alert, Button, Card, CardBody, CardHeader, ErrorState, Input, LinkButton, Skeleton, cn, useToast } from '@/components/ui';
+import { Alert, Button, Card, CardBody, CardHeader, ErrorState, Input, LinkButton, Skeleton, StepProgress, cn, useToast } from '@/components/ui';
 import { useAdminMutation, useRestaurant } from './hooks';
 import { PageHeader } from './PageHeader';
+import { RESTAURANT_STEPS, restaurantProgress, type RestaurantStep } from './setup-progress';
 import { HoursManager } from './settings/HoursManager';
 import { RestaurantForm } from './settings/RestaurantForm';
 import { GoLiveCard } from './settings/RestaurantSettings';
@@ -15,57 +16,55 @@ import { RulesForm } from './settings/RulesForm';
 import { TablesManager } from './settings/TablesManager';
 import { WidgetSettings } from './settings/WidgetSettings';
 
-const STEPS = ['details', 'size', 'review', 'rules', 'live'] as const;
-type Step = (typeof STEPS)[number];
+const STEPS = RESTAURANT_STEPS;
+type Step = RestaurantStep;
 const STYLE_ICONS: Record<RestaurantStyle, typeof Utensils> = { casual: Utensils, fine_dining: Wine, cafe: Coffee };
 
 export function SetupWizard() {
   const t = useTranslations('dashboard.setup');
   const restaurant = useRestaurant();
-  const [step, setStep] = useState<Step>('details');
+  const [chosen, setStep] = useState<Step | null>(null);
+  const [completed, setCompleted] = useState<string[]>([]);
   const [reviewTab, setReviewTab] = useState<'tables' | 'hours'>('tables');
-  const idx = STEPS.indexOf(step);
-  const next = () => setStep(STEPS[Math.min(STEPS.length - 1, idx + 1)]!);
-  const back = () => setStep(STEPS[Math.max(0, idx - 1)]!);
 
   if (restaurant.isPending) return <Skeleton className="h-96" />;
   if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
   const r = restaurant.data;
+  const progress = restaurantProgress(r, completed);
+  // Open the first step that still needs work, so "Finish setup" resumes where the owner left off.
+  const step: Step = chosen ?? (r.status === 'LIVE' ? 'details' : progress.next);
+  const resumed = chosen === null && r.status !== 'LIVE' && progress.doneCount > 0;
+  const idx = STEPS.indexOf(step);
+  const go = (s: Step) => {
+    setStep(s);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  /** Mark the current step complete and move on. */
+  const next = () => {
+    setCompleted((c) => [...new Set([...c, step])]);
+    go(STEPS[Math.min(STEPS.length - 1, idx + 1)]!);
+  };
+  /** Skipping moves on without marking the step complete. */
+  const skip = () => go(STEPS[Math.min(STEPS.length - 1, idx + 1)]!);
+  const back = () => go(STEPS[Math.max(0, idx - 1)]!);
 
   return (
     <>
       <PageHeader title={t('title')} description={r.status === 'LIVE' ? t('subtitleLive') : t('subtitle')} />
-      <div className="grid gap-6 lg:grid-cols-[240px_minmax(0,1fr)]">
-        <nav aria-label={t('stepsLabel')}>
-          <ol className="flex gap-2 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible">
-            {STEPS.map((s, i) => {
-              const state = i < idx ? 'done' : i === idx ? 'current' : 'todo';
-              return (
-                <li key={s} className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setStep(s)}
-                    aria-current={state === 'current' ? 'step' : undefined}
-                    className={cn(
-                      'flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm',
-                      state === 'current' ? 'bg-surface font-semibold shadow-[var(--shadow-card)]' : 'text-ink-muted hover:bg-surface-muted',
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold',
-                        state === 'done' ? 'bg-success text-white' : state === 'current' ? 'bg-brand text-white' : 'border border-line-strong',
-                      )}
-                    >
-                      {state === 'done' ? <Check size={14} aria-hidden="true" /> : i + 1}
-                    </span>
-                    <span className="whitespace-nowrap">{t(`steps.${s}`)}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+      {resumed && (
+        <Alert tone="info" className="mb-4">
+          {t('resumeHint')}
+        </Alert>
+      )}
+      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <StepProgress
+          label={t('stepsLabel')}
+          orientation="vertical"
+          current={step}
+          onSelect={(k) => go(k as Step)}
+          steps={STEPS.map((s) => ({ key: s, label: t(`steps.${s}`), done: progress.done[s] }))}
+          className="lg:sticky lg:top-24 lg:self-start"
+        />
 
         <div className="min-w-0">
           {step === 'details' && (
@@ -76,7 +75,7 @@ export function SetupWizard() {
               </CardBody>
             </Card>
           )}
-          {step === 'size' && <SizeStep onDone={next} onSkip={next} />}
+          {step === 'size' && <SizeStep onDone={next} onSkip={skip} />}
           {step === 'review' && (
             <div className="flex flex-col gap-4">
               <Alert tone="info" title={t('review.title')}>
@@ -103,7 +102,7 @@ export function SetupWizard() {
           {step === 'rules' && (
             <div className="flex flex-col gap-4">
               <RulesForm onSaved={next} submitLabel={t('saveContinue')} />
-              <StepNav onBack={back} onNext={next} nextLabel={t('skip')} />
+              <StepNav onBack={back} onNext={skip} nextLabel={t('skip')} />
             </div>
           )}
           {step === 'live' && (
@@ -129,7 +128,7 @@ function StepNav({ onBack, onNext, nextLabel }: { onBack: () => void; onNext: ()
         <ArrowLeft size={16} aria-hidden="true" />
         {t('back')}
       </Button>
-      <Button variant="secondary" onClick={onNext}>
+      <Button variant={nextLabel ? 'secondary' : 'primary'} onClick={onNext}>
         {nextLabel ?? t('next')}
         <ArrowRight size={16} aria-hidden="true" />
       </Button>

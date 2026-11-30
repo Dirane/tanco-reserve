@@ -20,6 +20,16 @@ export function IntakeBuilder({ value, onChange, error, disabled }: { value: Int
     // eslint-disable-next-line react-hooks/exhaustive-deps -- propagate builder state upward only when it changes
   }, [fields]);
 
+  // A newly added question gets focus with its placeholder label selected, so typing replaces it.
+  const focusNew = useRef(false);
+  useEffect(() => {
+    if (!focusNew.current || !fields.length) return;
+    focusNew.current = false;
+    const el = document.getElementById(`intake-label-${fields[fields.length - 1]!.uid}`) as HTMLInputElement | null;
+    el?.focus();
+    el?.select();
+  }, [fields]);
+
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-ink-muted">{t('intro')}</p>
@@ -38,7 +48,7 @@ export function IntakeBuilder({ value, onChange, error, disabled }: { value: Int
             <li key={f.uid} className="rounded-2xl border border-line bg-canvas p-4">
               <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-2">
                 <legend className="sr-only">{t('fieldN', { n: i + 1, label: f.label })}</legend>
-                <Input label={t('label')} value={f.label} maxLength={80} onChange={(e) => dispatch({ type: 'update', uid: f.uid, patch: { label: e.target.value } })} error={!f.label.trim() ? t('labelRequired') : undefined} />
+                <Input id={`intake-label-${f.uid}`} label={t('label')} value={f.label} maxLength={80} onChange={(e) => dispatch({ type: 'update', uid: f.uid, patch: { label: e.target.value } })} error={!f.label.trim() ? t('labelRequired') : undefined} />
                 <Select label={t('type')} value={f.type} onChange={(e) => dispatch({ type: 'update', uid: f.uid, patch: { type: e.target.value as IntakeFieldType } })}>
                   {INTAKE_FIELD_TYPES.map((ty) => (
                     <option key={ty} value={ty}>
@@ -87,7 +97,7 @@ export function IntakeBuilder({ value, onChange, error, disabled }: { value: Int
       )}
       {!disabled && (
         <div>
-          <Button variant="secondary" onClick={() => dispatch({ type: 'add', label: t('newQuestion') })} disabled={fields.length >= 20}>
+          <Button variant="secondary" onClick={() => { dispatch({ type: 'add', label: t('newQuestion') }); focusNew.current = true; }} disabled={fields.length >= 20}>
             <Plus size={16} aria-hidden="true" />
             {t('add')}
           </Button>

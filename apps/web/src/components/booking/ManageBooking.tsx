@@ -1,4 +1,5 @@
 'use client';
+import { BusinessUnavailable, isBusinessUnavailable } from './BusinessUnavailable';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
@@ -21,6 +22,7 @@ export function ManageBooking({ token, paid }: { token: string; paid: boolean })
 
   if (q.isPending) return <PageSpinner label={t('loading')} />;
   if (q.isError) {
+    if (isBusinessUnavailable(q.error)) return <BusinessUnavailable />;
     if (isApiError(q.error, 'NOT_FOUND')) return <EmptyState title={t('notFoundTitle')} description={t('notFoundBody')} />;
     return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   }

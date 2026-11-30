@@ -10,3 +10,7 @@ test-results
 *.log
 .DS_Store
 generated
+
+# local tooling not part of the product (video recording scripts, Claude settings)
+tools/
+.claude/

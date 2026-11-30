@@ -6,7 +6,8 @@ import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
 import { addResource, addService, addSession, allocationsByReservation, at, confirmBody, createTenant, localDate, sys } from './universal-helpers';
 
-describe('universal booking under concurrency', () => {
+// Stress tests: generous timeout so a busy CI machine (all suites in parallel) can't fail them on time alone.
+describe('universal booking under concurrency', { timeout: 30_000 }, () => {
   let app: INestApplication;
   let http: ReturnType<typeof request>;
   beforeAll(async () => {

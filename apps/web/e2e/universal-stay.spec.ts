@@ -9,6 +9,8 @@ test('NIGHTLY_STAY: keyboard date-range picker → rooms → 20% deposit → pai
   await expect(page.getByText(/Check-in from/)).toBeVisible();
   const grid = page.getByRole('grid');
   await expect(grid).toBeVisible();
+  // The summary says what to do next in the stay's own words.
+  await expect(page.getByText('Choose your dates to continue.').first()).toBeVisible();
 
   // Navigate to the arrival month with the keyboard (PageDown) and pick both dates with Enter.
   const cell = (iso: string) => grid.getByRole('button', { name: new RegExp(`^${longDate(iso)},`) });

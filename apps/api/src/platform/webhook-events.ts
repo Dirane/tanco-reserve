@@ -1,8 +1,12 @@
 import type { WebhookDelivery, WebhookEndpoint } from '@prisma/client';
 import { EVENT_TYPES, type EventType } from '@tanco/shared';
 
-/** Events that never leave the platform (auth codes, invites) or are only sent on request (test). */
-const INTERNAL_EVENTS: readonly string[] = ['auth.mfa_code.v1', 'member.invited.v1', 'webhook.test.v1'];
+/**
+ * Events that never leave the platform (auth codes, invites, "find my booking" link emails) or are only sent
+ * on request (test). Anything added to EVENT_TYPES is public by default, so internal triggers must be listed here;
+ * test/sdk-contract.test.ts fails if the SDK's documented list and this one drift apart.
+ */
+const INTERNAL_EVENTS: readonly string[] = ['auth.mfa_code.v1', 'member.invited.v1', 'booking.link_requested.v1', 'webhook.test.v1'];
 
 /** Event types customers can subscribe to. */
 export const SUBSCRIBABLE_EVENTS: EventType[] = EVENT_TYPES.filter((t) => !INTERNAL_EVENTS.includes(t));

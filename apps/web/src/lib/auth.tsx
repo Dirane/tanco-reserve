@@ -16,6 +16,8 @@ interface Session {
   user: AuthUser;
   memberships: Membership[];
   restaurantId: string | null;
+  /** Tanco operator (platform console). */
+  platformAdmin?: boolean;
 }
 
 interface AuthContextValue {
@@ -81,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.accessToken || !res.user) throw new Error('Unexpected login response');
       const memberships = res.memberships ?? [];
       queryClient.clear();
-      apply({ accessToken: res.accessToken, user: res.user, memberships, restaurantId: memberships[0]?.restaurantId ?? null });
+      apply({ accessToken: res.accessToken, user: res.user, memberships, restaurantId: memberships[0]?.restaurantId ?? null, platformAdmin: !!res.platformAdmin });
       return memberships;
     },
     [apply, queryClient],

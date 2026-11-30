@@ -1,13 +1,13 @@
 'use client';
-import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, BedDouble, CalendarClock, Bike, Plus, Save, Users } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BedDouble, CalendarClock, Bike, CheckCircle2, CircleDot, Plus, Save, Users } from 'lucide-react';
 import { PAYMENT_MODES, PRICE_UNITS, RESOURCE_TYPES, SERVICE_MODELS, type ServiceModel } from '@tanco/shared';
 import { isApiError } from '@/lib/api';
 import { canManage, useAuth } from '@/lib/auth';
 import { formatMoney } from '@/lib/format';
 import type { Service, ServiceLink } from '@/lib/types-admin';
-import { Alert, Badge, Button, Card, CardBody, Checkbox, ErrorState, Input, LinkButton, Select, Skeleton, Textarea, cn, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardBody, CardHeader, Checkbox, ErrorState, Input, LinkButton, Select, Skeleton, StepProgress, Textarea, cn, useToast } from '@/components/ui';
 import { useAdminMutation, useAdminQuery } from '../hooks';
 import { PageHeader } from '../PageHeader';
 import { useResources, useTenant } from './hooks';
@@ -21,7 +21,13 @@ import {
   errorTabs,
   issuesToErrors,
   previewQuote,
+  REQUIREMENT_PRESETS,
+  humanizeRole,
+  requirementKey,
+  requirementType,
+  roleFromLabel,
   suggestedRoles,
+  tabErrors,
   validateDraft,
   type FieldErrors,
   type ServiceDraft,
@@ -38,6 +44,8 @@ export const MODEL_ICONS: Record<ServiceModel, typeof Users> = {
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60, 120];
 
 export function ServiceEditor({ serviceId }: { serviceId?: string }) {
+  // Lives above EditorForm, which remounts after each save (new revision), so "Save and continue" keeps its place.
+  const [tab, setTab] = useState<ServiceTab>('general');
   const tenant = useTenant();
   const rules = useAdminQuery<{ currency?: string }>(['booking-rules'], '/v1/admin/booking-rules', undefined, { enabled: !serviceId });
   const q = useAdminQuery<Service>(['services', serviceId], `/v1/admin/services/${serviceId}`, undefined, { enabled: !!serviceId });
@@ -45,7 +53,7 @@ export function ServiceEditor({ serviceId }: { serviceId?: string }) {
   if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
   if (serviceId && q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   const currency = tenant.data?.currency ?? rules.data?.currency ?? 'USD';
-  if (serviceId && q.data) return <EditorForm key={`${q.data.id}-${q.data.revision ?? ''}`} service={q.data} initial={draftFromService(q.data)} />;
+  if (serviceId && q.data) return <EditorForm key={`${q.data.id}-${q.data.revision ?? ''}`} service={q.data} initial={draftFromService(q.data)} tab={tab} setTab={setTab} />;
   return <CreateFlow currency={currency} />;
 }
 
@@ -53,7 +61,8 @@ function CreateFlow({ currency }: { currency: string }) {
   const t = useDT('dashboard.serviceEditor');
   const tm = useDT('dashboard.models');
   const [model, setModel] = useState<ServiceModel | null>(null);
-  if (model) return <EditorForm initial={defaultDraft(model, currency)} onChangeModel={() => setModel(null)} />;
+  const [tab, setTab] = useState<ServiceTab>('general');
+  if (model) return <EditorForm initial={defaultDraft(model, currency)} onChangeModel={() => setModel(null)} tab={tab} setTab={setTab} />;
   return (
     <>
       <PageHeader title={t('newTitle')} description={t('pickModel')} actions={<BackLink />} />
@@ -95,7 +104,21 @@ function BackLink() {
   );
 }
 
-function EditorForm({ service, initial, onChangeModel }: { service?: Service; initial: ServiceDraft; onChangeModel?: () => void }) {
+const CREATED_KEY = 'service-created';
+
+function EditorForm({
+  service,
+  initial,
+  onChangeModel,
+  tab,
+  setTab,
+}: {
+  service?: Service;
+  initial: ServiceDraft;
+  onChangeModel?: () => void;
+  tab: ServiceTab;
+  setTab: (t: ServiceTab) => void;
+}) {
   const t = useDT('dashboard.serviceEditor');
   const tm = useDT('dashboard.models');
   const router = useRouter();
@@ -103,16 +126,37 @@ function EditorForm({ service, initial, onChangeModel }: { service?: Service; in
   const { role } = useAuth();
   const editable = canManage(role);
   const [d, setD] = useState<ServiceDraft>(initial);
-  const [tab, setTab] = useState<ServiceTab>('general');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Create flow: steps the owner has finished with "Continue". */
+  const [completed, setCompleted] = useState<Set<ServiceTab>>(new Set());
+  const [justCreated] = useState(() => {
+    if (!service || typeof window === 'undefined') return false;
+    const hit = sessionStorage.getItem(CREATED_KEY) === service.id;
+    if (hit) sessionStorage.removeItem(CREATED_KEY);
+    return hit;
+  });
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const topRef = useRef<HTMLDivElement>(null);
   const mode = service ? 'patch' : 'create';
+  const creating = !service;
+  const dirty = JSON.stringify(d) !== JSON.stringify(initial);
+  const idx = SERVICE_TABS.indexOf(tab);
+  const nextTab = SERVICE_TABS[idx + 1];
+  const prevTab = SERVICE_TABS[idx - 1];
 
-  const create = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: '/v1/admin/services', method: 'POST', body }), { invalidate: [['services']] });
-  const patch = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: `/v1/admin/services/${service?.id}`, method: 'PATCH', body }), { invalidate: [['services']] });
-  const putLinks = useAdminMutation<{ id: string; links: ServiceLink[] }>(({ id, links }) => ({ path: `/v1/admin/services/${id}/resources`, method: 'PUT', body: { links } }), { invalidate: [['services']] });
+  const create = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: '/v1/admin/services', method: 'POST', body }), { invalidate: [['services'], ['restaurant']] });
+  const patch = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: `/v1/admin/services/${service?.id}`, method: 'PATCH', body }), { invalidate: [['services'], ['restaurant']] });
+  const putLinks = useAdminMutation<{ id: string; links: ServiceLink[] }>(({ id, links }) => ({ path: `/v1/admin/services/${id}/resources`, method: 'PUT', body: { links } }), { invalidate: [['services'], ['restaurant']] });
+
+  // Warn before leaving the page with unsaved edits (browser's own dialog).
+  useEffect(() => {
+    if (!dirty || !editable) return;
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onLeave);
+    return () => window.removeEventListener('beforeunload', onLeave);
+  }, [dirty, editable]);
 
   const set = <K extends keyof ServiceDraft>(k: K, v: ServiceDraft[K]) => {
     setD((s) => ({ ...s, [k]: v }));
@@ -120,7 +164,25 @@ function EditorForm({ service, initial, onChangeModel }: { service?: Service; in
   };
   const badTabs = errorTabs(errors);
 
-  const save = async () => {
+  const goTab = (x: ServiceTab) => {
+    setTab(x);
+    setFormError(null);
+    topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  /** Create flow: check only this step, mark it done and move to the next one. */
+  const continueStep = () => {
+    const errs = tabErrors(validateDraft(d, mode), tab);
+    if (Object.keys(errs).length) {
+      setErrors((e) => ({ ...e, ...errs }));
+      setFormError(t('fixStep'));
+      return;
+    }
+    setCompleted((c) => new Set(c).add(tab));
+    if (nextTab) goTab(nextTab);
+  };
+
+  const save = async (then?: ServiceTab) => {
     setFormError(null);
     const errs = validateDraft(d, mode);
     setErrors(errs);
@@ -140,7 +202,11 @@ function EditorForm({ service, initial, onChangeModel }: { service?: Service; in
         if (d.links.length || service) await putLinks.mutateAsync({ id, links: d.links.map((l) => ({ resourceId: l.resourceId, role: l.role })) });
       }
       toast.show(service ? t('saved', { name: d.name }) : t('created', { name: d.name }));
-      if (!service && id) router.replace(`/dashboard/services/${id}`);
+      if (!service && id) {
+        sessionStorage.setItem(CREATED_KEY, id);
+        setTab('general');
+        router.replace(`/dashboard/services/${id}`);
+      } else if (then) goTab(then);
     } catch (e) {
       if (isApiError(e, 'VALIDATION_ERROR')) {
         const fe = issuesToErrors(Object.entries(e.fieldErrors()).map(([path, message]) => ({ path, message })));
@@ -155,10 +221,9 @@ function EditorForm({ service, initial, onChangeModel }: { service?: Service; in
   };
 
   const onTabKey = (e: KeyboardEvent) => {
-    const i = SERVICE_TABS.indexOf(tab);
     let next: ServiceTab | null = null;
-    if (e.key === 'ArrowRight') next = SERVICE_TABS[(i + 1) % SERVICE_TABS.length]!;
-    if (e.key === 'ArrowLeft') next = SERVICE_TABS[(i - 1 + SERVICE_TABS.length) % SERVICE_TABS.length]!;
+    if (e.key === 'ArrowRight') next = SERVICE_TABS[(idx + 1) % SERVICE_TABS.length]!;
+    if (e.key === 'ArrowLeft') next = SERVICE_TABS[(idx - 1 + SERVICE_TABS.length) % SERVICE_TABS.length]!;
     if (e.key === 'Home') next = SERVICE_TABS[0];
     if (e.key === 'End') next = SERVICE_TABS[SERVICE_TABS.length - 1]!;
     if (next) {
@@ -169,8 +234,20 @@ function EditorForm({ service, initial, onChangeModel }: { service?: Service; in
   };
 
   const Icon = MODEL_ICONS[d.model];
+  const panel = (
+    <fieldset disabled={!editable} className="min-w-0">
+      {tab === 'general' && <GeneralTab d={d} set={set} errors={errors} onChangeModel={service ? undefined : onChangeModel} />}
+      {tab === 'availability' && <AvailabilityTab d={d} set={set} errors={errors} />}
+      {tab === 'pricing' && <PricingTab d={d} set={set} errors={errors} />}
+      {tab === 'resources' && <ResourcesTab d={d} set={set} errors={errors} />}
+      {tab === 'forms' && <IntakeBuilder value={d.intakeFields} onChange={(v) => set('intakeFields', v)} error={errors.intakeFields} disabled={!editable} />}
+      {tab === 'policies' && <PoliciesTab d={d} set={set} errors={errors} isEdit={!!service} />}
+    </fieldset>
+  );
+
   return (
     <>
+      <div ref={topRef} className="scroll-mt-24" />
       <PageHeader
         title={service ? service.name : t('newTitle')}
         description={
@@ -182,59 +259,164 @@ function EditorForm({ service, initial, onChangeModel }: { service?: Service; in
         }
         actions={<BackLink />}
       />
+      {justCreated && service && <CreatedNotice service={service} onResources={() => goTab('resources')} />}
       {formError && (
-        <Alert tone="danger" live className="mb-4">
+        <Alert tone="danger" live reveal className="mb-4">
           {formError}
         </Alert>
       )}
-      <div role="tablist" aria-label={t('tabsLabel')} className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-surface-muted p-1" onKeyDown={onTabKey}>
-        {SERVICE_TABS.map((x) => (
-          <button
-            key={x}
-            ref={(el) => {
-              tabRefs.current[x] = el;
-            }}
-            id={`tab-${x}`}
-            role="tab"
-            type="button"
-            aria-selected={tab === x}
-            aria-controls={`panel-${x}`}
-            tabIndex={tab === x ? 0 : -1}
-            onClick={() => setTab(x)}
-            className={cn('flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-4 text-sm font-medium', tab === x ? 'bg-surface shadow-sm' : 'text-ink-muted hover:text-ink')}
-          >
-            {t(`tabs.${x}`)}
-            {badTabs.has(x) && (
-              <span className="rounded-full bg-danger px-1.5 text-[11px] font-bold text-white">
-                !<span className="sr-only"> {t('tabHasErrors')}</span>
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-      <Card>
-        <CardBody>
-          <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
-          <fieldset disabled={!editable} className="min-w-0">
-            {tab === 'general' && <GeneralTab d={d} set={set} errors={errors} onChangeModel={service ? undefined : onChangeModel} />}
-            {tab === 'availability' && <AvailabilityTab d={d} set={set} errors={errors} />}
-            {tab === 'pricing' && <PricingTab d={d} set={set} errors={errors} />}
-            {tab === 'resources' && <ResourcesTab d={d} set={set} errors={errors} />}
-            {tab === 'forms' && <IntakeBuilder value={d.intakeFields} onChange={(v) => set('intakeFields', v)} error={errors.intakeFields} disabled={!editable} />}
-            {tab === 'policies' && <PoliciesTab d={d} set={set} errors={errors} isEdit={!!service} />}
-          </fieldset>
+      {creating ? (
+        <>
+          <StepProgress
+            label={t('stepsLabel')}
+            current={tab}
+            onSelect={(k) => goTab(k as ServiceTab)}
+            steps={SERVICE_TABS.map((x) => ({ key: x, label: t(`tabs.${x}`), done: completed.has(x) && !badTabs.has(x) }))}
+            className="mb-4"
+          />
+          <Card>
+            <CardHeader title={t(`stepTitle.${tab}`)} description={t(`stepBody.${tab}`)} />
+            <CardBody>{panel}</CardBody>
+          </Card>
+        </>
+      ) : (
+        <>
+          <div role="tablist" aria-label={t('tabsLabel')} className="mb-4 flex gap-1 overflow-x-auto rounded-xl bg-surface-muted p-1" onKeyDown={onTabKey}>
+            {SERVICE_TABS.map((x) => (
+              <button
+                key={x}
+                ref={(el) => {
+                  tabRefs.current[x] = el;
+                }}
+                id={`tab-${x}`}
+                role="tab"
+                type="button"
+                aria-selected={tab === x}
+                aria-controls={`panel-${x}`}
+                tabIndex={tab === x ? 0 : -1}
+                onClick={() => setTab(x)}
+                className={cn('flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-4 text-sm font-medium', tab === x ? 'bg-surface shadow-sm' : 'text-ink-muted hover:text-ink')}
+              >
+                {t(`tabs.${x}`)}
+                {badTabs.has(x) && (
+                  <span className="rounded-full bg-danger px-1.5 text-[11px] font-bold text-white">
+                    !<span className="sr-only"> {t('tabHasErrors')}</span>
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-        </CardBody>
-      </Card>
+          <Card>
+            <CardBody>
+              <div id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+                {panel}
+              </div>
+            </CardBody>
+          </Card>
+        </>
+      )}
       {editable && (
-        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex justify-end gap-2 border-t border-line bg-canvas/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
-          <Button size="lg" onClick={save} loading={saving}>
-            {!saving && <Save size={16} aria-hidden="true" />}
-            {service ? t('save') : t('create')}
-          </Button>
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 flex flex-wrap items-center gap-2 border-t border-line bg-canvas/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
+          {creating ? (
+            <>
+              {prevTab && (
+                <Button variant="ghost" onClick={() => goTab(prevTab)}>
+                  <ArrowLeft size={16} aria-hidden="true" />
+                  {t('previous')}
+                </Button>
+              )}
+              <p className="mr-auto hidden text-sm text-ink-muted sm:block">{nextTab ? t('createLater') : t('createReady')}</p>
+              {nextTab ? (
+                <Button size="lg" onClick={continueStep} className="ml-auto">
+                  {t('continueTo', { step: t(`tabs.${nextTab}`) })}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button size="lg" onClick={() => save()} loading={saving} className="ml-auto">
+                  {!saving && <Save size={16} aria-hidden="true" />}
+                  {t('create')}
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <p role="status" className={cn('mr-auto flex items-center gap-1.5 text-sm', dirty ? 'font-medium text-warning' : 'text-ink-muted')}>
+                {dirty ? <CircleDot size={14} aria-hidden="true" /> : <CheckCircle2 size={14} aria-hidden="true" className="text-success" />}
+                {dirty ? t('unsaved') : t('allSaved')}
+              </p>
+              {nextTab && (
+                <Button variant="secondary" onClick={() => (dirty ? save(nextTab) : goTab(nextTab))} disabled={saving}>
+                  {dirty ? t('saveNext', { step: t(`tabs.${nextTab}`) }) : t('goTo', { step: t(`tabs.${nextTab}`) })}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </Button>
+              )}
+              <Button size="lg" onClick={() => (dirty ? save() : toast.show(t('nothingToSave')))} loading={saving} inactive={!dirty}>
+                {!saving && <Save size={16} aria-hidden="true" />}
+                {t('save')}
+              </Button>
+            </>
+          )}
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Shown once right after a service is created: what happened, whether customers can book it yet,
+ * and the one thing still needed (link resources, schedule sessions, finish setup).
+ */
+function CreatedNotice({ service, onResources }: { service: Service; onResources: () => void }) {
+  const t = useDT('dashboard.serviceEditor');
+  const tenant = useTenant();
+  const draft = tenant.data?.status === 'DRAFT';
+  const needsSessions = service.model === 'CAPACITY_SESSION';
+  const needsResources = !needsSessions && !(service.links?.length ?? 0);
+  const hidden = !service.onlineBookable || !service.active;
+  const body = needsResources
+    ? t('createdNeedsResources')
+    : needsSessions
+      ? t('createdNeedsSessions')
+      : draft
+        ? t('createdBodyDraft')
+        : hidden
+          ? t('createdBodyHidden')
+          : t('createdBodyLive');
+  return (
+    <Alert
+      tone={needsResources || needsSessions ? 'info' : 'success'}
+      live
+      title={t('createdTitle', { name: service.name })}
+      className="mb-4"
+      action={
+        <div className="flex flex-wrap gap-2">
+          {needsResources && (
+            <Button size="sm" onClick={onResources}>
+              {t('linkResources')}
+              <ArrowRight size={14} aria-hidden="true" />
+            </Button>
+          )}
+          {needsSessions && (
+            <LinkButton href="/dashboard/sessions" size="sm">
+              {t('scheduleSessions')}
+              <ArrowRight size={14} aria-hidden="true" />
+            </LinkButton>
+          )}
+          {draft && !needsResources && !needsSessions && (
+            <LinkButton href="/dashboard/setup" size="sm">
+              {t('continueSetup')}
+              <ArrowRight size={14} aria-hidden="true" />
+            </LinkButton>
+          )}
+          <LinkButton href="/dashboard/services/new" variant="secondary" size="sm">
+            <Plus size={14} aria-hidden="true" />
+            {t('addAnother')}
+          </LinkButton>
+        </div>
+      }
+    >
+      {body}
+    </Alert>
   );
 }
 
@@ -450,25 +632,36 @@ function ResourcesTab({ d, set, errors }: TabProps) {
   const t = useDT('dashboard.serviceEditor');
   const tr = useDT('dashboard.resourceTypesPlural');
   const resources = useResources();
-  const [newRole, setNewRole] = useState('');
-  const [roleError, setRoleError] = useState<string | null>(null);
-  const roles = [...new Set([...d.links.map((l) => l.role), ...(d.links.length ? [] : [suggestedRoles(d.model)[0]!])])];
+  // Requirements added in this session that have nothing ticked yet (links only exist for ticked resources).
+  const [extra, setExtra] = useState<string[]>([]);
+  const [preset, setPreset] = useState<string>('');
+  const [custom, setCustom] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState<Record<string, boolean>>({});
+  const linked = [...new Set(d.links.map((l) => l.role))];
+  const roles = [...new Set([...linked, ...extra, ...(linked.length || extra.length ? [] : [suggestedRoles(d.model)[0]!])])];
   const list = resources.items.filter((r) => r.active || d.links.some((l) => l.resourceId === r.id));
-  const byType = RESOURCE_TYPES.map((ty) => ({ ty, items: list.filter((r) => r.type === ty) })).filter((g) => g.items.length);
+  const label = (role: string) => {
+    const k = requirementKey(role, d.model);
+    return k ? t(`requirement.${k}`) : humanizeRole(role);
+  };
 
   const toggle = (resourceId: string, role: string, on: boolean) => {
     const rest = d.links.filter((l) => !(l.resourceId === resourceId && l.role === role));
     set('links', on ? [...rest, { resourceId, role }] : rest);
   };
+  const removeRole = (role: string) => {
+    set('links', d.links.filter((l) => l.role !== role));
+    setExtra((x) => x.filter((r) => r !== role));
+  };
   const addRole = () => {
-    const r = newRole.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
-    if (!/^[a-z][a-z0-9_]{0,29}$/.test(r)) return setRoleError(t('roleInvalid'));
-    if (roles.includes(r)) return setRoleError(t('roleExists'));
-    setRoleError(null);
-    setNewRole('');
-    // A role exists once at least one resource is ticked; add the first resource as a start.
-    const first = list[0];
-    if (first) set('links', [...d.links, { resourceId: first.id, role: r }]);
+    const role = preset === 'custom' ? roleFromLabel(custom) : preset || null;
+    if (!role) return setAddError(preset === 'custom' ? t('requirementNameMissing') : t('requirementPick'));
+    if (roles.includes(role)) return setAddError(t('requirementExists', { name: label(role) }));
+    setAddError(null);
+    setExtra((x) => [...x, role]);
+    setPreset('');
+    setCustom('');
   };
 
   if (resources.isPending) return <Skeleton className="h-48" />;
@@ -481,46 +674,88 @@ function ResourcesTab({ d, set, errors }: TabProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-sm text-ink-muted">{t(`rolesIntro.${d.model}`)}</p>
+      <p className="text-sm text-ink-muted">{t(`needsIntro.${d.model}`)}</p>
       {errors.links && (
         <p role="alert" className="text-sm font-medium text-danger">
           {errors.links}
         </p>
       )}
       {d.links.length === 0 && d.model !== 'CAPACITY_SESSION' && <Alert tone="warning">{t('noLinksWarning')}</Alert>}
-      {roles.map((role) => (
-        <fieldset key={role} className="rounded-2xl border border-line p-4">
-          <legend className="px-1 text-sm font-semibold">{t('roleLegend', { role })}</legend>
-          <div className="flex flex-col gap-3">
-            {byType.map((g) => (
-              <div key={g.ty}>
-                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{tr(g.ty)}</p>
-                <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {g.items.map((r) => (
-                    <Checkbox
-                      key={r.id}
-                      label={r.active ? r.name : `${r.name} (${t('inactive')})`}
-                      checked={d.links.some((l) => l.resourceId === r.id && l.role === role)}
-                      onChange={(e) => toggle(r.id, role, e.target.checked)}
-                    />
-                  ))}
-                </div>
+      {roles.map((role) => {
+        const pref = requirementType(role, d.links.map((l) => ({ role: l.role, resourceType: l.resourceType ?? list.find((r) => r.id === l.resourceId)?.type })));
+        const ticked = d.links.filter((l) => l.role === role).length;
+        const matching = pref ? list.filter((r) => r.type === pref) : list;
+        const others = pref ? list.filter((r) => r.type !== pref) : [];
+        const otherTicked = others.some((r) => d.links.some((l) => l.resourceId === r.id && l.role === role));
+        const expanded = showAll[role] || otherTicked || matching.length === 0;
+        const visible = expanded ? list : matching;
+        const byType = RESOURCE_TYPES.map((ty) => ({ ty, items: visible.filter((r) => r.type === ty) })).filter((g) => g.items.length);
+        return (
+          <fieldset key={role} className="min-w-0 rounded-2xl border border-line p-4">
+            <legend className="sr-only">{t('requirementLegend', { name: label(role) })}</legend>
+            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-semibold" aria-hidden="true">
+                  {label(role)}
+                </p>
+                <p className="text-sm text-ink-muted">{t(d.model === 'RESOURCE_WINDOW' ? 'requirementRuleUnits' : 'requirementRule', { name: label(role).toLowerCase() })}</p>
               </div>
+              <div className="flex items-center gap-2">
+                <Badge tone={ticked ? 'success' : 'warning'}>{t('requirementTicked', { count: ticked })}</Badge>
+                {roles.length > 1 && (
+                  <Button variant="ghost" size="sm" className="min-h-11" onClick={() => removeRole(role)} aria-label={t('requirementRemoveLabel', { name: label(role) })}>
+                    {t('requirementRemove')}
+                  </Button>
+                )}
+              </div>
+            </div>
+            {ticked === 0 && extra.includes(role) && <p className="mb-2 text-sm text-warning">{t('requirementEmpty')}</p>}
+            <div className="flex flex-col gap-3">
+              {byType.map((g) => (
+                <div key={g.ty}>
+                  <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{tr(g.ty)}</p>
+                  <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {g.items.map((r) => (
+                      <Checkbox
+                        key={r.id}
+                        label={r.active ? r.name : `${r.name} (${t('inactive')})`}
+                        checked={d.links.some((l) => l.resourceId === r.id && l.role === role)}
+                        onChange={(e) => toggle(r.id, role, e.target.checked)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {pref && others.length > 0 && !otherTicked && matching.length > 0 && (
+                <button type="button" onClick={() => setShowAll((s) => ({ ...s, [role]: !expanded }))} aria-expanded={expanded} className="min-h-11 self-start text-sm font-medium text-brand underline-offset-2 hover:underline">
+                  {expanded ? t('requirementShowMatching', { type: tr(pref).toLowerCase() }) : t('requirementShowAll')}
+                </button>
+              )}
+            </div>
+          </fieldset>
+        );
+      })}
+      <div className="rounded-2xl border border-dashed border-line-strong p-4">
+        <p className="font-medium">{t('requirementAddTitle')}</p>
+        <p className="mb-3 text-sm text-ink-muted">{t('requirementAddBody')}</p>
+        <div className="flex flex-wrap items-start gap-2">
+          <Select label={t('requirementAddLabel')} value={preset} onChange={(e) => (setPreset(e.target.value), setAddError(null))} wrapperClassName="w-56" error={preset !== 'custom' ? addError ?? undefined : undefined}>
+            <option value="">{t('requirementChoose')}</option>
+            {REQUIREMENT_PRESETS.filter((p) => !roles.includes(p)).map((p) => (
+              <option key={p} value={p}>
+                {t(`requirement.${p}`)}
+              </option>
             ))}
-          </div>
-        </fieldset>
-      ))}
-      <div className="flex flex-wrap items-end gap-2">
-        <Input label={t('addRole')} hint={t('addRoleHint', { examples: suggestedRoles(d.model).join(', ') })} value={newRole} onChange={(e) => setNewRole(e.target.value)} error={roleError ?? undefined} list="role-suggestions" wrapperClassName="w-64" />
-        <datalist id="role-suggestions">
-          {suggestedRoles(d.model).map((r) => (
-            <option key={r} value={r} />
-          ))}
-        </datalist>
-        <Button variant="secondary" onClick={addRole} className="mb-[22px]">
-          <Plus size={16} aria-hidden="true" />
-          {t('addRoleCta')}
-        </Button>
+            <option value="custom">{t('requirementCustom')}</option>
+          </Select>
+          {preset === 'custom' && (
+            <Input label={t('requirementName')} hint={t('requirementNameHint')} value={custom} maxLength={40} onChange={(e) => (setCustom(e.target.value), setAddError(null))} error={addError ?? undefined} wrapperClassName="w-56" />
+          )}
+          <Button variant="secondary" onClick={addRole} className="mt-[26px]">
+            <Plus size={16} aria-hidden="true" />
+            {t('requirementAdd')}
+          </Button>
+        </div>
       </div>
     </div>
   );

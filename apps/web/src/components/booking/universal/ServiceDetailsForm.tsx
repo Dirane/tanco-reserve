@@ -121,7 +121,7 @@ export function ServiceDetailsForm({
         {t('heading')}
       </h2>
       {formError && (
-        <Alert tone="danger" live>
+        <Alert tone="danger" live reveal>
           {formError}
         </Alert>
       )}

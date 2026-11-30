@@ -34,7 +34,7 @@ jobs:
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: PGSUPERUSER=postgres DB_NAME=tanco bash scripts/db-setup.sh
-      - run: pnpm --filter @tanco/shared build
+      - run: pnpm --filter @tanco/shared --filter @tanco/sdk build
       - run: pnpm --filter @tanco/api db:generate
       - run: pnpm -r typecheck
       - run: pnpm -r lint
@@ -64,7 +64,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: PGSUPERUSER=postgres DB_NAME=tanco bash scripts/db-setup.sh
       - run: cp apps/api/.env.example apps/api/.env
-      - run: pnpm --filter @tanco/shared build && pnpm --filter @tanco/api db:generate && pnpm db:migrate && pnpm db:seed
+      - run: pnpm --filter @tanco/shared --filter @tanco/sdk build && pnpm --filter @tanco/api db:generate && pnpm db:migrate && pnpm db:seed
       - run: pnpm --filter @tanco/api build && pnpm --filter @tanco/web build
       - run: pnpm --filter @tanco/web exec playwright install --with-deps chromium
       - name: Start API, worker and web

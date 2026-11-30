@@ -27,6 +27,8 @@ export interface SessionResponse {
   memberships: MembershipView[];
   /** Invited users sign in with a temporary password and must set their own first. */
   mustChangePassword: boolean;
+  /** Tanco operator: may open the platform console (/platform). */
+  platformAdmin: boolean;
 }
 
 /** AuthGuard view of the caller: the public AuthUser plus flags the guard enforces. */
@@ -251,14 +253,20 @@ export class AuthService {
     }));
   }
 
-  private async session(user: { id: string; email: string; name: string; mustChangePassword?: boolean }): Promise<SessionResponse> {
+  private async session(user: { id: string; email: string; name: string; mustChangePassword?: boolean; isPlatformAdmin?: boolean }): Promise<SessionResponse> {
     const accessToken = await this.provider.issueToken(user);
     return {
       accessToken,
       user: { id: user.id, email: user.email, name: user.name },
       memberships: await this.memberships(user.id),
       mustChangePassword: user.mustChangePassword ?? false,
+      platformAdmin: user.isPlatformAdmin ?? false,
     };
+  }
+
+  async isPlatformAdmin(userId: string) {
+    const u = await this.prisma.system.user.findUnique({ where: { id: userId }, select: { isPlatformAdmin: true } });
+    return !!u?.isPlatformAdmin;
   }
 
   private hashCode(challengeId: string, code: string) {

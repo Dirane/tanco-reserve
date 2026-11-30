@@ -27,6 +27,7 @@ export class TenantResolver {
 
   check(r: Restaurant, caller: PublicCaller): Restaurant {
     if (caller.publicKey !== undefined && !safeEqual(caller.publicKey, r.publicKey)) throw Errors.notFound('Restaurant');
+    if (r.status === 'SUSPENDED') throw Errors.tenantDisabled();
     assertOriginAllowed(r, caller.origin);
     return r;
   }

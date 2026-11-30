@@ -120,27 +120,31 @@ enum NotificationStatus {
 }
 
 model Restaurant {
-  id              String           @id @default(cuid())
-  slug            String           @unique
+  id              String            @id @default(cuid())
+  slug            String            @unique
   name            String
   description     String?
   address         String?
   phone           String?
   email           String?
-  timeZone        String           @default("America/Chicago")
-  status          RestaurantStatus @default(DRAFT)
+  timeZone        String            @default("America/Chicago")
+  status          RestaurantStatus  @default(DRAFT)
+  /// Set by the platform control plane; cleared on reactivation (status goes back to suspendedFrom).
+  suspendedAt     DateTime?         @db.Timestamptz(3)
+  suspendedReason String?
+  suspendedFrom   RestaurantStatus?
   templateVersion String?
-  industry        String           @default("restaurant")
-  publicKey       String           @unique
-  allowedOrigins  String[]         @default([])
-  accentColor     String           @default("#0F766E")
+  industry        String            @default("restaurant")
+  publicKey       String            @unique
+  allowedOrigins  String[]          @default([])
+  accentColor     String            @default("#0F766E")
   logoUrl         String?
   /// Public links for the booking page header (https only). instagram is a handle without "@".
   menuUrl         String?
   websiteUrl      String?
   instagram       String?
-  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
   memberships     Membership[]
   areas           Area[]
   tables          DiningTable[]
@@ -160,6 +164,8 @@ model User {
   passwordHash       String?
   externalId         String?      @unique // subject from the OIDC provider (Auth0) when live
   mfaEnabled         Boolean      @default(false)
+  /// Tanco staff with access to the platform control plane (/v1/platform). Requires mfaEnabled.
+  isPlatformAdmin    Boolean      @default(false)
   mustChangePassword Boolean      @default(false)
   failedLogins       Int          @default(0)
   lockedUntil        DateTime?    @db.Timestamptz(3)

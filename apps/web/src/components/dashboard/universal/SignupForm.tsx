@@ -102,14 +102,28 @@ export function SignupForm() {
     </>
   );
 
+  const asideCompact = (
+    <>
+      <p className="font-display text-xl font-semibold leading-snug sm:text-2xl">{t('asideTitle')}</p>
+      <ul className="mt-3 flex flex-col gap-1.5 text-[15px] text-white/85 sm:flex-row sm:flex-wrap sm:gap-x-5">
+        {[t('asidePoint1'), t('asidePoint3')].map((x) => (
+          <li key={x} className="flex items-center gap-2">
+            <Check size={16} aria-hidden="true" className="shrink-0" />
+            {x}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+
   return (
-    <AuthLayout wide aside={aside} backLabel={ts('backHome')} switchPrompt={t('haveAccount')} switchLabel={t('signIn')} switchHref="/login">
+    <AuthLayout wide aside={aside} asideCompact={asideCompact} backLabel={ts('backHome')} switchPrompt={t('haveAccount')} switchLabel={t('signIn')} switchHref="/login">
       <p className="text-[15px] font-semibold text-brand">{t('eyebrow')}</p>
       <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{t('title')}</h1>
       <p className="mt-2 text-lg text-ink-muted">{t('subtitle')}</p>
       <form noValidate onSubmit={submit} className="mt-8 flex flex-col gap-6">
         {formError && (
-          <Alert tone="danger" live>
+          <Alert tone="danger" live reveal>
             {formError}
           </Alert>
         )}

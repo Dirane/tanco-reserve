@@ -37,7 +37,7 @@ describe('deposits and payment webhooks', () => {
     const b = await http
       .post('/v1/public/bookings')
       .send({ hold_token: h.body.hold_token, guest, policy_accepted: true, consent_version: '2026-11-v1' })
-      .expect(201);
+      .expect(202); // PAYMENT_PENDING: accepted, final once the payment webhook confirms it
     const sessionId = String(b.body.checkout_url).split('/').pop()!;
     return { body: b.body, sessionId };
   }

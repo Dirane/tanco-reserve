@@ -173,4 +173,39 @@ describe('admin: staff bookings', () => {
     await http().post('/v1/admin/bookings').set(auth(host)).set('Idempotency-Key', 'k-123').send({ ...body, partySize: 3 }).expect(422);
     expect(await asTenant(fx.restaurant.id, (tx) => tx.reservation.count())).toBe(1);
   });
+
+  it('search mode (spec §16): date range, text search, cursor pagination with no gaps or repeats', async () => {
+    const d1 = localDate(2);
+    const d2 = localDate(4);
+    const made: { id: string; reference: string }[] = [];
+    for (const [d, t, name] of [[d1, '18:00', 'Ana Silva'], [d1, '19:00', 'Ben Okafor'], [d1, '20:00', 'Cara Silva'], [d2, '18:00', 'Dan Moss'], [d2, '19:00', 'Eve Silva']] as const) {
+      const r = await book({ start: localInstant(d, t), partySize: 2, guest: { name, email: `${name.split(' ')[0]!.toLowerCase()}@example.com` } }).expect(201);
+      made.push({ id: r.body.id, reference: r.body.reference });
+    }
+    // Page through everything two at a time.
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const r = await http().get('/v1/admin/bookings').query({ from: d1, to: d2, limit: 2, ...(cursor ? { cursor } : {}) }).set(auth(host)).expect(200);
+      expect(r.body.items.length).toBeLessThanOrEqual(2);
+      seen.push(...r.body.items.map((b: { id: string }) => b.id));
+      cursor = r.body.nextCursor ?? undefined;
+      if (!cursor) break;
+    }
+    expect(seen).toEqual(made.map((m) => m.id));
+
+    const silva = await http().get('/v1/admin/bookings').query({ q: 'silva', from: d1 }).set(auth(host)).expect(200);
+    expect(silva.body.items.map((b: { guest: { name: string } }) => b.guest.name)).toEqual(['Ana Silva', 'Cara Silva', 'Eve Silva']);
+    expect(silva.body.nextCursor).toBeNull();
+    const byRef = await http().get('/v1/admin/bookings').query({ q: made[3]!.reference }).set(auth(host)).expect(200);
+    expect(byRef.body.items.map((b: { id: string }) => b.id)).toEqual([made[3]!.id]);
+
+    // The one-day list keeps its original shape (date + summary) when no search parameter is given.
+    const day = await http().get('/v1/admin/bookings').query({ date: d1 }).set(auth(host)).expect(200);
+    expect(day.body).toMatchObject({ date: d1, summary: { bookings: 3 } });
+
+    const bad = await http().get('/v1/admin/bookings').query({ cursor: 'not-a-cursor' }).set(auth(host)).expect(400);
+    expect(bad.body.error.code).toBe('VALIDATION_ERROR');
+    await http().get('/v1/admin/bookings').query({ limit: 500 }).set(auth(host)).expect(400);
+  });
 });

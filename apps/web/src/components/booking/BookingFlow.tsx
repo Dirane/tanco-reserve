@@ -1,4 +1,5 @@
 'use client';
+import { BusinessUnavailable, isBusinessUnavailable } from './BusinessUnavailable';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -24,6 +25,7 @@ export function BookingFlow({ slug }: { slug: string }) {
 
   if (catalog.isPending) return <PageSpinner label={t('loading')} />;
   if (catalog.isError) {
+    if (isBusinessUnavailable(catalog.error)) return <BusinessUnavailable />;
     if (isApiError(catalog.error, 'NOT_FOUND')) {
       return <EmptyState icon={Store} title={t('notFoundTitle')} description={t('notFoundBody')} action={<LinkButton href="/" variant="secondary">{t('backHome')}</LinkButton>} />;
     }
