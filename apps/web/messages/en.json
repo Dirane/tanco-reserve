@@ -682,7 +682,9 @@
     },
     "emailFrame": "Email: {subject}",
     "signatureValid": "Signature verified",
-    "signatureInvalid": "Signature invalid"
+    "signatureInvalid": "Signature invalid",
+    "attachments": "Attachments",
+    "download": "Download {name}"
   },
   "landing": {
     "eyebrow": "Online booking for every kind of business",
@@ -1083,5 +1085,27 @@
     "hoursLocation": "Hours and location",
     "location": "Location",
     "mapTitle": "Map showing {address}"
+  },
+  "password": {
+    "strength": "Strength: {level}",
+    "level": {
+      "tooShort": "Too short",
+      "weak": "Weak",
+      "good": "Good",
+      "strong": "Strong",
+      "veryStrong": "Very strong"
+    },
+    "ruleLength": "At least {min} characters ({count} so far)",
+    "ruleTooLong": "No more than {max} characters",
+    "ruleGuess": "Not a common or easy-to-guess password",
+    "rulePersonal": "Doesn't use your name, email or business name",
+    "issue": {
+      "common": "Too common: attackers try this kind of password first",
+      "repetitive": "Avoid repeated characters or patterns",
+      "sequence": "Avoid sequences like abcd, 1234 or qwerty"
+    },
+    "met": "done",
+    "notMet": "not yet",
+    "tip": "Tip: a short sentence or three or four unrelated words is easy to remember and hard to guess. Spaces and any language are fine. No symbols, numbers or capitals are required, and you won't be asked to change it on a schedule."
   }
 }

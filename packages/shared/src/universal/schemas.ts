@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newPasswordSchema, refineNewPassword } from '../password';
 import {
   BOOKING_SOURCES,
   EVENT_TYPES,
@@ -349,7 +350,10 @@ export const patchWebhookEndpointSchema = z.object({
 
 export const memberRoleSchema = z.object({ role: z.enum(ROLES) });
 
-/** Password policy (OWASP ASVS 5 §6.2: length over composition, 10+ chars, max 200). */
+/** Password policy: see ../password.ts (NIST SP 800-63B-4, OWASP ASVS 5 §6.2). Name/email checks run in the API. */
 export const passwordChangeSchema = z
-  .object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().min(10, 'Use at least 10 characters').max(200) })
-  .refine((p) => p.currentPassword !== p.newPassword, { message: 'Choose a different password', path: ['newPassword'] });
+  .object({ currentPassword: z.string().min(1).max(200), newPassword: newPasswordSchema })
+  .superRefine((p, ctx) => {
+    if (p.currentPassword === p.newPassword) ctx.addIssue({ code: 'custom', message: 'Choose a different password', path: ['newPassword'] });
+    else refineNewPassword(p.newPassword, ctx, ['newPassword']);
+  });

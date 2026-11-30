@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useId, useState, type FormEvent } from 'react';
-import { INDUSTRIES, signupSchema, type Industry } from '@tanco/shared';
+import { checkPassword, INDUSTRIES, signupSchema, type Industry } from '@tanco/shared';
 import { apiFetch, isApiError } from '@/lib/api';
 import type { LoginResponse } from '@/lib/types';
 import { Check, Info } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Input, PasswordInput, Select, cn } from '@/components/ui';
+import { Alert, Button, Input, PasswordInput, PasswordStrength, Select, cn } from '@/components/ui';
 import { AuthLayout } from '@/components/marketing/AuthLayout';
 import { SubmitReadiness } from '@/components/booking/SubmitReadiness';
 import { useDT } from './i18n';
@@ -76,7 +76,7 @@ export function SignupForm() {
     !v.industry && t('needIndustry'),
     !v.ownerName.trim() && t('needName'),
     !v.email.trim() && t('needEmail'),
-    v.password.length < 10 && t('needPassword'),
+    !checkPassword(v.password, [v.email, v.ownerName, v.businessName]).ok && t('needPassword'),
   ].filter((x): x is string => !!x);
 
   const aside = (
@@ -195,9 +195,9 @@ export function SignupForm() {
             value={v.password}
             onChange={(e) => set('password', e.target.value)}
             error={errors.password || undefined}
-            hint={t('passwordHint')}
             showLabel={tl('showPassword')}
             hideLabel={tl('hidePassword')}
+            feedback={<PasswordStrength password={v.password} context={[v.email, v.ownerName, v.businessName]} />}
           />
         </section>
         <p className="flex items-start gap-3 rounded-xl bg-info-soft px-4 py-3 text-[15px] text-info">

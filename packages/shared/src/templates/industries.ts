@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { newPasswordSchema, refineNewPassword } from '../password';
 import { INDUSTRIES, type Industry, type ServiceModel } from '../constants';
 import type { createResourceSchema, createServiceSchema } from '../universal/schemas';
 import { restaurantTemplateV1 } from './restaurant.v1';
@@ -770,7 +771,7 @@ export function slugify(name: string): string {
   return RESERVED_SLUGS.includes(base) ? `${base}-co` : base;
 }
 
-/** POST /v1/auth/signup. Password policy matches passwordChangeSchema.newPassword (ASVS: 10+ chars). */
+/** POST /v1/auth/signup. Password policy: ../password.ts (the email, name and business name may not make up the password). */
 export const signupSchema = z.object({
   businessName: z.string().trim().min(2).max(120),
   industry: z.enum(INDUSTRIES),
@@ -778,6 +779,6 @@ export const signupSchema = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/, 'ISO 4217 code like USD'),
   ownerName: z.string().trim().min(1).max(120),
   email: z.email().max(254),
-  password: z.string().min(10, 'Use at least 10 characters').max(200),
-});
+  password: newPasswordSchema,
+}).superRefine((v, ctx) => refineNewPassword(v.password, ctx, ['password'], [v.email, v.ownerName, v.businessName]));
 export type SignupInput = z.infer<typeof signupSchema>;

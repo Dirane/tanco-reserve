@@ -61,10 +61,22 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
       const b = await signup().expect(201);
       expect(b.body.memberships[0].slug).toBe('luxe-hair-studio-2');
       expect((await signup({ password: 'short' }).expect(400)).body.error.code).toBe('VALIDATION_ERROR');
+      // Password policy (NIST SP 800-63B-4): blocklisted and personal passwords are refused with a field error.
+      const common = (await signup({ password: 'password1234567' }).expect(400)).body.error.details.issues;
+      expect(common[0]).toMatchObject({ path: 'password', message: expect.stringMatching(/common password/) });
+      const personal = (await signup({ password: 'LuxeHairStudio2026' }).expect(400)).body.error.details.issues;
+      expect(personal[0]).toMatchObject({ path: 'password', message: expect.stringMatching(/name, email or business/) });
       expect((await signup({ timeZone: 'Mars/Olympus' }).expect(400)).body.error.details.issues[0].path).toBe('timeZone');
       await signup({ industry: 'casino' }).expect(400);
       await signup({ currency: 'dollars' }).expect(400);
       await signup({ email: 'not-an-email' }).expect(400);
+    });
+
+    it('normalises Unicode passwords (NFKC), so the same passphrase typed differently still signs in', async () => {
+      const composed = 'café au lait près du marché';
+      const r = await signup({ password: composed }).expect(201);
+      const email = r.body.user.email as string;
+      await http().post('/v1/auth/login').send({ email, password: composed.normalize('NFD') }).expect(200);
     });
 
     it('duplicate email -> generic 422, nothing created', async () => {

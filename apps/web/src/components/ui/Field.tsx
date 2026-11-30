@@ -187,8 +187,8 @@ export const Checkbox = forwardRef<
 /** Password input with a show/hide toggle (labels passed in so the component stays translation-agnostic). */
 export const PasswordInput = forwardRef<
   HTMLInputElement,
-  Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & Common & { showLabel: string; hideLabel: string }
->(function PasswordInput({ label, hint, error, optional, wrapperClassName, className, id: idProp, showLabel, hideLabel, ...rest }, ref) {
+  Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & Common & { showLabel: string; hideLabel: string; /** Live feedback under the field (e.g. PasswordStrength); stays visible with an error. */ feedback?: ReactNode }
+>(function PasswordInput({ label, hint, error, optional, wrapperClassName, className, id: idProp, showLabel, hideLabel, feedback, ...rest }, ref) {
   const auto = useId();
   const id = idProp ?? auto;
   const [shown, setShown] = useState(false);
@@ -200,7 +200,7 @@ export const PasswordInput = forwardRef<
           id={id}
           type={shown ? 'text' : 'password'}
           aria-invalid={error ? true : undefined}
-          aria-describedby={describedBy(id, hint, error)}
+          aria-describedby={[describedBy(id, hint, error), feedback ? `${id}-feedback` : null].filter(Boolean).join(' ') || undefined}
           className={cn(control, 'pr-12', borderFor(error), className)}
           {...rest}
         />
@@ -215,6 +215,7 @@ export const PasswordInput = forwardRef<
           {shown ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
         </button>
       </div>
+      {feedback && <div id={`${id}-feedback`}>{feedback}</div>}
     </FieldShell>
   );
 });

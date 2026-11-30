@@ -189,7 +189,18 @@ Set the mode and keys in `apps/api/.env`, then restart the API and worker.
 | SMS (Twilio) | `SMS_MODE=twilio` | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` |
 | Google Calendar | `CALENDAR_MODE=google` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` |
 | Staff sign-in (OIDC, e.g. Auth0) | `AUTH_MODE=oidc` | `OIDC_ISSUER`, `OIDC_AUDIENCE` |
+| Breached-password check | `PASSWORD_BREACH_CHECK=pwned` | none (free Pwned Passwords range API; only a 5-character hash prefix leaves the server, fails open) |
 | Maps on booking pages | (web) | `NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY` in `apps/web/.env.local`, restricted to the Maps Embed API and your domains |
+
+### Password policy
+
+Follows NIST SP 800-63B-4 and OWASP ASVS 5, defined once in `packages/shared/src/password.ts` and enforced by the API
+(sign-up, password change) with the same live checklist in the web forms:
+- at least 15 characters, up to 64 (and 72 bytes, the bcrypt limit); spaces and any language allowed, NFKC-normalised;
+- no composition rules (no forced symbols, digits or capitals) and no scheduled password expiry;
+- rejects common, repetitive and sequential passwords, and passwords made of the user's name, email or business name;
+- optionally rejects passwords found in data breaches (`PASSWORD_BREACH_CHECK=pwned`);
+- bcrypt hashing, login lockout after repeated failures, rate limits, optional MFA (required for Tanco operators).
 
 With `NODE_ENV=production` the API refuses to start with simulated sign-in or payments, a `JWT_SECRET`
 shorter than 48 characters, or non-https origins.

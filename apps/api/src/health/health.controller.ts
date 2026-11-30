@@ -26,6 +26,7 @@ export class HealthController {
         email: e.EMAIL_MODE,
         sms: e.SMS_MODE,
         calendar: e.CALENDAR_MODE,
+        passwordBreachCheck: e.PASSWORD_BREACH_CHECK,
       },
     };
   }

@@ -7,6 +7,12 @@ test('CAPACITY_SESSION: week view with seats meter → book 2 spots → manage �
   await expect(page.getByRole('heading', { level: 2, name: service.name })).toBeVisible();
   if (service.max_quantity > 1) await page.getByRole('button', { name: 'Increase How many spots?' }).click();
 
+  // Book next week or later: a class later today can be inside the online-cancellation cutoff, which would
+  // (correctly) disable "Cancel booking" and make this test depend on the time of day. Sundays skip two weeks.
+  for (let i = 0; i < (new Date().getDay() === 0 ? 2 : 1); i++) {
+    await page.getByRole('button', { name: 'Next week' }).first().click();
+    await page.waitForLoadState('networkidle');
+  }
   // Page forward until a week has a bookable class.
   const select = page.getByRole('button', { name: /^Select / }).and(page.locator(':not([disabled])'));
   for (let i = 0; i < 4 && !(await select.first().isVisible().catch(() => false)); i++) {

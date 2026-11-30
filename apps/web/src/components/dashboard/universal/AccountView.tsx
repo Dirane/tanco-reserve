@@ -3,10 +3,11 @@ import { useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
-import { passwordChangeSchema } from '@tanco/shared';
+import { checkPassword, passwordChangeSchema } from '@tanco/shared';
+import { useTranslations } from 'next-intl';
 import { apiFetch, isApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { Alert, Button, Card, CardBody, CardHeader, Input, useToast } from '@/components/ui';
+import { Alert, Button, Card, CardBody, CardHeader, Input, PasswordInput, PasswordStrength, useToast } from '@/components/ui';
 import { PageHeader } from '../PageHeader';
 import { mustChangePassword, useMe } from './hooks';
 import { useDT } from './i18n';
@@ -14,6 +15,7 @@ import { useDT } from './i18n';
 export function AccountView() {
   const t = useDT('dashboard.account');
   const tp = useDT('dashboard.pages.account');
+  const tl = useTranslations('login');
   const sp = useSearchParams();
   const router = useRouter();
   const toast = useToast();
@@ -25,12 +27,14 @@ export function AccountView() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const context = [session?.user.email, session?.user.name];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
     const parsed = passwordChangeSchema.safeParse({ currentPassword: v.currentPassword, newPassword: v.newPassword });
     if (!parsed.success) for (const i of parsed.error.issues) errs[String(i.path[0])] ??= i.path[0] === 'currentPassword' ? t('currentRequired') : i.message;
+    if (!errs.newPassword && !checkPassword(v.newPassword, context).ok) errs.newPassword = t('notPassing');
     if (v.confirm !== v.newPassword) errs.confirm = t('mismatch');
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -87,7 +91,17 @@ export function AccountView() {
               )}
               <input type="text" name="username" autoComplete="username" value={session?.user.email ?? ''} readOnly hidden />
               <Input label={t('current')} type="password" autoComplete="current-password" value={v.currentPassword} onChange={(e) => setV({ ...v, currentPassword: e.target.value })} error={errors.currentPassword} />
-              <Input label={t('new')} type="password" autoComplete="new-password" value={v.newPassword} onChange={(e) => setV({ ...v, newPassword: e.target.value })} error={errors.newPassword} hint={t('newHint')} />
+              <PasswordInput
+                label={t('new')}
+                autoComplete="new-password"
+                value={v.newPassword}
+                onChange={(e) => setV({ ...v, newPassword: e.target.value })}
+                error={errors.newPassword}
+                hint={t('newHint')}
+                showLabel={tl('showPassword')}
+                hideLabel={tl('hidePassword')}
+                feedback={<PasswordStrength password={v.newPassword} context={context} />}
+              />
               <Input label={t('confirm')} type="password" autoComplete="new-password" value={v.confirm} onChange={(e) => setV({ ...v, confirm: e.target.value })} error={errors.confirm} />
               <Button type="submit" loading={busy}>
                 {!busy && <ShieldAlert size={16} aria-hidden="true" />}

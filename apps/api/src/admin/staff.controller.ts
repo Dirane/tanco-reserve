@@ -209,7 +209,7 @@ export class StaffController {
   @Roles('OWNER')
   async invite(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(inviteMemberSchema, body);
-    const tempPassword = randomToken(9);
+    const tempPassword = randomToken(12);
     const result = await this.prisma.tenantTx(t.restaurantId, async (tx) => {
       let user = await tx.user.findUnique({ where: { email: input.email } });
       const isNew = !user;

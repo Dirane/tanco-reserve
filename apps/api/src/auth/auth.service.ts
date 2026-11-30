@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Prisma, type User } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'node:crypto';
-import { restaurantTemplateV1, slugify, type SignupInput } from '@tanco/shared';
+import { checkPassword, normalizePassword, PASSWORD_ISSUE_MESSAGES, restaurantTemplateV1, slugify, type SignupInput } from '@tanco/shared';
 import { PrismaService } from '../db/prisma.service';
 import { Errors } from '../common/errors';
 import { randomToken, safeEqual, sha256 } from '../common/crypto';
@@ -11,6 +11,7 @@ import { assertZone, isUniqueViolation } from '../admin/admin.util';
 import { EMAIL_SENDER, type EmailSender } from '../integrations/ports';
 import { AUTH_PROVIDER, type AuthProvider, type VerifiedIdentity } from './auth-provider';
 import type { AuthUser, MembershipDetail, MembershipView } from './types';
+import { isBreachedPassword } from './breached-password';
 
 export const MFA_TTL_MS = 5 * 60 * 1000;
 export const MFA_MAX_ATTEMPTS = 5;
@@ -61,7 +62,7 @@ export class AuthService {
     this.requireSimulated();
     const user = await this.prisma.system.user.findUnique({ where: { email } });
     // Always run one bcrypt compare (unknown email, locked account, wrong password take the same time).
-    const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+    const ok = await bcrypt.compare(normalizePassword(password), user?.passwordHash ?? DUMMY_HASH);
     const now = new Date();
     if (user?.lockedUntil && user.lockedUntil > now) throw Errors.accountLocked(Math.ceil((user.lockedUntil.getTime() - now.getTime()) / 1000));
     if (!user || !user.passwordHash || !ok) {
@@ -131,8 +132,9 @@ export class AuthService {
   async signup(input: SignupInput): Promise<SessionResponse> {
     this.requireSimulated();
     assertZone(input.timeZone);
+    await this.assertNotBreached(input.password, 'password');
     // Hash first: the duplicate-email path costs the same as a successful signup.
-    const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
+    const passwordHash = await bcrypt.hash(normalizePassword(input.password), BCRYPT_ROUNDS);
     const db = this.prisma.system;
     if (await db.user.findUnique({ where: { email: input.email }, select: { id: true } })) throw Errors.policy(SIGNUP_REFUSED);
 
@@ -180,15 +182,24 @@ export class AuthService {
   }
 
   /** Change the caller's own password (also clears mustChangePassword). */
+  private async assertNotBreached(password: string, path: string) {
+    if (env().PASSWORD_BREACH_CHECK !== 'pwned') return;
+    if (await isBreachedPassword(normalizePassword(password)))
+      throw Errors.validation([{ path, message: PASSWORD_ISSUE_MESSAGES.breached }]);
+  }
+
   async changePassword(userId: string, currentPassword: string, newPassword: string) {
     this.requireSimulated();
     const db = this.prisma.system;
     const user = await db.user.findUnique({ where: { id: userId } });
     if (!user) throw Errors.unauthenticated();
-    const ok = await bcrypt.compare(currentPassword, user.passwordHash ?? DUMMY_HASH);
+    const ok = await bcrypt.compare(normalizePassword(currentPassword), user.passwordHash ?? DUMMY_HASH);
     if (!ok || !user.passwordHash) throw Errors.policy('Your current password is not correct', { field: 'currentPassword' });
-    if (newPassword.toLowerCase() === user.email.toLowerCase()) throw Errors.validation([{ path: 'newPassword', message: 'Do not use your email address as password' }]);
-    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
+    // Context-specific words (NIST SP 800-63B-4): the schema can't see the user's email and name, so check here.
+    const personal = checkPassword(newPassword, [user.email, user.name]).issues.filter((i) => i === 'personal');
+    if (personal.length) throw Errors.validation([{ path: 'newPassword', message: PASSWORD_ISSUE_MESSAGES.personal }]);
+    await this.assertNotBreached(newPassword, 'newPassword');
+    const passwordHash = await bcrypt.hash(normalizePassword(newPassword), BCRYPT_ROUNDS);
     await db.$transaction(async (tx) => {
       // Revoke every token issued before this second; the caller gets a fresh session below.
       const tokensValidAfter = new Date(Math.floor(Date.now() / 1000) * 1000);

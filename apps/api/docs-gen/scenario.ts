@@ -489,6 +489,7 @@ async function onboarding() {
   const signup: OpMeta = { ...t, method: 'POST', route: '/v1/auth/signup', summary: 'Create a business (DRAFT) and its owner account', body: Sx.signupSchema };
   const s = await call(signup, { url: '/v1/auth/signup', body: { businessName: 'Northside Physio', industry: 'medical', timeZone: 'America/Denver', currency: 'USD', ownerName: 'Avery Collins', email: 'avery@northsidephysio.example', password: 'a-long-passphrase-42' } }, 201);
   await call(signup, { url: '/v1/auth/signup', body: { businessName: 'Again', industry: 'medical', timeZone: 'America/Denver', currency: 'USD', ownerName: 'X', email: 'avery@northsidephysio.example', password: 'a-long-passphrase-42' }, example: 'Email already registered' }, 422);
+  await call(signup, { url: '/v1/auth/signup', body: { businessName: 'Weak Pw Clinic', industry: 'medical', timeZone: 'America/Denver', currency: 'USD', ownerName: 'Sam Lee', email: 'sam@weakpw.example', password: 'password1234567' }, example: 'Password fails the policy (common password)' }, 400);
   const tok = s.accessToken as string;
   const a = { tag: 'Onboarding', roles: ['OWNER', 'MANAGER'] };
   await call({ ...a, method: 'GET', route: '/v1/admin/industry-templates', summary: 'Industry templates (services, resources, hours, rules)' }, { url: '/v1/admin/industry-templates', token: tok }, 200);

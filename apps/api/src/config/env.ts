@@ -31,6 +31,8 @@ const schema = z.object({
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z.string().optional(),
   SENTRY_DSN: z.string().optional(),
+  /** Reject new passwords found in breach corpora (Pwned Passwords k-anonymity API). "off" = local blocklist only. */
+  PASSWORD_BREACH_CHECK: z.enum(['off', 'pwned']).default('off'),
   /** Allow outbound webhooks to private/loopback addresses (SSRF guard). Defaults to true outside production. */
   WEBHOOK_ALLOW_PRIVATE: z.enum(['true', 'false']).optional(),
   LOGIN_MAX_FAILURES: z.coerce.number().int().min(3).max(50).default(5),

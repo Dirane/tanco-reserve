@@ -125,7 +125,7 @@ describe('onboarding helpers', () => {
   });
 
   it('signup schema enforces the password policy', () => {
-    const ok = { businessName: 'Luxe', industry: 'salon', timeZone: 'America/Chicago', currency: 'USD', ownerName: 'Ana', email: 'ana@example.com', password: 'long-enough-pw' };
+    const ok = { businessName: 'Luxe', industry: 'salon', timeZone: 'America/Chicago', currency: 'USD', ownerName: 'Ana', email: 'ana@example.com', password: 'long enough passphrase' };
     expect(signupSchema.safeParse(ok).success).toBe(true);
     expect(signupSchema.safeParse({ ...ok, password: 'short' }).success).toBe(false);
     expect(signupSchema.safeParse({ ...ok, industry: 'casino' }).success).toBe(false);

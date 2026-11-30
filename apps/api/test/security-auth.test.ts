@@ -174,10 +174,10 @@ describe('security: authentication hardening', () => {
       const email = fx.users.MANAGER.email;
       const old = (await login(email, 'password123').expect(200)).body.accessToken as string;
       await new Promise((r) => setTimeout(r, 1100)); // tokens carry second-precision iat
-      const changed = await http().post('/v1/auth/password').set({ Authorization: `Bearer ${old}` }).send({ currentPassword: 'password123', newPassword: 'manager-new-pass-1' }).expect(200);
+      const changed = await http().post('/v1/auth/password').set({ Authorization: `Bearer ${old}` }).send({ currentPassword: 'password123', newPassword: 'quiet lantern harbor' }).expect(200);
       await http().get('/v1/admin/restaurant').set({ Authorization: `Bearer ${old}` }).expect(401);
       await http().get('/v1/admin/restaurant').set({ Authorization: `Bearer ${changed.body.accessToken}` }).expect(200);
-      const relogin = (await login(email, 'manager-new-pass-1').expect(200)).body.accessToken as string;
+      const relogin = (await login(email, 'quiet lantern harbor').expect(200)).body.accessToken as string;
       await http().get('/v1/admin/restaurant').set({ Authorization: `Bearer ${relogin}` }).expect(200);
     });
 

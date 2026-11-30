@@ -132,6 +132,8 @@ export interface InboxItem {
   html: string | null;
   status: string;
   created_at: string;
+  /** Simulated email attachments (e.g. the booking's .ics calendar invite), content as sent. */
+  attachments?: { filename: string; content_type: string; content: string }[];
 }
 
 /* ---------- Auth / admin (camelCase) ---------- */

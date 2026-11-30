@@ -19,4 +19,10 @@ test('dev inbox shows the booking confirmation email', async ({ page, request })
   const frame = page.locator('iframe[sandbox=""]');
   await expect(frame).toBeVisible();
   await expect(frame).toHaveAttribute('srcdoc', /Bella Trattoria/);
+
+  // The calendar invite (.ics) is attached, as with a real email provider, and can be downloaded.
+  const attachments = page.getByRole('group', { name: 'Attachments' });
+  await expect(attachments).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), attachments.getByRole('button', { name: /^Download .+\.ics$/ }).click()]);
+  expect(download.suggestedFilename()).toMatch(/\.ics$/);
 });

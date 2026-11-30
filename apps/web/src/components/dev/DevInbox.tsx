@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Inbox, Mail, MessageSquare, Pause, Play, RefreshCw, Trash2, Webhook } from 'lucide-react';
+import { ArrowLeft, Download, Inbox, Mail, MessageSquare, Paperclip, Pause, Play, RefreshCw, Trash2, Webhook } from 'lucide-react';
 import { DateTime } from 'luxon';
 import { apiFetch } from '@/lib/api';
 import type { InboxItem } from '@/lib/types';
@@ -189,6 +189,20 @@ function MessageView({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         <p className="text-sm text-ink-muted">
           {t('to')}: <span className="font-medium text-ink">{item.to}</span> · {DateTime.fromISO(item.created_at).toFormat('ccc d LLL, HH:mm:ss')}
         </p>
+        {!!item.attachments?.length && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label={t('attachments')}>
+            <span className="flex items-center gap-1 text-sm text-ink-muted">
+              <Paperclip size={14} aria-hidden="true" />
+              {t('attachments')}
+            </span>
+            {item.attachments.map((f) => (
+              <Button key={f.filename} size="sm" variant="secondary" onClick={() => download(f)} aria-label={t('download', { name: f.filename })}>
+                <Download size={14} aria-hidden="true" />
+                {f.filename}
+              </Button>
+            ))}
+          </div>
+        )}
         {item.html && (
           <div role="group" aria-label={t('format')} className="mt-3 flex gap-1">
             {(['html', 'text'] as const).map((v) => (
@@ -203,7 +217,7 @@ function MessageView({ item, onBack }: { item: InboxItem; onBack: () => void }) 
         {item.channel === 'webhook' ? (
           <pre className="overflow-x-auto rounded-xl bg-surface p-4 font-mono text-[13px] leading-relaxed">{prettyJson(item.body)}</pre>
         ) : item.channel === 'sms' ? (
-          <div className="max-w-sm rounded-2xl rounded-bl-sm bg-surface px-4 py-3 text-[15px] leading-relaxed shadow-[var(--shadow-card)] whitespace-pre-wrap">{item.body}</div>
+          <div className="max-w-sm rounded-2xl rounded-bl-sm bg-surface px-4 py-3 text-[15px] leading-relaxed shadow-[var(--shadow-card)] whitespace-pre-wrap [overflow-wrap:anywhere]">{item.body}</div>
         ) : view === 'html' && item.html ? (
           // sandbox="" = no scripts, no forms, no same-origin access: the email is inert.
           <iframe title={t('emailFrame', { subject: item.subject ?? '' })} sandbox="" srcDoc={item.html} className="h-[70dvh] w-full rounded-xl border border-line bg-white" />
@@ -213,6 +227,14 @@ function MessageView({ item, onBack }: { item: InboxItem; onBack: () => void }) 
       </div>
     </div>
   );
+}
+
+/** Saves a simulated attachment (e.g. the .ics invite) so it can be opened in a calendar app. */
+function download(f: { filename: string; content_type: string; content: string }) {
+  const url = URL.createObjectURL(new Blob([f.content], { type: f.content_type }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: f.filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Webhook bodies are JSON: indent them for reading; anything else is shown as received. */
