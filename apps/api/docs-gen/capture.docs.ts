@@ -15,7 +15,7 @@ import { scenario } from './scenario';
 
 /**
  * Documentation capture: seed the demo data, drive every endpoint through real HTTP calls,
- * then write docs/openapi.json + docs/api-reference.md. Fails if any registered route is undocumented.
+ * then write apps/api/openapi.json (+ a local docs/api-reference.md). Fails if any registered route is undocumented.
  * Run: pnpm --filter @tanco/api docs:generate
  */
 let app: INestApplication;
@@ -42,7 +42,7 @@ describe('API documentation capture', () => {
     const documented = new Set(rec.recordings.map((r) => `${r.meta.method} ${r.meta.route}`));
     const missing = registeredRoutes(app).filter((r) => !documented.has(r));
     const version = (await import('../package.json')).version;
-    writeDocs(resolve(__dirname, '../../../docs'), rec.recordings, version);
+    writeDocs(resolve(__dirname, '../openapi.json'), resolve(__dirname, '../../../docs/api-reference.md'), rec.recordings, version);
     // eslint-disable-next-line no-console
     console.log(`documented ${documented.size} operations, ${rec.recordings.length} examples; undocumented: ${missing.length ? missing.join(', ') : 'none'}`);
     if (rec.warnings.length) console.log(`status notes:\n  ${rec.warnings.join('\n  ')}`);

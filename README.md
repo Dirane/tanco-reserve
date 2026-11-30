@@ -1,21 +1,139 @@
 # Tanco Reserve
 
 Multi-tenant, multi-industry reservations platform. Customers book from a hosted page or an embeddable widget;
-businesses run their day from a staff dashboard. One engine covers every canonical booking model from the specification:
+businesses run their day from a staff dashboard; Tanco operators manage tenants from a platform console.
+One engine covers every booking model:
 
 | Model | Example businesses | What the customer picks |
 |---|---|---|
 | `TABLE_PARTY` | restaurants, cafés | date, time, party size |
-| `TIME_SLOT` | salons, dental, consultants, car services | service, optional staff member, time (staff + room booked together) |
+| `TIME_SLOT` | salons, dental, consultants, car services | service, optional staff member, time |
 | `CAPACITY_SESSION` | fitness classes, tutoring, tours | a scheduled session and seats |
 | `RESOURCE_WINDOW` | bike / equipment / venue rental | date, start, duration, quantity |
 | `NIGHTLY_STAY` | hotels, short stays | check-in and check-out dates, rooms |
 
-Every third party (payments, email, SMS, calendar, login) works today in **simulated mode** and switches to the real
-provider by setting keys in `.env`.
+Every third party (payments, email, SMS, calendar, sign-in) runs in **simulated mode** out of the box and switches to
+the real provider by setting keys in `apps/api/.env` (see [Integrations](#integrations)).
 
-## Demo (after `pnpm db:seed`)
-Password for every login: `demo1234`. `owner@demo.tanco` owns every business (MFA code appears in the Dev Inbox).
+## Repository layout
+
+```
+apps/api        NestJS API (:3001) + pg-boss background worker, Prisma schema and migrations
+apps/web        Next.js app (:3000): booking pages, widget, staff dashboard, platform console, dev inbox
+packages/shared Types, zod schemas and the availability / pricing engine shared by API and web
+packages/sdk    @tanco/sdk: typed API client + webhook signature verification
+scripts         db-setup.sh (local PostgreSQL roles and database)
+infra           Deployment notes (AWS)
+```
+
+## Requirements
+
+| Tool | Version | Notes |
+|---|---|---|
+| Node.js | 22 or newer | `node -v` |
+| pnpm | 10 or newer | `corepack enable` installs the version pinned in `package.json` |
+| PostgreSQL | 14 or newer | needs the `btree_gist` and `citext` extensions (included in standard builds) |
+
+PostgreSQL options:
+- macOS: `brew install postgresql@16 && brew services start postgresql@16`
+- Ubuntu/Debian: `sudo apt install postgresql` (run the setup step below with `PGSUPERUSER=postgres`)
+- Docker: `docker run -d --name tanco-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16`
+  (then use `PGSUPERUSER=postgres PGPASSWORD=postgres PGHOST=localhost`)
+
+## First-time setup
+
+Run from the repository root.
+
+```bash
+# 1. Dependencies
+pnpm install
+
+# 2. Database roles and the "tanco" database (idempotent, safe to re-run)
+pnpm db:setup                      # uses your OS user as the PostgreSQL superuser
+# PGSUPERUSER=postgres pnpm db:setup   # if your superuser is "postgres"
+
+# 3. Environment files
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
+# In apps/api/.env set JWT_SECRET and ENCRYPTION_KEY to fresh values (openssl rand -hex 32 for each)
+
+# 4. Build the shared packages, generate the Prisma client, migrate and seed
+pnpm --filter @tanco/shared --filter @tanco/sdk build
+pnpm --filter @tanco/api db:generate
+pnpm db:migrate
+pnpm db:seed                       # demo businesses and logins (development only)
+
+# 5. Run everything: API :3001, web :3000, background worker
+pnpm dev
+```
+
+Run the pieces separately with `pnpm dev:api`, `pnpm dev:worker` and `pnpm dev:web`. The worker is required for
+emails/SMS, reminders, hold expiry, waitlist offers and webhooks.
+
+Check it works: http://localhost:3001/ready reports `"status":"ready"` and http://localhost:3000 shows the landing page.
+
+## Database
+
+### Roles: why there are three
+
+`pnpm db:setup` creates three PostgreSQL roles. Each has its own connection string in `apps/api/.env`:
+
+| Role | Env var | Used by | Rights |
+|---|---|---|---|
+| `tanco` | `DATABASE_URL` | Prisma migrations, seed | owns the schema |
+| `tanco_app` | `APP_DATABASE_URL` | API requests | data only; **row-level security** limits every query to one tenant |
+| `tanco_worker` | `SYSTEM_DATABASE_URL` | background worker, cross-tenant jobs | data only; bypasses RLS |
+
+Tenant isolation is enforced by PostgreSQL itself: each tenant table has a `restaurantId` column and a
+`tenant_isolation` policy, and the API sets `app.restaurant_id` inside each request's transaction. A bug in a query
+therefore cannot leak another business's data.
+
+### Applying migrations
+
+Migrations live in `apps/api/prisma/migrations` and are applied in name order. They are plain SQL, reviewed and
+committed with the code.
+
+| Command | When | What it does |
+|---|---|---|
+| `pnpm db:migrate` | after every `git pull`, in CI, in production | `prisma migrate deploy`: applies pending migrations, never drops data, never prompts |
+| `pnpm --filter @tanco/api db:migrate:dev --name <change>` | while developing a schema change | diffs `schema.prisma` against the database and writes a new migration folder |
+| `pnpm --filter @tanco/api db:reset` | local only, to start over | **drops all data**, re-applies every migration, re-seeds |
+| `pnpm --filter @tanco/api exec prisma migrate status` | any time | lists applied and pending migrations |
+
+After pulling code that changes `schema.prisma`, run `pnpm --filter @tanco/api db:generate && pnpm db:migrate`.
+
+### Changing the schema
+
+1. Edit `apps/api/prisma/schema.prisma`.
+2. Generate a migration: `pnpm --filter @tanco/api db:migrate:dev --name add_service_color`.
+3. Open the generated `migration.sql` and add whatever Prisma can't express:
+   - **New tenant table**: give it a `restaurantId` column, then enable RLS and add the policy (copy the pattern
+     from `20261129000001_universal/migration.sql`):
+     ```sql
+     ALTER TABLE "MyTable" ENABLE ROW LEVEL SECURITY;
+     ALTER TABLE "MyTable" FORCE ROW LEVEL SECURITY;
+     CREATE POLICY tenant_isolation ON "MyTable"
+       USING ("restaurantId" = current_setting('app.restaurant_id', true))
+       WITH CHECK ("restaurantId" = current_setting('app.restaurant_id', true));
+     ```
+     Grants for `tanco_app` and `tanco_worker` are automatic (default privileges).
+   - Check constraints, exclusion constraints (double-booking guards) and partial indexes.
+4. Apply it locally (`db:migrate:dev` already did) and run `pnpm --filter @tanco/api test`. Tests build a fresh
+   database from all migrations, and `system-tenant-isolation.test.ts` fails if a tenant table is missing its policy.
+5. Commit `schema.prisma` and the migration folder together. **Never edit a migration that has already been
+   applied anywhere else**; add a new one instead.
+
+Production rules: migrations must be backward compatible with the code still running (add a column → deploy code →
+drop the old column in a later release). `migrate deploy` runs as a one-off job before the new API starts (the
+`migrate` service in `docker-compose.prod.yml`). Take a database snapshot before a release that changes data.
+
+### Seed data
+
+`pnpm db:seed` loads the demo businesses below. It is for development and demos only; never run it in production.
+
+## Demo logins (after `pnpm db:seed`)
+
+Password for every login: `demo1234`. `owner@demo.tanco` owns every business. MFA codes appear in the Dev Inbox.
 
 | Business | Booking page | Model | Manager login |
 |---|---|---|---|
@@ -23,64 +141,74 @@ Password for every login: `demo1234`. `owner@demo.tanco` owns every business (MF
 | Luxe Hair Studio | http://localhost:3000/luxe-hair-studio | TIME_SLOT, deposit on colour | `manager@salon.demo.tanco` |
 | Bright Smile Dental | http://localhost:3000/bright-smile-dental | TIME_SLOT provider + room, approval | `manager@dental.demo.tanco` |
 | Peak Fitness | http://localhost:3000/peak-fitness | CAPACITY_SESSION classes | `manager@fitness.demo.tanco` |
-| Harbor View Inn | http://localhost:3000/harbor-view-inn | NIGHTLY_STAY, 20 % deposit, weekend rates | `manager@hotel.demo.tanco` |
+| Harbor View Inn | http://localhost:3000/harbor-view-inn | NIGHTLY_STAY, 20 % deposit | `manager@hotel.demo.tanco` |
 | City Bike Rentals | http://localhost:3000/city-bike-rentals | RESOURCE_WINDOW hourly | `manager@bikes.demo.tanco` |
-| Sparkle Auto Spa | http://localhost:3000/sparkle-auto-spa | TIME_SLOT bay + technician, intake field | `manager@auto.demo.tanco` |
+| Sparkle Auto Spa | http://localhost:3000/sparkle-auto-spa | TIME_SLOT bay + technician | `manager@auto.demo.tanco` |
 
 | | |
 |---|---|
 | Staff dashboard | http://localhost:3000/login · new business: http://localhost:3000/signup |
-| Tanco platform console | http://localhost:3000/platform · `admin@tanco.demo` (MFA code in the Dev Inbox) |
+| Tanco platform console | http://localhost:3000/platform · `admin@tanco.demo` (MFA required) |
 | Dev Inbox (simulated email / SMS / webhooks) | http://localhost:3000/dev/inbox |
 | Widget demo | http://localhost:3000/widget/demo.html |
-| API · interactive reference | http://localhost:3001/docs (`/openapi.json`, `/health`, `/ready`) |
-
-## Requirements
-Node ≥ 22, pnpm ≥ 10, PostgreSQL ≥ 14 (with `btree_gist`, `citext` — included in standard builds).
-
-## Quick start
-```bash
-pnpm install
-pnpm db:setup          # creates roles tanco / tanco_app / tanco_worker and database "tanco"
-cp apps/api/.env.example apps/api/.env   # then set JWT_SECRET and ENCRYPTION_KEY (openssl rand -hex 32)
-cp apps/web/.env.example apps/web/.env.local
-pnpm db:migrate && pnpm db:seed
-pnpm dev               # shared (watch) + API :3001 + web :3000 + background worker
-```
-Run pieces separately with `pnpm dev:api`, `pnpm dev:worker`, `pnpm dev:web`.
+| API reference | http://localhost:3001/docs (`/openapi.json`, `/health`, `/ready`) |
 
 ## Tests
+
 ```bash
-pnpm test              # shared engine + API integration (real PostgreSQL, fresh test DB per run) + web unit
+pnpm test                 # shared engine, API integration tests (real PostgreSQL), web unit, SDK
 pnpm typecheck && pnpm lint
-pnpm test:e2e          # Playwright + axe against the running stack; start the API with RATE_LIMIT_HOLDS=10000 RATE_LIMIT_LOGIN=1000 RATE_LIMIT_LOOKUP=1000
-pnpm --filter @tanco/api docs:generate   # regenerate docs/openapi.json + docs/api-reference.md (fails on undocumented routes)
-```
-System-wide suites: `apps/api/test/system-tenant-isolation.test.ts` (RLS + every route with guessed ids),
-`system-input-fuzz.test.ts` (hostile input on every route), `security-*.test.ts`, `universal-concurrency.test.ts`,
-`config-production.test.ts`. See [docs/modules/15-system-testing-and-security.md](docs/modules/15-system-testing-and-security.md).
-
-## Architecture
-```mermaid
-flowchart LR
-  C[Customer: hosted page / widget iframe] --> W[Next.js web :3000]
-  S[Staff dashboard] --> W
-  W --> A[NestJS API :3001]
-  A -->|tenantTx + RLS| P[(PostgreSQL\nexclusion constraints)]
-  A -->|OutboxEvent same tx| P
-  K[Worker: pg-boss] -->|relay, notifications, reminders, hold expiry, waitlist offers, webhooks, calendar| P
-  K --> I[Ports: Payment · Email · SMS · Calendar]
-  K --> H[Customer webhooks\nHMAC-signed, SSRF-guarded]
-  A --> I
-  I -.->|live keys| X[Stripe · SES/SMTP · Twilio · Google Calendar · Auth0]
+pnpm test:e2e             # Playwright + axe; needs the stack running (see below)
 ```
 
-## Documentation
-- **New developer? Start with [docs/developer-handover.md](docs/developer-handover.md)** (concepts, logins, code, database, changing the API, going live with real keys) and its video `../Tanco_Reserve_Developer_Handover.mp4`
-- [packages/sdk/README.md](packages/sdk/README.md): `@tanco/sdk` typed client and webhook verification
-- [docs/api-reference.md](docs/api-reference.md) + [docs/openapi.json](docs/openapi.json): every endpoint with real captured examples
-- [docs/universal-design.md](docs/universal-design.md): booking models, data model, state machine, pricing
-- [docs/modules](docs/modules): one page per module (00 foundation → 16 production readiness)
-- [docs/operations.md](docs/operations.md): deploy, configure, monitor, back up, respond to incidents
-- [docs/decisions.md](docs/decisions.md): architecture decisions · [docs/PROGRESS.md](docs/PROGRESS.md): build tracker
-- [CLAUDE.md](CLAUDE.md): engineering rules
+- API tests create and migrate their own database per run (`TEST_DB_NAME`, default `tanco_test`), so they never
+  touch your dev data. Run one file: `TEST_DB_NAME=tanco_test_x pnpm --filter @tanco/api test -- test/<file>`.
+- For e2e, start the API with relaxed rate limits:
+  `RATE_LIMIT_HOLDS=10000 RATE_LIMIT_SEARCH=10000 RATE_LIMIT_LOGIN=1000 RATE_LIMIT_LOOKUP=1000 pnpm dev:api`.
+
+## Changing the API
+
+1. Request/response schemas go in `packages/shared` (zod) and are used by both the API and web.
+2. Add the route in the matching `apps/api/src/<module>` controller. Public API is snake_case, admin API camelCase,
+   and errors always use `{ error: { code, message, details, request_id } }`.
+3. Add or extend a test in `apps/api/test`.
+4. Add the call to `apps/api/docs-gen/scenario.ts`, then run `pnpm --filter @tanco/api docs:generate`. This rewrites
+   `apps/api/openapi.json` (served at `/docs`) from real recorded traffic, and fails if any route is undocumented.
+5. If clients use the endpoint, add it to `packages/sdk` (the contract test `apps/api/test/sdk-contract.test.ts`
+   runs the SDK against the real API).
+6. Breaking changes need a new version path (`/v2/...`) or a new webhook event version (`*.v2`), never an in-place change.
+
+## Integrations
+
+Set the mode and keys in `apps/api/.env`, then restart the API and worker.
+
+| Integration | Mode variable | Keys |
+|---|---|---|
+| Payments (Stripe) | `PAYMENT_MODE=stripe` | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`; point a Stripe webhook at `<API_PUBLIC_URL>/v1/webhooks/payments/stripe` |
+| Email | `EMAIL_MODE=smtp` or `ses` | `SMTP_URL` or `SES_REGION` (+ AWS credentials), `EMAIL_FROM` |
+| SMS (Twilio) | `SMS_MODE=twilio` | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` |
+| Google Calendar | `CALENDAR_MODE=google` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` |
+| Staff sign-in (OIDC, e.g. Auth0) | `AUTH_MODE=oidc` | `OIDC_ISSUER`, `OIDC_AUDIENCE` |
+| Maps on booking pages | (web) | `NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY` in `apps/web/.env.local`, restricted to the Maps Embed API and your domains |
+
+With `NODE_ENV=production` the API refuses to start with simulated sign-in or payments, a `JWT_SECRET`
+shorter than 48 characters, or non-https origins.
+Secrets belong in a secret manager or an untracked `.env.production`, never in git.
+
+## Production
+
+`docker-compose.prod.yml` builds the API, worker and web images, runs migrations as a one-off `migrate` job, then
+starts the services. Provide an `.env.production` with the variables from `apps/api/.env.example` and set
+`NEXT_PUBLIC_API_URL`. The roles from `scripts/db-setup.sh` must exist in the production database (create them with
+strong passwords and update the three connection strings).
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `role "tanco" does not exist` | run `pnpm db:setup` (with `PGSUPERUSER=postgres` if needed) |
+| `extension "btree_gist" is not available` | install the PostgreSQL contrib package (`postgresql-contrib`) |
+| `Cannot find module '@tanco/shared'` or `@tanco/sdk` | `pnpm --filter @tanco/shared --filter @tanco/sdk build` |
+| Prisma client out of date after a pull | `pnpm --filter @tanco/api db:generate && pnpm db:migrate` |
+| `/docs` shows "API specification not found" | run the API from the repo or `apps/api`; the spec is `apps/api/openapi.json` |
+| No emails or reminders arrive | the worker isn't running: `pnpm dev:worker` |

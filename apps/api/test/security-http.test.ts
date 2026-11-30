@@ -7,7 +7,7 @@ import { ownerDb, resetDb } from './helpers/db';
 import { createRestaurant, localDate } from './helpers/fixtures';
 import { invalidateEmbedOrigins } from '../src/platform/origin-cache';
 
-/** HTTP-layer security: CORS, headers, body limits, error envelope (docs/modules/12-platform-and-security.md). */
+/** HTTP-layer security: CORS, headers, body limits, error envelope. */
 describe('security: HTTP layer', () => {
   let app: INestApplication;
   let fx: Awaited<ReturnType<typeof createRestaurant>>;

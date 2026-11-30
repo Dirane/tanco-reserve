@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 /**
  * Records real request/response pairs while a documentation scenario drives the in-process API.
- * Every example in docs/openapi.json and docs/api-reference.md comes from one of these recordings.
+ * Every example in apps/api/openapi.json comes from one of these recordings.
  */
 
 export type Auth = 'none' | 'bearer' | 'public-key' | 'signature';

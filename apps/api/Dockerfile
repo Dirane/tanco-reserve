@@ -13,12 +13,12 @@ WORKDIR /repo
 FROM base AS build
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc* ./
 COPY packages/shared/package.json packages/shared/
+COPY packages/sdk/package.json packages/sdk/
 COPY apps/api/package.json apps/api/
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --filter @tanco/api... --filter @tanco/shared
 COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/api apps/api
-COPY docs/openapi.json apps/api/openapi.json
 RUN pnpm --filter @tanco/shared build && pnpm --filter @tanco/api db:generate && pnpm --filter @tanco/api build
 
 # One-shot migration job (has the Prisma CLI).

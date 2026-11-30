@@ -2,7 +2,7 @@ import './helpers/env';
 import { afterEach, describe, expect, it } from 'vitest';
 import { env, resetEnvCache } from '../src/config/env';
 
-/** Production fail-fast rules (docs/operations.md §2): unsafe configuration must refuse to boot. */
+/** Production fail-fast rules: unsafe configuration must refuse to boot. */
 const saved = { ...process.env };
 const prod = (over: Record<string, string | undefined>) => {
   const all: Record<string, string | undefined> = {

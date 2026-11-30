@@ -10,5 +10,5 @@ pnpm --filter @tanco/web build
 pnpm --filter @tanco/web test:e2e   # full stack must be running + seeded
 ```
 
-Full documentation: [`docs/modules/09-web-app.md`](../../docs/modules/09-web-app.md).
+Setup and commands: see the [project README](../../README.md).
 UI copy lives in `messages/en.json` (next-intl, single locale, typed keys via `src/global.d.ts`).

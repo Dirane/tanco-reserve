@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { Recording } from './recorder';
 
@@ -278,10 +279,12 @@ function notes(s: Json) {
   return n.join(', ').replace(/\|/g, '\\|');
 }
 
-export function writeDocs(outDir: string, recs: Recording[], version: string) {
+/** Writes the OpenAPI spec (committed, served at /docs) and the Markdown reference (local docs folder, not committed). */
+export function writeDocs(specPath: string, markdownPath: string, recs: Recording[], version: string) {
   const generatedAt = new Date().toISOString().slice(0, 10);
   const spec = buildOpenApi(recs, { version, generatedAt });
-  writeFileSync(`${outDir}/openapi.json`, JSON.stringify(spec, null, 2) + '\n');
-  writeFileSync(`${outDir}/api-reference.md`, buildMarkdown(recs, generatedAt) + '\n');
+  writeFileSync(specPath, JSON.stringify(spec, null, 2) + '\n');
+  mkdirSync(dirname(markdownPath), { recursive: true });
+  writeFileSync(markdownPath, buildMarkdown(recs, generatedAt) + '\n');
   return spec;
 }

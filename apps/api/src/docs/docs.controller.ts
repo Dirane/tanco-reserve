@@ -5,12 +5,11 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Errors } from '../common/errors';
 
-/** Where the generated spec may live: repo docs/ (dev), next to the app (container image). */
+/** The generated spec lives at apps/api/openapi.json (run from apps/api, the repo root, or the container image). */
 const CANDIDATES = [
   resolve(process.cwd(), 'openapi.json'),
-  resolve(process.cwd(), 'docs/openapi.json'),
-  resolve(process.cwd(), '../../docs/openapi.json'),
-  resolve(__dirname, '../../../../docs/openapi.json'),
+  resolve(process.cwd(), 'apps/api/openapi.json'),
+  resolve(__dirname, '../../openapi.json'),
 ];
 
 let cached: string | null = null;

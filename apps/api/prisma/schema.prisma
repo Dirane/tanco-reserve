@@ -1,4 +1,4 @@
-// Tanco Reserve data model (universal, multi-industry). Tenant = Restaurant row (column restaurantId), see docs/universal-design.md.
+// Tanco Reserve data model (universal, multi-industry). Tenant = Restaurant row (column restaurantId).
 // Rules: every tenant table has restaurantId; times are UTC timestamptz;
 // money is integer minor units + ISO currency.
 

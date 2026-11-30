@@ -14,3 +14,7 @@ generated
 # local tooling not part of the product (video recording scripts, Claude settings)
 tools/
 .claude/
+CLAUDE.md
+
+# internal docs, handover and module notes: kept on the dev machine, not in the repo
+docs/

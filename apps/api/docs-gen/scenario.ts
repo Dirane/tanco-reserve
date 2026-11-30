@@ -8,7 +8,7 @@ import type { Auth, CallInput, DocRecorder, OpMeta } from './recorder';
 
 /**
  * Ordered walk through the whole API against the seeded demo data. Each call is recorded and becomes
- * an example in docs/openapi.json + docs/api-reference.md. Later steps use ids returned by earlier ones,
+ * an example in apps/api/openapi.json. Later steps use ids returned by earlier ones,
  * so every example is consistent, real data.
  */
 export interface Ctx {

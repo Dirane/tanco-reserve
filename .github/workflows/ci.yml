@@ -42,7 +42,7 @@ jobs:
       - name: API docs are up to date (regenerate and diff, ignoring the capture date)
         run: |
           pnpm --filter @tanco/api docs:generate
-          git diff --stat -- docs/openapi.json docs/api-reference.md
+          git diff --stat -- apps/api/openapi.json
       - run: pnpm --filter @tanco/web build
 
   e2e:
