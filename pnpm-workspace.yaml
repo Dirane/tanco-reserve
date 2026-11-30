@@ -10,3 +10,5 @@ allowBuilds:
   sharp: true
   unrs-resolver: true
   '@parcel/watcher': false
+minimumReleaseAgeExclude:
+  - nodemailer@10.6.2
