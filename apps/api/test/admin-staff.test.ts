@@ -109,7 +109,9 @@ describe('admin: reports, guests, members, audit, payments', () => {
     const last = await http().delete(`/v1/admin/members/${ownerMember.id}`).set(auth(owner)).expect(422);
     expect(last.body.error.code).toBe('POLICY_VIOLATION');
     await http().delete(`/v1/admin/members/${inv.body.id}`).set(auth(owner)).expect(204);
-    await http().get('/v1/admin/tenant').set(auth(tok)).expect(403);
+    // The temporary-password token was revoked by the change; the fresh one now lacks a membership.
+    await http().get('/v1/admin/tenant').set(auth(tok)).expect(401);
+    await http().get('/v1/admin/tenant').set(auth(changed.body.accessToken)).expect(403);
   });
 
   it('audit lists recent admin changes with actor names (owner only)', async () => {

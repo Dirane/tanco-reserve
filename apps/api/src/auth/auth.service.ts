@@ -201,8 +201,8 @@ export class AuthService {
     await this.assertNotBreached(newPassword, 'newPassword');
     const passwordHash = await bcrypt.hash(normalizePassword(newPassword), BCRYPT_ROUNDS);
     await db.$transaction(async (tx) => {
-      // Revoke every token issued before this second; the caller gets a fresh session below.
-      const tokensValidAfter = new Date(Math.floor(Date.now() / 1000) * 1000);
+      // Revoke every token issued before this instant (millisecond precision); the caller gets a fresh session below.
+      const tokensValidAfter = new Date();
       await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, failedLogins: 0, lockedUntil: null, tokensValidAfter } });
       const ms = await tx.membership.findMany({ where: { userId }, select: { tenantId: true } });
       if (ms.length)
@@ -229,7 +229,7 @@ export class AuthService {
     }
     if (!user) return null;
     // Revoked: issued before the last password change.
-    if (user.tokensValidAfter && (identity.issuedAt === undefined || identity.issuedAt * 1000 < user.tokensValidAfter.getTime())) return null;
+    if (user.tokensValidAfter && (identity.issuedAtMs === undefined || identity.issuedAtMs < user.tokensValidAfter.getTime())) return null;
     return { id: user.id, email: user.email, name: user.name, mustChangePassword: user.mustChangePassword };
   }
 

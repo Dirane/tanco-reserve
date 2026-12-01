@@ -26,9 +26,11 @@ FROM build AS migrate
 WORKDIR /repo/apps/api
 CMD ["npx", "prisma", "migrate", "deploy"]
 
+# Production dependencies only. The Prisma CLI is a dev dependency, so the client generated in the build stage is
+# kept (pnpm leaves it in place) and checked here instead of regenerated.
 FROM build AS prune
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile --prod --filter @tanco/api... --filter @tanco/shared \
- && pnpm --filter @tanco/api db:generate
+ && ls node_modules/.pnpm/@prisma+client*/node_modules/.prisma/client/index.js >/dev/null
 
 FROM node:22-alpine AS runtime
 RUN apk add --no-cache openssl tini && addgroup -S app && adduser -S app -G app

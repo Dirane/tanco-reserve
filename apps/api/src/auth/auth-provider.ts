@@ -10,8 +10,8 @@ export interface VerifiedIdentity {
   /** Subject at the identity provider, matched to User.externalId (oidc mode). */
   externalId?: string;
   email?: string;
-  /** Token issue time (seconds since epoch), for revocation checks. */
-  issuedAt?: number;
+  /** When the token was issued, in epoch milliseconds (simulated tokens carry iat_ms; others use iat × 1000). */
+  issuedAtMs?: number;
 }
 
 /**
@@ -34,7 +34,8 @@ export class SimulatedAuthProvider implements AuthProvider {
   private readonly secret = new TextEncoder().encode(env().JWT_SECRET);
 
   issueToken(user: { id: string; email: string }) {
-    return new SignJWT({ email: user.email })
+    // iat has one-second resolution; iat_ms lets a password change revoke tokens issued earlier in the same second.
+    return new SignJWT({ email: user.email, iat_ms: Date.now() })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(user.id)
       .setIssuer(SIM_ISSUER)
@@ -46,7 +47,8 @@ export class SimulatedAuthProvider implements AuthProvider {
   async verify(token: string): Promise<VerifiedIdentity> {
     const { payload } = await jwtVerify(token, this.secret, { issuer: SIM_ISSUER, algorithms: ['HS256'] });
     if (!payload.sub) throw new Error('Token has no subject');
-    return { userId: payload.sub, email: typeof payload.email === 'string' ? payload.email : undefined, issuedAt: payload.iat };
+    const issuedAtMs = typeof payload.iat_ms === 'number' ? payload.iat_ms : payload.iat !== undefined ? payload.iat * 1000 : undefined;
+    return { userId: payload.sub, email: typeof payload.email === 'string' ? payload.email : undefined, issuedAtMs };
   }
 }
 
@@ -77,6 +79,6 @@ export class OidcAuthProvider implements AuthProvider {
     });
     if (!payload.sub) throw new Error('Token has no subject');
     const email = payload.email ?? payload['https://tanco.app/email'];
-    return { externalId: payload.sub, email: typeof email === 'string' ? email : undefined, issuedAt: payload.iat };
+    return { externalId: payload.sub, email: typeof email === 'string' ? email : undefined, issuedAtMs: payload.iat !== undefined ? payload.iat * 1000 : undefined };
   }
 }

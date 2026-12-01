@@ -1,0 +1,20 @@
+# Secret scanning (gitleaks, run in CI). Keeps every default rule; only exempts files that hold deliberate,
+# non-secret sample values: test fixtures (sample passwords such as "LuxeHairStudio2026"), the API docs
+# scenario, the demo seed (password demo1234) and the .env.example templates. Real secrets never belong in
+# these paths either; reviewers should still reject any live key there.
+title = "Tanco Reserve"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures, docs scenario, demo seed and example env templates"
+paths = [
+  '''(^|/)apps/api/test/''',
+  '''(^|/)apps/web/e2e/''',
+  '''(^|/)packages/[^/]+/test/''',
+  '''(^|/)apps/web/src/.+\.test\.tsx?$''',
+  '''(^|/)apps/api/docs-gen/''',
+  '''(^|/)apps/api/prisma/seed\.ts$''',
+  '''(^|/)\.env\.example$''',
+]

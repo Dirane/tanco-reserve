@@ -173,7 +173,7 @@ describe('security: authentication hardening', () => {
     it('a password change revokes sessions issued before it (stolen tokens stop working)', async () => {
       const email = fx.users.MANAGER.email;
       const old = (await login(email, 'password123').expect(200)).body.accessToken as string;
-      await new Promise((r) => setTimeout(r, 1100)); // tokens carry second-precision iat
+      // No wait: tokens carry a millisecond issue time, so even a token from the same second is revoked.
       const changed = await http().post('/v1/auth/password').set({ Authorization: `Bearer ${old}` }).send({ currentPassword: 'password123', newPassword: 'quiet lantern harbor' }).expect(200);
       await http().get('/v1/admin/tenant').set({ Authorization: `Bearer ${old}` }).expect(401);
       await http().get('/v1/admin/tenant').set({ Authorization: `Bearer ${changed.body.accessToken}` }).expect(200);
