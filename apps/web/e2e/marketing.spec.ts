@@ -71,3 +71,23 @@ test('get started: empty submit shows field errors', async ({ page }) => {
   await expect(page.getByText('Choose the kind of business.')).toBeVisible();
   await expect(page.getByLabel('Business name')).toHaveAttribute('aria-invalid', 'true');
 });
+
+test('landing menu marks the section being read as current', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const nav = page.getByRole('navigation', { name: 'Main' }).first();
+  const current = nav.locator('[aria-current="location"]');
+  await expect(current).toHaveCount(0); // hero: no section yet
+
+  await nav.getByRole('link', { name: 'Features' }).click();
+  await expect(current).toHaveText('Features');
+
+  await page.evaluate(() => window.scrollTo(0, document.getElementById('how')!.offsetTop - 40));
+  await expect(current).toHaveText('How it works');
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(current).toHaveText('Live demos');
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(current).toHaveCount(0);
+});

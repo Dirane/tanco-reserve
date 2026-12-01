@@ -7,16 +7,56 @@ import { Logo } from '@/components/Logo';
 import { LinkButton } from '@/components/ui/Button';
 import { cn } from '@/components/ui/cn';
 
+const SECTIONS = ['solutions', 'features', 'how', 'demos'] as const;
+type Section = (typeof SECTIONS)[number];
+
+/**
+ * The landing-page section currently being read, for highlighting its menu item (scroll-spy).
+ * A section counts as current once its top passes just under the sticky header; the hero above the first
+ * section has none. At the very bottom of the page the last section wins, even if it is too short to reach
+ * the line. Clicking a menu item sets it at once, so the highlight doesn't lag behind smooth scrolling.
+ */
+function useActiveSection(): [Section | null, (s: Section) => void] {
+  const [active, setActive] = useState<Section | null>(null);
+  useEffect(() => {
+    const els = SECTIONS.map((id) => document.getElementById(id)).filter((e): e is HTMLElement => !!e);
+    if (!els.length) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = 96; // px below the top of the viewport: header height plus a little reading margin
+      let current: Section | null = null;
+      for (const el of els) if (el.getBoundingClientRect().top <= line) current = el.id as Section;
+      const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      if (atBottom && window.scrollY > 0) current = els[els.length - 1]!.id as Section;
+      setActive(current);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+  return [active, setActive];
+}
+
 /** Sticky marketing menu bar: full links from lg, sign-in buttons from sm, a disclosure menu below lg. */
 export function SiteHeader() {
   const t = useTranslations('site');
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const links = [
-    { href: '/#solutions', label: t('navSolutions') },
-    { href: '/#features', label: t('navFeatures') },
-    { href: '/#how', label: t('navHow') },
-    { href: '/#demos', label: t('navDemos') },
+  const [active, setActive] = useActiveSection();
+  const links: { id: Section; href: string; label: string }[] = [
+    { id: 'solutions', href: '/#solutions', label: t('navSolutions') },
+    { id: 'features', href: '/#features', label: t('navFeatures') },
+    { id: 'how', href: '/#how', label: t('navHow') },
+    { id: 'demos', href: '/#demos', label: t('navDemos') },
   ];
 
   useEffect(() => {
@@ -55,7 +95,16 @@ export function SiteHeader() {
           <ul className="flex items-center gap-1">
             {links.map((l) => (
               <li key={l.href}>
-                <Link href={l.href} className="inline-flex min-h-10 items-center rounded-lg px-3 text-[15px] font-medium text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink">
+                <Link
+                  href={l.href}
+                  onClick={() => setActive(l.id)}
+                  aria-current={active === l.id ? 'location' : undefined}
+                  className={cn(
+                    'relative inline-flex min-h-10 items-center rounded-lg px-3 text-[15px] font-medium transition-colors hover:bg-surface-muted hover:text-ink',
+                    'after:absolute after:inset-x-3 after:bottom-1 after:h-0.5 after:rounded-full after:bg-brand after:transition-opacity',
+                    active === l.id ? 'text-ink after:opacity-100' : 'text-ink-muted after:opacity-0',
+                  )}
+                >
                   {l.label}
                 </Link>
               </li>
@@ -86,7 +135,18 @@ export function SiteHeader() {
           <ul className="flex flex-col">
             {links.map((l) => (
               <li key={l.href}>
-                <Link href={l.href} onClick={() => setOpen(false)} className="flex min-h-12 items-center rounded-lg px-3 text-base font-medium text-ink hover:bg-surface-muted">
+                <Link
+                  href={l.href}
+                  onClick={() => {
+                    setActive(l.id);
+                    setOpen(false);
+                  }}
+                  aria-current={active === l.id ? 'location' : undefined}
+                  className={cn(
+                    'flex min-h-12 items-center rounded-lg border-l-[3px] px-3 text-base font-medium hover:bg-surface-muted',
+                    active === l.id ? 'border-brand bg-brand-soft/60 text-ink' : 'border-transparent text-ink',
+                  )}
+                >
                   {l.label}
                 </Link>
               </li>
