@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 import { addResource, addService, addSession, asTenant, at, confirmBody, createTenant, localDate, sys } from './universal-helpers';
 
 describe('universal public API', () => {
@@ -27,10 +27,10 @@ describe('universal public API', () => {
   /** Salon: Haircut 30 min + 15 min clean-up, two stylists. */
   async function salon() {
     const t = await createTenant({ industry: 'salon' });
-    const alex = await addResource(t.restaurant.id, { name: 'Alex' });
-    const bea = await addResource(t.restaurant.id, { name: 'Bea' });
+    const alex = await addResource(t.tenant.id, { name: 'Alex' });
+    const bea = await addResource(t.tenant.id, { name: 'Bea' });
     const haircut = await addService(
-      t.restaurant.id,
+      t.tenant.id,
       'TIME_SLOT',
       { name: 'Haircut', durationMinutes: 30, bufferAfterMinutes: 15, priceMinor: 4500, cancelCutoffMinutes: 120 },
       [{ resourceId: alex.id }, { resourceId: bea.id }],
@@ -43,12 +43,12 @@ describe('universal public API', () => {
   describe('catalog', () => {
     it('lists services with price, rules and selectable staff; restaurants stay TABLE_PARTY', async () => {
       const s = await salon();
-      await addService(s.restaurant.id, 'TIME_SLOT', { name: 'Hidden', onlineBookable: false });
+      await addService(s.tenant.id, 'TIME_SLOT', { name: 'Hidden', onlineBookable: false });
       // Not bookable, so not listed: no staff linked / a class with no future sessions.
-      await addService(s.restaurant.id, 'TIME_SLOT', { name: 'No staff yet' });
-      await addService(s.restaurant.id, 'CAPACITY_SESSION', { name: 'No classes scheduled', maxQuantity: 5 });
+      await addService(s.tenant.id, 'TIME_SLOT', { name: 'No staff yet' });
+      await addService(s.tenant.id, 'CAPACITY_SESSION', { name: 'No classes scheduled', maxQuantity: 5 });
       const r = await http.get(`/v1/public/tenants/${s.slug}/catalog`).expect(200);
-      expect(r.body.restaurant.industry).toBe('salon');
+      expect(r.body.tenant.industry).toBe('salon');
       expect(r.body.booking_model).toBe('SERVICES');
       expect(r.body.embed_origins).toEqual(['https://partner.example.com']);
       expect(r.body.services).toHaveLength(1);
@@ -66,9 +66,9 @@ describe('universal public API', () => {
           { id: s.bea.id, name: 'Bea' },
         ],
       });
-      expect(JSON.stringify(r.body)).not.toContain(s.restaurant.id);
+      expect(JSON.stringify(r.body)).not.toContain(s.tenant.id);
 
-      await createRestaurant({ slug: 'resto-cat' });
+      await createRestaurantTenant({ slug: 'resto-cat' });
       const resto = await http.get('/v1/public/tenants/resto-cat/catalog').expect(200);
       expect(resto.body).toMatchObject({ booking_model: 'TABLE_PARTY', services: [] });
       expect(resto.body.rules.max_party).toBe(6);
@@ -100,7 +100,7 @@ describe('universal public API', () => {
       expect(alloc!.e.toISOString()).toBe(at(date, '10:45'));
 
       const summary = await http.get(`/v1/public/booking-holds/${h.body.hold_token}`).expect(200);
-      expect(summary.body).toMatchObject({ status: 'HELD', service: { name: 'Haircut' }, waitlist_offer: false, restaurant: { slug: s.slug } });
+      expect(summary.body).toMatchObject({ status: 'HELD', service: { name: 'Haircut' }, waitlist_offer: false, tenant: { slug: s.slug } });
 
       // Alex is busy 10:00-10:45 (buffer included); Bea is still free at 10:00.
       const alexAv = await http.get(`/v1/public/services/${s.haircut.id}/availability`).query({ tenant: s.slug, date, resource_id: s.alex.id }).expect(200);
@@ -144,9 +144,9 @@ describe('universal public API', () => {
 
     it('provider + room: both are allocated together; misaligned or taken start -> 409 with alternatives', async () => {
       const t = await createTenant({ industry: 'medical' });
-      const dr = await addResource(t.restaurant.id, { name: 'Dr Lee' });
-      const room = await addResource(t.restaurant.id, { name: 'Room 1', type: 'ROOM' });
-      const checkup = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Check-up', durationMinutes: 30 }, [
+      const dr = await addResource(t.tenant.id, { name: 'Dr Lee' });
+      const room = await addResource(t.tenant.id, { name: 'Room 1', type: 'ROOM' });
+      const checkup = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Check-up', durationMinutes: 30 }, [
         { resourceId: dr.id },
         { resourceId: room.id, role: 'room' },
       ]);
@@ -169,7 +169,7 @@ describe('universal public API', () => {
 
     it('edge cases: no resources, closure, blackout, notice, booking window, inactive service/resource, resource hours', async () => {
       const s = await salon();
-      const rid = s.restaurant.id;
+      const rid = s.tenant.id;
       // Direct DB edits bypass the 30 s availability cache, so every call varies the cache key
       // (duration_minutes is ignored by TIME_SLOT services but is part of the key).
       let bust = 30;
@@ -182,17 +182,17 @@ describe('universal public API', () => {
       expect(nr.body.error.details.reason).toBe('NO_RESOURCES');
 
       // Business-wide blackout over the morning.
-      await asTenant(rid, (tx) => tx.blackout.create({ data: { restaurantId: rid, startAt: new Date(at(date, '09:00')), endAt: new Date(at(date, '12:00')) } }));
+      await asTenant(rid, (tx) => tx.blackout.create({ data: { tenantId: rid, startAt: new Date(at(date, '09:00')), endAt: new Date(at(date, '12:00')) } }));
       expect(times((await q().expect(200)).body.slots)[0]).toBe('12:00');
       // Alex works only 13:00-15:00 that weekday; Bea gets a blackout all day.
       const weekday = new Date(`${date}T12:00:00Z`).getUTCDay() || 7;
-      await asTenant(rid, (tx) => tx.resourceHours.create({ data: { restaurantId: rid, resourceId: s.alex.id, weekday, startTime: '13:00', endTime: '15:00' } }));
-      await asTenant(rid, (tx) => tx.blackout.create({ data: { restaurantId: rid, resourceId: s.bea.id, startAt: new Date(at(date, '00:00')), endAt: new Date(at(date, '23:59')) } }));
+      await asTenant(rid, (tx) => tx.resourceHours.create({ data: { tenantId: rid, resourceId: s.alex.id, weekday, startTime: '13:00', endTime: '15:00' } }));
+      await asTenant(rid, (tx) => tx.blackout.create({ data: { tenantId: rid, resourceId: s.bea.id, startAt: new Date(at(date, '00:00')), endAt: new Date(at(date, '23:59')) } }));
       const only = (await q().expect(200)).body.slots;
       expect(times(only)[0]).toBe('13:00');
       expect(times(only).at(-1)).toBe('14:30');
 
-      await asTenant(rid, (tx) => tx.closure.create({ data: { restaurantId: rid, date } }));
+      await asTenant(rid, (tx) => tx.closure.create({ data: { tenantId: rid, date } }));
       expect((await q().expect(200)).body).toMatchObject({ reason: 'CLOSED', slots: [] });
 
       const far = localDate(200);
@@ -211,8 +211,8 @@ describe('universal public API', () => {
 
     it('DST spring-forward day: no slot inside the missing hour, real durations kept', async () => {
       const t = await createTenant({ open: '00:00', close: '06:00' });
-      const stylist = await addResource(t.restaurant.id, { name: 'Night' });
-      const svc = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Late', durationMinutes: 60, slotIntervalMinutes: 60, maxDaysAhead: 730 }, [{ resourceId: stylist.id }]);
+      const stylist = await addResource(t.tenant.id, { name: 'Night' });
+      const svc = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Late', durationMinutes: 60, slotIntervalMinutes: 60, maxDaysAhead: 730 }, [{ resourceId: stylist.id }]);
       const r = await http.get(`/v1/public/services/${svc.id}/availability`).query({ tenant: t.slug, date: '2027-03-14' }).expect(200);
       const locals = times(r.body.slots);
       expect(locals).not.toContain('02:00');
@@ -235,7 +235,7 @@ describe('universal public API', () => {
   describe('CAPACITY_SESSION class', () => {
     it('sessions -> hold seats -> full -> confirm -> move to another session -> cancel; policy and cancelled session', async () => {
       const t = await createTenant({ industry: 'fitness' });
-      const rid = t.restaurant.id;
+      const rid = t.tenant.id;
       const coach = await addResource(rid, { name: 'Coach Kim' });
       const yoga = await addService(rid, 'CAPACITY_SESSION', { name: 'Yoga Flow', durationMinutes: 60, maxQuantity: 3, priceMinor: 2000, priceUnit: 'PER_PERSON' });
       const s1 = await addSession(rid, yoga.id, at(date, '18:00'), { capacity: 3, resourceId: coach.id });
@@ -279,7 +279,7 @@ describe('universal public API', () => {
   describe('RESOURCE_WINDOW rental', () => {
     it('quantity x duration quote, distinct units allocated, invalid duration 422, not enough units 409', async () => {
       const t = await createTenant({ industry: 'rental', open: '08:00', close: '20:00' });
-      const rid = t.restaurant.id;
+      const rid = t.tenant.id;
       const bikes = await Promise.all(['Bike 1', 'Bike 2', 'Bike 3'].map((name) => addResource(rid, { name, type: 'VEHICLE' })));
       const rent = await addService(
         rid,
@@ -309,7 +309,7 @@ describe('universal public API', () => {
   describe('NIGHTLY_STAY hotel', () => {
     async function hotel(extra: Record<string, unknown> = {}) {
       const t = await createTenant({ industry: 'hotel' });
-      const rid = t.restaurant.id;
+      const rid = t.tenant.id;
       const rooms = await Promise.all(['101', '102'].map((name) => addResource(rid, { name: `Room ${name}`, type: 'ROOM', capacity: 2 })));
       const king = await addService(
         rid,
@@ -317,7 +317,7 @@ describe('universal public API', () => {
         { name: 'Deluxe King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT', maxQuantity: 2, minNights: 2, maxNights: 7, cancelCutoffMinutes: 60, ...extra },
         rooms.map((r) => ({ resourceId: r.id })),
       );
-      await asTenant(rid, (tx) => tx.rateOverride.create({ data: { restaurantId: rid, serviceId: king.id, date: localDate(4), priceMinor: 15000 } }));
+      await asTenant(rid, (tx) => tx.rateOverride.create({ data: { tenantId: rid, serviceId: king.id, date: localDate(4), priceMinor: 15000 } }));
       return { ...t, rooms, king };
     }
 
@@ -375,7 +375,7 @@ describe('universal public API', () => {
   describe('intake fields, payment and approval combinations', () => {
     it('required / unknown / typed custom fields are validated; answers are stored and returned', async () => {
       const s = await salon();
-      await asTenant(s.restaurant.id, (tx) =>
+      await asTenant(s.tenant.id, (tx) =>
         tx.service.update({
           where: { id: s.haircut.id },
           data: {
@@ -398,7 +398,7 @@ describe('universal public API', () => {
 
     it('deposit + approval: PENDING_PAYMENT -> paid -> PENDING_APPROVAL; free + approval -> PENDING_APPROVAL', async () => {
       const s = await salon();
-      await asTenant(s.restaurant.id, (tx) =>
+      await asTenant(s.tenant.id, (tx) =>
         tx.service.update({ where: { id: s.haircut.id }, data: { requiresApproval: true, paymentMode: 'DEPOSIT', depositPercent: 20 } }),
       );
       const h = await svcHold({ tenant: s.slug, service_id: s.haircut.id, start: at(date, '09:00') }).expect(201);
@@ -414,7 +414,7 @@ describe('universal public API', () => {
       expect(types).toEqual(expect.arrayContaining(['reservation.pending_payment.v1', 'reservation.pending_approval.v1', 'payment.succeeded.v1']));
       expect(types).not.toContain('reservation.confirmed.v1');
 
-      await asTenant(s.restaurant.id, (tx) => tx.service.update({ where: { id: s.haircut.id }, data: { paymentMode: 'FREE' } }));
+      await asTenant(s.tenant.id, (tx) => tx.service.update({ where: { id: s.haircut.id }, data: { paymentMode: 'FREE' } }));
       const h2 = await svcHold({ tenant: s.slug, service_id: s.haircut.id, start: at(date, '11:00') }).expect(201);
       const b2 = await http.post('/v1/public/bookings').send(confirmBody(h2.body.hold_token)).expect(201);
       expect(b2.body.status).toBe('PENDING_APPROVAL');
@@ -424,9 +424,9 @@ describe('universal public API', () => {
   });
 
   describe('embed origin policy', () => {
-    it('foreign Origin -> 403 on every public resolver (restaurant and service); allowed, first-party and no Origin pass', async () => {
+    it('foreign Origin -> 403 on every public resolver (tenant and service); allowed, first-party and no Origin pass', async () => {
       const s = await salon();
-      await createRestaurant({ slug: 'orig-resto' });
+      await createRestaurantTenant({ slug: 'orig-resto' });
       const foreign = { Origin: 'https://evil.example.com' };
       const allowed = { Origin: 'https://partner.example.com' };
 
@@ -461,7 +461,7 @@ describe('universal public API', () => {
 
   describe('restaurant flow untouched', () => {
     it('a table hold still works and rejects custom fields', async () => {
-      await createRestaurant({ slug: 'resto-cf' });
+      await createRestaurantTenant({ slug: 'resto-cf' });
       const h = await http.post('/v1/public/booking-holds').send({ tenant: 'resto-cf', start: at(date, '19:00'), party_size: 2 }).expect(201);
       expect(h.body.service).toBeUndefined();
       await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token, { custom_fields: { a: 'b' } })).expect(400);

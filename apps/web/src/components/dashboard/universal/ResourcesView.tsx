@@ -295,7 +295,7 @@ function ResourceForm({
       body: { links },
     }),
     {
-      invalidate: [['services'], ['restaurant']],
+      invalidate: [['services'], ['tenant']],
     },
   );
   const offered = services.items

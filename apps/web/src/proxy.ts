@@ -58,8 +58,8 @@ async function slugForManageToken(token: string): Promise<string | null> {
   const hit = cached(tokenSlugCache, token);
   if (hit !== undefined) return hit;
   try {
-    const body = (await getJson(`/v1/public/bookings/${encodeURIComponent(token)}`)) as { restaurant?: { slug?: unknown } };
-    const slug = typeof body.restaurant?.slug === 'string' ? body.restaurant.slug : null;
+    const body = (await getJson(`/v1/public/bookings/${encodeURIComponent(token)}`)) as { tenant?: { slug?: unknown } };
+    const slug = typeof body.tenant?.slug === 'string' ? body.tenant.slug : null;
     store(tokenSlugCache, token, slug);
     return slug;
   } catch {

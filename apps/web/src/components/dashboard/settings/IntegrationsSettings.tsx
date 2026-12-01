@@ -4,12 +4,12 @@ import { CalendarDays, CreditCard, Mail, MessageSquare, type LucideIcon } from '
 import { formatDateTime } from '@/lib/format';
 import type { IntegrationStatus, Integrations } from '@/lib/types';
 import { Badge, Button, Card, CardBody, ErrorState, SimulatedBadge, Skeleton, useToast } from '@/components/ui';
-import { useAdminMutation, useAdminQuery, useRestaurant } from '../hooks';
+import { useAdminMutation, useAdminQuery, useTenantQuery } from '../hooks';
 
 export function IntegrationsSettings() {
   const t = useTranslations('dashboard.settings.integrations');
   const toast = useToast();
-  const zone = useRestaurant().data?.timeZone ?? 'UTC';
+  const zone = useTenantQuery().data?.timeZone ?? 'UTC';
   const q = useAdminQuery<Integrations>(['integrations'], '/v1/admin/integrations');
   const connect = useAdminMutation<void, { authUrl?: string; simulated?: boolean }>(() => ({ path: '/v1/admin/integrations/google/connect', method: 'POST' }), {
     invalidate: [['integrations']],

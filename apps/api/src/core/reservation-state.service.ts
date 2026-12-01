@@ -74,11 +74,11 @@ export class ReservationStateService {
       }
     }
 
-    await this.audit.record(tx, reservation.restaurantId, actor, `reservation.${to.toLowerCase()}`, 'Reservation', reservation.id, { status: from }, { status: to, reason: opts.reason });
+    await this.audit.record(tx, reservation.tenantId, actor, `reservation.${to.toLowerCase()}`, 'Reservation', reservation.id, { status: from }, { status: to, reason: opts.reason });
 
     const event: EventType | null = opts.event !== undefined ? opts.event : eventFor(from, to);
     if (event) {
-      await this.outbox.emit(tx, reservation.restaurantId, event, {
+      await this.outbox.emit(tx, reservation.tenantId, event, {
         reservationId: reservation.id,
         from,
         to,

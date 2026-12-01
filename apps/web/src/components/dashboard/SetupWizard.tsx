@@ -6,12 +6,12 @@ import { ArrowLeft, ArrowRight, Coffee, PartyPopper, Utensils, Wine } from 'luci
 import { RESTAURANT_STYLES, generateTables, type RestaurantStyle } from '@tanco/shared';
 import { isApiError } from '@/lib/api';
 import { Alert, Button, Card, CardBody, CardHeader, ErrorState, Input, LinkButton, Skeleton, StepProgress, cn, useToast } from '@/components/ui';
-import { useAdminMutation, useRestaurant } from './hooks';
+import { useAdminMutation, useTenantQuery } from './hooks';
 import { PageHeader } from './PageHeader';
 import { RESTAURANT_STEPS, restaurantProgress, type RestaurantStep } from './setup-progress';
 import { HoursManager } from './settings/HoursManager';
-import { RestaurantForm } from './settings/RestaurantForm';
-import { GoLiveCard } from './settings/RestaurantSettings';
+import { TenantForm } from './settings/TenantForm';
+import { GoLiveCard } from './settings/TenantSettings';
 import { RulesForm } from './settings/RulesForm';
 import { TablesManager } from './settings/TablesManager';
 import { WidgetSettings } from './settings/WidgetSettings';
@@ -22,14 +22,14 @@ const STYLE_ICONS: Record<RestaurantStyle, typeof Utensils> = { casual: Utensils
 
 export function SetupWizard() {
   const t = useTranslations('dashboard.setup');
-  const restaurant = useRestaurant();
+  const tenant = useTenantQuery();
   const [chosen, setStep] = useState<Step | null>(null);
   const [completed, setCompleted] = useState<string[]>([]);
   const [reviewTab, setReviewTab] = useState<'tables' | 'hours'>('tables');
 
-  if (restaurant.isPending) return <Skeleton className="h-96" />;
-  if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
-  const r = restaurant.data;
+  if (tenant.isPending) return <Skeleton className="h-96" />;
+  if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
+  const r = tenant.data;
   const progress = restaurantProgress(r, completed);
   // Open the first step that still needs work, so "Finish setup" resumes where the owner left off.
   const step: Step = chosen ?? (r.status === 'LIVE' ? 'details' : progress.next);
@@ -71,7 +71,7 @@ export function SetupWizard() {
             <Card>
               <CardHeader title={t('details.title')} description={t('details.body')} />
               <CardBody>
-                <RestaurantForm restaurant={r} onSaved={next} submitLabel={t('saveContinue')} />
+                <TenantForm tenant={r} onSaved={next} submitLabel={t('saveContinue')} />
               </CardBody>
             </Card>
           )}
@@ -109,7 +109,7 @@ export function SetupWizard() {
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
               <WidgetSettings compact />
               <div className="flex flex-col gap-4">
-                <GoLiveCard restaurant={r} />
+                <GoLiveCard tenant={r} />
                 {r.status === 'LIVE' && <LiveCelebration slug={r.slug} />}
               </div>
             </div>

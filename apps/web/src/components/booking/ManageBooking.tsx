@@ -33,7 +33,7 @@ export function ManageBooking({ token, paid }: { token: string; paid: boolean })
 function Manage({ token, booking, paid }: { token: string; booking: PublicBooking; paid: boolean }) {
   const t = useTranslations('manage');
   const queryClient = useQueryClient();
-  const catalog = useCatalog(booking.restaurant.slug);
+  const catalog = useCatalog(booking.tenant.slug);
   const [mode, setMode] = useState<Mode>('view');
   const [message, setMessage] = useState<{ tone: 'success' | 'danger' | 'warning'; title: string; body?: string; phone?: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,7 +41,7 @@ function Manage({ token, booking, paid }: { token: string; booking: PublicBookin
   const [query, setQuery] = useState<SlotQuery>({ partySize: booking.party_size, date: booking.local_date, areaId: '' });
 
   const active = booking.status === 'CONFIRMED' || booking.status === 'PENDING_PAYMENT';
-  const phone = booking.restaurant.phone;
+  const phone = booking.tenant.phone;
 
   const update = (b: PublicBooking) => queryClient.setQueryData(['public-booking', token], b);
 
@@ -199,7 +199,7 @@ function Manage({ token, booking, paid }: { token: string; booking: PublicBookin
       )}
 
       {!active && (
-        <LinkButton href={`/${booking.restaurant.slug}`} variant="accent" size="lg">
+        <LinkButton href={`/${booking.tenant.slug}`} variant="accent" size="lg">
           {t('bookAgain')}
         </LinkButton>
       )}

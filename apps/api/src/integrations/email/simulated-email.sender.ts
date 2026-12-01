@@ -14,7 +14,7 @@ export class SimulatedEmailSender implements EmailSender {
   async send(msg: EmailMessage) {
     const row = await this.prisma.system.simMessage.create({
       data: {
-        restaurantId: msg.restaurantId ?? null,
+        tenantId: msg.tenantId ?? null,
         channel: 'email',
         to: msg.to,
         subject: msg.subject,

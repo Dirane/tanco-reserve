@@ -105,14 +105,14 @@ describe('integration factories', () => {
     const p = selectPaymentProvider(withEnv({ PAYMENT_MODE: 'stripe', STRIPE_SECRET_KEY: 'sk', STRIPE_WEBHOOK_SECRET: 'whsec_1' }), sim);
     stripeMock.checkout.sessions.create.mockResolvedValue({ id: 'cs_test_1', url: 'https://checkout.stripe.com/c/cs_test_1' });
     const out = await p.createCheckout({
-      restaurantId: 'r1', reservationId: 'res1', paymentId: 'pay1', amountMinor: 6000, currency: 'USD',
+      tenantId: 'r1', reservationId: 'res1', paymentId: 'pay1', amountMinor: 6000, currency: 'USD',
       description: 'Deposit', customerEmail: 'a@b.co', successUrl: 'http://ok', cancelUrl: 'http://no',
     });
     expect(out).toEqual({ sessionId: 'cs_test_1', checkoutUrl: 'https://checkout.stripe.com/c/cs_test_1' });
     const [params, opts] = stripeMock.checkout.sessions.create.mock.calls[0]!;
     expect(params).toMatchObject({
       mode: 'payment',
-      metadata: { restaurantId: 'r1', reservationId: 'res1', paymentId: 'pay1' },
+      metadata: { tenantId: 'r1', reservationId: 'res1', paymentId: 'pay1' },
       line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: 6000 } }],
       customer_email: 'a@b.co',
     });

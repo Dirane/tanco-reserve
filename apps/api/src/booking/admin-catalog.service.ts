@@ -21,7 +21,7 @@ type ResourceIn = z.infer<typeof createResourceSchema>;
 type ResourcePatch = z.infer<typeof patchResourceSchema>;
 
 export function adminServiceView(s: LoadedService) {
-  const { links, restaurantId: _tenant, ...rest } = s;
+  const { links, tenantId: _tenant, ...rest } = s;
   return {
     ...rest,
     createdAt: s.createdAt.toISOString(),
@@ -33,7 +33,7 @@ export function adminServiceView(s: LoadedService) {
 }
 
 export function adminResourceView(r: Resource & { hours: ResourceHours[] }) {
-  const { restaurantId: _tenant, hours, ...rest } = r;
+  const { tenantId: _tenant, hours, ...rest } = r;
   return {
     ...rest,
     createdAt: r.createdAt.toISOString(),
@@ -53,8 +53,8 @@ export class AdminCatalogService {
     private readonly cache: ServiceAvailabilityCache,
   ) {}
 
-  private tx<T>(restaurantId: string, fn: (tx: Tx) => Promise<T>) {
-    return this.prisma.tenantTx(restaurantId, fn);
+  private tx<T>(tenantId: string, fn: (tx: Tx) => Promise<T>) {
+    return this.prisma.tenantTx(tenantId, fn);
   }
 
   private async serviceOr404(tx: Tx, id: string) {
@@ -68,7 +68,7 @@ export class AdminCatalogService {
   listServices(rid: string, q: { includeInactive?: boolean }) {
     return this.tx(rid, async (tx) => {
       const rows = await tx.service.findMany({
-        where: { restaurantId: rid, ...(q.includeInactive ? {} : { active: true }) },
+        where: { tenantId: rid, ...(q.includeInactive ? {} : { active: true }) },
         include: { links: { include: { resource: { include: { hours: true } } } } },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       });
@@ -83,7 +83,7 @@ export class AdminCatalogService {
   createService(rid: string, input: ServiceIn, actor: Actor) {
     return this.tx(rid, async (tx) => {
       const s = await tx.service
-        .create({ data: { restaurantId: rid, ...input, intakeFields: input.intakeFields as Prisma.InputJsonValue } })
+        .create({ data: { tenantId: rid, ...input, intakeFields: input.intakeFields as Prisma.InputJsonValue } })
         .catch((e) => rethrowDb(e, 'Service'));
       await this.audit.record(tx, rid, actor, 'service.created', 'Service', s.id, undefined, s);
       return adminServiceView(await this.serviceOr404(tx, s.id));
@@ -122,7 +122,7 @@ export class AdminCatalogService {
       await tx.serviceResource.deleteMany({ where: { serviceId: id } });
       if (input.links.length)
         await tx.serviceResource
-          .createMany({ data: input.links.map((l) => ({ restaurantId: rid, serviceId: id, resourceId: l.resourceId, role: l.role })) })
+          .createMany({ data: input.links.map((l) => ({ tenantId: rid, serviceId: id, resourceId: l.resourceId, role: l.role })) })
           .catch((e) => rethrowDb(e, 'Resource'));
       await this.audit.record(tx, rid, actor, 'service.resources_set', 'Service', id,
         before.links.map((l) => ({ resourceId: l.resourceId, role: l.role })), input.links);
@@ -142,14 +142,14 @@ export class AdminCatalogService {
   /** A linked login must be a member of this tenant. */
   private async checkUser(tx: Tx, rid: string, userId: string | null | undefined) {
     if (!userId) return;
-    const m = await tx.membership.findFirst({ where: { restaurantId: rid, userId }, select: { id: true } });
+    const m = await tx.membership.findFirst({ where: { tenantId: rid, userId }, select: { id: true } });
     if (!m) throw Errors.notFound('User');
   }
 
   listResources(rid: string, q: { type?: ResourceType; includeInactive?: boolean }) {
     return this.tx(rid, async (tx) => {
       const rows = await tx.resource.findMany({
-        where: { restaurantId: rid, ...(q.type ? { type: q.type } : {}), ...(q.includeInactive ? {} : { active: true }) },
+        where: { tenantId: rid, ...(q.type ? { type: q.type } : {}), ...(q.includeInactive ? {} : { active: true }) },
         include: { hours: true },
         orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       });
@@ -161,7 +161,7 @@ export class AdminCatalogService {
     return this.tx(rid, async (tx) => {
       await this.checkUser(tx, rid, input.userId);
       const r = await tx.resource
-        .create({ data: { restaurantId: rid, ...input, attributes: input.attributes as Prisma.InputJsonValue } })
+        .create({ data: { tenantId: rid, ...input, attributes: input.attributes as Prisma.InputJsonValue } })
         .catch((e) => rethrowDb(e, 'Resource'));
       await this.audit.record(tx, rid, actor, 'resource.created', 'Resource', r.id, undefined, r);
       return adminResourceView(await this.resourceOr404(tx, r.id));
@@ -190,7 +190,7 @@ export class AdminCatalogService {
     return this.tx(rid, async (tx) => {
       const before = await this.resourceOr404(tx, id);
       await tx.resourceHours.deleteMany({ where: { resourceId: id } });
-      if (input.hours.length) await tx.resourceHours.createMany({ data: input.hours.map((h) => ({ restaurantId: rid, resourceId: id, ...h })) });
+      if (input.hours.length) await tx.resourceHours.createMany({ data: input.hours.map((h) => ({ tenantId: rid, resourceId: id, ...h })) });
       await this.audit.record(tx, rid, actor, 'resource.hours_set', 'Resource', id, before.hours.map((h) => ({ weekday: h.weekday, startTime: h.startTime, endTime: h.endTime })), input.hours);
       this.cache.invalidate(rid);
       return adminResourceView(await this.resourceOr404(tx, id));

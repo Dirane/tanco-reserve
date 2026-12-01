@@ -10,7 +10,7 @@ import type { NotificationContext, NotificationJob } from './types';
 export const manageUrl = (token: string) => `${env().PUBLIC_BOOKING_URL}/manage/${token}`;
 export const reference = (reservationId: string) => `TR-${reservationId.slice(-6).toUpperCase()}`;
 
-/** Loads a reservation with its guest, restaurant and payment into template variables (cross-tenant: system client). */
+/** Loads a reservation with its guest, tenant and payment into template variables (cross-tenant: system client). */
 @Injectable()
 export class NotificationContextService {
   constructor(
@@ -23,7 +23,7 @@ export class NotificationContextService {
       where: { id: job.reservationId },
       include: {
         guest: true,
-        restaurant: true,
+        tenant: true,
         payments: { orderBy: { createdAt: 'desc' } },
         service: { select: { name: true, checkInTime: true, checkOutTime: true } },
         session: { select: { resourceId: true } },
@@ -43,7 +43,7 @@ export class NotificationContextService {
     const quote = r.quote as { total_minor?: number; currency?: string } | null;
     // Waitlist offers have no guest yet: the contact comes from the waitlist entry.
     const entry = job.type === 'waitlist_offer' ? await this.prisma.system.waitlistEntry.findFirst({ where: { offerReservationId: r.id } }) : null;
-    const zone = r.restaurant.timeZone;
+    const zone = r.tenant.timeZone;
     const local = DateTime.fromJSDate(r.startAt, { zone });
     const ctx: NotificationContext = {
       reservation_id: r.id,
@@ -65,25 +65,25 @@ export class NotificationContextService {
       local_time: local.toFormat('HH:mm'),
       local_time_label: local.toFormat('h:mm a'),
       timezone: zone,
-      location: r.restaurant.address,
+      location: r.tenant.address,
       note: r.note,
       cancel_reason: r.cancelReason,
       manage_url: manageUrl(r.manageToken),
       ics_url: `${env().API_PUBLIC_URL}/v1/public/bookings/${r.manageToken}/ics`,
-      restaurant: {
-        id: r.restaurant.id,
-        name: r.restaurant.name,
-        phone: r.restaurant.phone,
-        email: r.restaurant.email,
-        accent_color: r.restaurant.accentColor,
-        logo_url: r.restaurant.logoUrl,
-        address: r.restaurant.address,
+      tenant: {
+        id: r.tenant.id,
+        name: r.tenant.name,
+        phone: r.tenant.phone,
+        email: r.tenant.email,
+        accent_color: r.tenant.accentColor,
+        logo_url: r.tenant.logoUrl,
+        address: r.tenant.address,
         time_zone: zone,
       },
       model: r.model,
       service_name: r.service?.name ?? null,
       what,
-      summary: bookingSummary({ model: r.model, serviceName: r.service?.name, staffName, partySize: r.partySize, restaurantName: r.restaurant.name }),
+      summary: bookingSummary({ model: r.model, serviceName: r.service?.name, staffName, partySize: r.partySize, tenantName: r.tenant.name }),
       staff_name: staffName,
       resource_names: resources.map((x) => x.name),
       check_in_label: r.checkIn ? `${DateTime.fromJSDate(r.startAt, { zone }).toFormat('cccc d LLLL yyyy')} from ${DateTime.fromJSDate(r.startAt, { zone }).toFormat('h:mm a')}` : null,
@@ -94,7 +94,7 @@ export class NotificationContextService {
       reject_reason: r.rejectReason,
     };
     if (entry && r.holdToken) {
-      ctx.claim_url = `${env().PUBLIC_BOOKING_URL}/${r.restaurant.slug}/claim/${r.holdToken}`;
+      ctx.claim_url = `${env().PUBLIC_BOOKING_URL}/${r.tenant.slug}/claim/${r.holdToken}`;
       if (r.holdExpiresAt) ctx.offer_expires_label = DateTime.fromJSDate(r.holdExpiresAt, { zone }).toFormat('h:mm a');
     }
 

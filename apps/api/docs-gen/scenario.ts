@@ -46,11 +46,11 @@ export async function scenario(ctx: Ctx) {
   DB = ctx.db;
   await health();
   const tok = await auth();
-  await restaurantPublic();
+  await tenantPublic();
   await payments();
   await services();
   await waitlist();
-  await adminRestaurant(tok.manager, tok.owner);
+  await adminTenant(tok.manager, tok.owner);
   await adminConfig(tok.manager, tok.owner);
   await adminBookings(tok.manager);
   await adminStaff(tok.manager, tok.owner);
@@ -102,8 +102,8 @@ async function auth() {
 /* ------------------------------ public: restaurants ------------------------------ */
 
 let bellaDate = '';
-async function restaurantPublic() {
-  const bella = await DB.restaurant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } });
+async function tenantPublic() {
+  const bella = await DB.tenant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } });
   let d = DT.now().setZone(bella.timeZone).plus({ days: 7 });
   while (d.weekday === 1) d = d.plus({ days: 1 });
   bellaDate = d.toISODate()!;
@@ -151,7 +151,7 @@ async function restaurantPublic() {
 /* ------------------------------ payments ------------------------------ */
 
 async function bookService(slug: string, serviceName: string) {
-  const svc = await DB.service.findFirstOrThrow({ where: { name: serviceName, restaurant: { slug } } });
+  const svc = await DB.service.findFirstOrThrow({ where: { name: serviceName, tenant: { slug } } });
   return svc;
 }
 
@@ -212,7 +212,7 @@ async function services() {
   const date = await firstSlotDate('luxe-hair-studio', salon.id);
   const availability: OpMeta = { tag: tagA, method: 'GET', route: '/v1/public/services/{id}/availability', summary: 'Appointment or rental start times for a date (TIME_SLOT, RESOURCE_WINDOW)', description: 'Each slot carries `remaining` and a full `quote`. `resource_id` picks a staff member; `duration_minutes` and `quantity` apply to rentals.', auth: 'public-key', query: Sx.serviceAvailabilityQuerySchema };
   const av = await call(availability, { url: `/v1/public/services/${salon.id}/availability`, query: { tenant: 'luxe-hair-studio', date }, example: 'Salon appointment' }, 200);
-  const bikes = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'city-bike-rentals' }, model: 'RESOURCE_WINDOW' }, orderBy: { sortOrder: 'asc' } });
+  const bikes = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'city-bike-rentals' }, model: 'RESOURCE_WINDOW' }, orderBy: { sortOrder: 'asc' } });
   const bikeDate = await firstSlotDate('city-bike-rentals', bikes.id, { duration_minutes: bikes.durationMinutes * 2, quantity: 2 });
   const bav = await call(availability, { url: `/v1/public/services/${bikes.id}/availability`, query: { tenant: 'city-bike-rentals', date: bikeDate, duration_minutes: bikes.durationMinutes * 2, quantity: 2 }, example: 'Bike rental: 2 bikes for 2 hours' }, 200);
   await call(availability, { url: `/v1/public/services/${bikes.id}/availability`, query: { tenant: 'city-bike-rentals', date: bikeDate, duration_minutes: 45 }, example: 'Duration not a whole number of units' }, 200);
@@ -229,7 +229,7 @@ async function services() {
   await call(hold, { url: '/v1/public/booking-holds', headers: { 'Idempotency-Key': KEY() }, body: { tenant: 'city-bike-rentals', service_id: bikes.id, start: bav.slots[0].start, duration_minutes: bikes.durationMinutes * 2, quantity: 2 }, example: 'Rental: 2 bikes, 2 hours' }, 201);
 
   // Sessions (fitness class).
-  const cls = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'peak-fitness' }, model: 'CAPACITY_SESSION' }, orderBy: { sortOrder: 'asc' } });
+  const cls = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'peak-fitness' }, model: 'CAPACITY_SESSION' }, orderBy: { sortOrder: 'asc' } });
   const from = DT.now().plus({ days: 1 }).toISODate()!;
   const to = DT.now().plus({ days: 7 }).toISODate()!;
   const sessions = await call({ tag: tagA, method: 'GET', route: '/v1/public/services/{id}/sessions', summary: 'Scheduled classes/sessions with seats left (CAPACITY_SESSION)', auth: 'public-key', query: Sx.sessionsQuerySchema }, { url: `/v1/public/services/${cls.id}/sessions`, query: { tenant: 'peak-fitness', from, to } }, 200);
@@ -238,7 +238,7 @@ async function services() {
   await call(book, { url: '/v1/public/bookings', headers: { 'Idempotency-Key': KEY() }, body: { hold_token: ch.hold_token, guest: { name: 'Hana Sato', email: 'hana.sato@example.com' }, ...consent }, example: 'Class seats confirmed' }, 201);
 
   // Stays (hotel).
-  const room = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'harbor-view-inn' }, model: 'NIGHTLY_STAY' }, orderBy: { sortOrder: 'asc' } });
+  const room = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'harbor-view-inn' }, model: 'NIGHTLY_STAY' }, orderBy: { sortOrder: 'asc' } });
   const nights = Math.max(2, room.minNights);
   const cal = await call({ tag: tagA, method: 'GET', route: '/v1/public/services/{id}/stay-calendar', summary: 'Rooms left and nightly price per arrival date (NIGHTLY_STAY)', auth: 'public-key', query: Sx.stayCalendarQuerySchema }, { url: `/v1/public/services/${room.id}/stay-calendar`, query: { tenant: 'harbor-view-inn', from: DT.now().plus({ days: 10 }).toISODate()!, days: 14 } }, 200);
   const arrival = (cal.days as Body[]).find((d, i, all) => d.arrival_allowed && all.slice(i, i + nights).every((x) => x.rooms_left > 0))!.date as string;
@@ -250,7 +250,7 @@ async function services() {
   await call(book, { url: '/v1/public/bookings', headers: { 'Idempotency-Key': KEY() }, body: { hold_token: rh.hold_token, guest: { name: 'Olivia Brandt', email: 'olivia.brandt@example.com' }, note: 'Late arrival around 22:00', ...consent }, example: 'Stay with 20% deposit → checkout' }, 201);
 
   // Approval + intake fields (dental new-patient exam).
-  const exam = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'bright-smile-dental' }, requiresApproval: true } });
+  const exam = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'bright-smile-dental' }, requiresApproval: true } });
   const edate = await firstSlotDate('bright-smile-dental', exam.id);
   const eav = await raw('GET', `/v1/public/services/${exam.id}/availability`, { tenant: 'bright-smile-dental', date: edate });
   const eh = await raw('POST', '/v1/public/booking-holds', undefined, { tenant: 'bright-smile-dental', service_id: exam.id, start: eav.slots[0].start });
@@ -265,7 +265,7 @@ async function services() {
 
 async function waitlist() {
   const t = { tag: 'Public · Waitlist', auth: 'public-key' as const };
-  const cls = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'peak-fitness' }, model: 'CAPACITY_SESSION' }, orderBy: { sortOrder: 'asc' } });
+  const cls = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'peak-fitness' }, model: 'CAPACITY_SESSION' }, orderBy: { sortOrder: 'asc' } });
   const join: OpMeta = { ...t, method: 'POST', route: '/v1/public/waitlist', summary: 'Join the waitlist; you get an offer link when a spot frees up', body: Sx.waitlistJoinSchema };
   const date = DT.now().plus({ days: 3 }).toISODate()!;
   const w = await call(join, { url: '/v1/public/waitlist', body: { tenant: 'peak-fitness', service_id: cls.id, date, party_size: 1, preferred_from: '17:00', preferred_to: '20:00', guest: { name: 'Noah Kim', email: 'noah.kim@example.com' } }, example: 'Class waitlist' }, 201);
@@ -287,18 +287,18 @@ async function waitlist() {
   await call(lookup, { url: '/v1/public/booking-lookups', body: { tenant: 'luxe-hair-studio', email: 'not-an-email' }, example: 'Invalid email' }, 400);
 }
 
-/* ------------------------------ admin: restaurant (Phase 1) ------------------------------ */
+/* ------------------------------ admin: tenant (Phase 1) ------------------------------ */
 
-async function adminRestaurant(tok: string, owner: string) {
-  const bellaId = (await DB.restaurant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } })).id;
-  const O = { token: owner, headers: { 'X-Restaurant-Id': bellaId } };
+async function adminTenant(tok: string, owner: string) {
+  const bellaId = (await DB.tenant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } })).id;
+  const O = { token: owner, headers: { 'X-Tenant-Id': bellaId } };
   const own = { roles: ['OWNER'] };
   const t = { tag: 'Admin · Business', roles: ['OWNER', 'MANAGER'] };
-  await call({ ...t, method: 'GET', route: '/v1/admin/restaurant', summary: 'Business profile, status and setup checklist', roles: ['OWNER', 'MANAGER', 'HOST'] }, { url: '/v1/admin/restaurant', token: tok }, 200);
-  await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { description: 'Family-run trattoria serving handmade pasta since 1998.', phone: '+1 312 555 0100' } }, 200);
-  await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { menuUrl: 'https://bellatrattoria.example/menu', websiteUrl: 'https://bellatrattoria.example', instagram: '@bellatrattoria' }, example: 'Booking page links' }, 200);
-  await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { menuUrl: 'javascript:alert(1)' }, example: 'Unsafe link refused' }, 400);
-  await call({ ...t, method: 'PATCH', route: '/v1/admin/restaurant', summary: 'Update the business profile', body: Sx.updateRestaurantSchema }, { url: '/v1/admin/restaurant', token: tok, body: { timeZone: 'Mars/Olympus' }, example: 'Unknown time zone' }, 400);
+  await call({ ...t, method: 'GET', route: '/v1/admin/tenant', summary: 'Business profile, status and setup checklist', roles: ['OWNER', 'MANAGER', 'HOST'] }, { url: '/v1/admin/tenant', token: tok }, 200);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/tenant', summary: 'Update the business profile', body: Sx.updateTenantSchema }, { url: '/v1/admin/tenant', token: tok, body: { description: 'Family-run trattoria serving handmade pasta since 1998.', phone: '+1 312 555 0100' } }, 200);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/tenant', summary: 'Update the business profile', body: Sx.updateTenantSchema }, { url: '/v1/admin/tenant', token: tok, body: { menuUrl: 'https://bellatrattoria.example/menu', websiteUrl: 'https://bellatrattoria.example', instagram: '@bellatrattoria' }, example: 'Booking page links' }, 200);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/tenant', summary: 'Update the business profile', body: Sx.updateTenantSchema }, { url: '/v1/admin/tenant', token: tok, body: { menuUrl: 'javascript:alert(1)' }, example: 'Unsafe link refused' }, 400);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/tenant', summary: 'Update the business profile', body: Sx.updateTenantSchema }, { url: '/v1/admin/tenant', token: tok, body: { timeZone: 'Mars/Olympus' }, example: 'Unknown time zone' }, 400);
   const w = await call({ ...t, method: 'GET', route: '/v1/admin/widget', summary: 'Embed settings and the copy-paste snippet', ...own }, { url: '/v1/admin/widget', ...O }, 200);
   await call({ ...t, method: 'PUT', route: '/v1/admin/widget', summary: 'Set allowlisted websites, accent colour and logo', body: Sx.widgetSettingsSchema, ...own }, { url: '/v1/admin/widget', ...O, body: { allowedOrigins: [...new Set([...(w.allowedOrigins as string[]), 'https://bellatrattoria.example'])], accentColor: w.accentColor, logoUrl: null } }, 200);
   await call({ ...t, method: 'PUT', route: '/v1/admin/widget', summary: 'Set allowlisted websites, accent colour and logo', body: Sx.widgetSettingsSchema, ...own }, { url: '/v1/admin/widget', ...O, body: { allowedOrigins: ['https://site.example/path'], accentColor: '#0F766E' }, example: 'Origin with a path' }, 400);
@@ -313,8 +313,8 @@ async function callAny(m: Pick<OpMeta, 'method' | 'route' | 'summary'> & Partial
 }
 
 async function adminConfig(tok: string, owner: string) {
-  const bellaId = (await DB.restaurant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } })).id;
-  const O = { token: owner, headers: { 'X-Restaurant-Id': bellaId } };
+  const bellaId = (await DB.tenant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } })).id;
+  const O = { token: owner, headers: { 'X-Tenant-Id': bellaId } };
   const t = { tag: 'Admin · Restaurant setup', roles: ['OWNER', 'MANAGER'] };
   await call({ ...t, method: 'GET', route: '/v1/admin/areas', summary: 'Dining areas' }, { url: '/v1/admin/areas', token: tok }, 200);
   const area = await call({ ...t, method: 'POST', route: '/v1/admin/areas', summary: 'Create an area', body: Sx.areaSchema }, { url: '/v1/admin/areas', token: tok, body: { name: 'Garden', onlineBookable: true, sortOrder: 9 } }, 201);
@@ -334,9 +334,9 @@ async function adminConfig(tok: string, owner: string) {
   const rules = await call({ ...t, method: 'GET', route: '/v1/admin/booking-rules', summary: 'Booking rules (party sizes, notice, turn times, deposits)' }, { url: '/v1/admin/booking-rules', token: tok }, 200);
   const { slotMinutes, maxDaysAhead, minNoticeMinutes, minParty, maxParty, cancelCutoffMinutes, depositFromPartySize, depositPerGuestMinor, currency, turnTimes } = rules;
   await call({ ...t, method: 'PUT', route: '/v1/admin/booking-rules', summary: 'Replace booking rules (revisioned)', body: Sx.bookingRulesSchema }, { url: '/v1/admin/booking-rules', token: tok, body: { slotMinutes, maxDaysAhead, minNoticeMinutes, minParty, maxParty, cancelCutoffMinutes, depositFromPartySize, depositPerGuestMinor, currency, turnTimes } }, 200);
-  // Restaurant setup endpoints, shown on the draft restaurant (owner of Sushi Kaze).
+  // Restaurant setup endpoints, shown on the draft tenant (owner of Sushi Kaze).
   await call({ ...t, method: 'POST', route: '/v1/admin/setup/auto-populate', summary: 'Generate areas, tables and default hours from the restaurant template', body: Sx.autoPopulateSchema, roles: ['OWNER'] }, { url: '/v1/admin/setup/auto-populate', ...O, body: { tableCount: 14, style: 'casual' }, example: 'Refused: upcoming bookings exist' }, 422);
-  await call({ ...t, method: 'POST', route: '/v1/admin/restaurant/go-live', summary: 'Open online booking once the setup checklist is complete', roles: ['OWNER'] }, { url: '/v1/admin/restaurant/go-live', ...O, example: 'Already live' }, 200);
+  await call({ ...t, method: 'POST', route: '/v1/admin/tenant/go-live', summary: 'Open online booking once the setup checklist is complete', roles: ['OWNER'] }, { url: '/v1/admin/tenant/go-live', ...O, example: 'Already live' }, 200);
 }
 
 async function adminBookings(tok: string) {
@@ -365,8 +365,8 @@ async function adminBookings(tok: string) {
 }
 
 async function adminStaff(tok: string, owner: string) {
-  const bellaId = (await DB.restaurant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } })).id;
-  const O = { token: owner, headers: { 'X-Restaurant-Id': bellaId } };
+  const bellaId = (await DB.tenant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } })).id;
+  const O = { token: owner, headers: { 'X-Tenant-Id': bellaId } };
   const own = { roles: ['OWNER'] };
   const t = { tag: 'Admin · Customers, team & reports', roles: ['OWNER', 'MANAGER'] };
   const g = await call({ ...t, method: 'GET', route: '/v1/admin/guests', summary: 'Customer list with visit history (search with q)' }, { url: '/v1/admin/guests', token: tok, query: { q: 'dana' } }, 200);
@@ -388,8 +388,8 @@ async function adminStaff(tok: string, owner: string) {
 /* ------------------------------ admin: universal ------------------------------ */
 
 async function universalAdmin(owner: string, fitness: string, hotel: string) {
-  const salon = await DB.restaurant.findUniqueOrThrow({ where: { slug: 'luxe-hair-studio' } });
-  const H = { 'X-Restaurant-Id': salon.id };
+  const salon = await DB.tenant.findUniqueOrThrow({ where: { slug: 'luxe-hair-studio' } });
+  const H = { 'X-Tenant-Id': salon.id };
   const t = { tag: 'Admin · Services & resources', roles: ['OWNER', 'MANAGER'] };
   await call({ ...t, method: 'GET', route: '/v1/admin/services', summary: 'Services (add includeInactive=true for archived ones)', roles: ['OWNER', 'MANAGER', 'HOST'] }, { url: '/v1/admin/services', token: owner, headers: H }, 200);
   const svc = await call({ ...t, method: 'POST', route: '/v1/admin/services', summary: 'Create a service (any booking model)', body: Sx.createServiceSchema }, {
@@ -416,7 +416,7 @@ async function universalAdmin(owner: string, fitness: string, hotel: string) {
   await call({ ...t, method: 'DELETE', route: '/v1/admin/resources/{id}', summary: 'Deactivate a resource' }, { url: `/v1/admin/resources/${res.id}`, token: owner, headers: H }, 204);
 
   // Sessions (fitness manager).
-  const cls = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'peak-fitness' }, model: 'CAPACITY_SESSION' }, orderBy: { sortOrder: 'asc' } });
+  const cls = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'peak-fitness' }, model: 'CAPACITY_SESSION' }, orderBy: { sortOrder: 'asc' } });
   const sFrom = DT.now().plus({ days: 60 }).toISODate()!;
   await call({ ...bt, method: 'GET', route: '/v1/admin/sessions', summary: 'Sessions in a range with booked seats', roles: ['OWNER', 'MANAGER', 'HOST'] }, { url: '/v1/admin/sessions', token: fitness, query: { from: DT.now().toISODate()!, to: DT.now().plus({ days: 3 }).toISODate()!, serviceId: cls.id } }, 200);
   const one = await call({ ...bt, method: 'POST', route: '/v1/admin/sessions', summary: 'Schedule one session', body: Sx.createSessionSchema }, { url: '/v1/admin/sessions', token: fitness, body: { serviceId: cls.id, startAt: DT.fromISO(`${sFrom}T07:30`, { zone: 'America/Chicago' }).toUTC().toISO(), capacity: 16, note: 'Guest instructor' } }, 201);
@@ -425,20 +425,20 @@ async function universalAdmin(owner: string, fitness: string, hotel: string) {
   await call({ ...bt, method: 'POST', route: '/v1/admin/sessions/{id}/cancel', summary: 'Cancel a session: bookings cancelled, refunded and notified', body: Sx.cancelSessionSchema }, { url: `/v1/admin/sessions/${one.id}/cancel`, token: fitness, body: { reason: 'Studio maintenance' } }, 200);
 
   // Nightly rates (hotel manager).
-  const room = await DB.service.findFirstOrThrow({ where: { restaurant: { slug: 'harbor-view-inn' }, model: 'NIGHTLY_STAY' }, orderBy: { sortOrder: 'asc' } });
+  const room = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'harbor-view-inn' }, model: 'NIGHTLY_STAY' }, orderBy: { sortOrder: 'asc' } });
   const rFrom = DT.now().plus({ days: 30 }).toISODate()!;
   await call({ ...bt, method: 'PUT', route: '/v1/admin/services/{id}/rates', summary: 'Set (or clear with null) nightly price overrides', body: Sx.ratesSchema }, { url: `/v1/admin/services/${room.id}/rates`, token: hotel, body: { rates: [{ date: rFrom, priceMinor: 21000 }, { date: DT.fromISO(rFrom).plus({ days: 1 }).toISODate(), priceMinor: null }] } }, 200);
   await call({ ...bt, method: 'GET', route: '/v1/admin/services/{id}/rates', summary: 'Base price and overrides in a range' }, { url: `/v1/admin/services/${room.id}/rates`, token: hotel, query: { from: rFrom, to: DT.fromISO(rFrom).plus({ days: 6 }).toISODate()! } }, 200);
 
   // Approvals + waitlist (dental, as owner).
-  const dental = await DB.restaurant.findUniqueOrThrow({ where: { slug: 'bright-smile-dental' } });
-  const D = { 'X-Restaurant-Id': dental.id };
+  const dental = await DB.tenant.findUniqueOrThrow({ where: { slug: 'bright-smile-dental' } });
+  const D = { 'X-Tenant-Id': dental.id };
   const at = { tag: 'Admin · Bookings', roles: ['OWNER', 'MANAGER', 'HOST'] };
   const ap = await call({ ...at, method: 'GET', route: '/v1/admin/approvals', summary: 'Requests waiting for approval' }, { url: '/v1/admin/approvals', token: owner, headers: D }, 200);
   const pending = items(ap)[0];
   if (pending) await call({ ...at, method: 'POST', route: '/v1/admin/bookings/{id}/status', summary: 'Change status (seat, check in, complete, no-show, cancel, approve, reject)', body: Sx.statusChangeSchema }, { url: `/v1/admin/bookings/${pending.id}/status`, token: owner, headers: D, body: { status: 'CONFIRMED' }, example: `Approve a request${dentalPending ? ` (${dentalPending})` : ''}` }, 200);
   const svcBook: OpMeta = { ...at, method: 'POST', route: '/v1/admin/bookings', summary: 'Create a booking as staff (phone, walk-in, or any service model)', body: Sx.adminServiceBookingSchema, idempotent: true };
-  const clean = await DB.service.findFirstOrThrow({ where: { restaurantId: dental.id, requiresApproval: false, active: true } });
+  const clean = await DB.service.findFirstOrThrow({ where: { tenantId: dental.id, requiresApproval: false, active: true } });
   const cdate = await firstSlotDate('bright-smile-dental', clean.id);
   const cav = await raw('GET', `/v1/public/services/${clean.id}/availability`, { tenant: 'bright-smile-dental', date: cdate });
   await call(svcBook, { url: '/v1/admin/bookings', token: owner, headers: { ...D, 'Idempotency-Key': KEY() }, body: { serviceId: clean.id, start: cav.slots[0].start, source: 'PHONE', guest: { name: 'Victor Hale', phone: '+1 415 555 0123' } }, example: 'Phone booking for an appointment (provider + room)' }, 201);
@@ -461,8 +461,8 @@ async function managerToken() {
 /* ------------------------------ platform: webhooks ------------------------------ */
 
 async function platform(owner: string) {
-  const salon = await DB.restaurant.findUniqueOrThrow({ where: { slug: 'luxe-hair-studio' } });
-  const H = { 'X-Restaurant-Id': salon.id };
+  const salon = await DB.tenant.findUniqueOrThrow({ where: { slug: 'luxe-hair-studio' } });
+  const H = { 'X-Tenant-Id': salon.id };
   const t = { tag: 'Admin · Webhooks', roles: ['OWNER', 'MANAGER'] };
   await call({ ...t, method: 'GET', route: '/v1/admin/webhook-event-types', summary: 'Event types you can subscribe to' }, { url: '/v1/admin/webhook-event-types', token: owner, headers: H }, 200);
   const ep = await call({ ...t, method: 'POST', route: '/v1/admin/webhook-endpoints', summary: 'Register an endpoint (the signing secret is returned only once)', body: Sx.createWebhookEndpointSchema }, { url: '/v1/admin/webhook-endpoints', token: owner, headers: H, body: { url: 'http://localhost:3001/v1/dev/webhook-sink', description: 'CRM sync', events: ['reservation.confirmed.v1', 'reservation.cancelled.v1'] } }, 201);
@@ -495,7 +495,7 @@ async function onboarding() {
   await call({ ...a, method: 'GET', route: '/v1/admin/industry-templates', summary: 'Industry templates (services, resources, hours, rules)' }, { url: '/v1/admin/industry-templates', token: tok }, 200);
   await call({ ...a, method: 'POST', route: '/v1/admin/setup/industry', summary: 'Apply an industry template to a new (DRAFT) business', body: Sx.industrySetupSchema }, { url: '/v1/admin/setup/industry', token: tok, body: { template: 'medical' } }, 201);
   await call({ ...a, method: 'POST', route: '/v1/admin/setup/industry', summary: 'Apply an industry template to a new (DRAFT) business', body: Sx.industrySetupSchema }, { url: '/v1/admin/setup/industry', token: tok, body: { template: 'medical' }, example: 'Already set up' }, 422);
-  await call({ tag: 'Admin · Business', roles: ['OWNER', 'MANAGER'], method: 'POST', route: '/v1/admin/restaurant/go-live', summary: 'Open online booking once the setup checklist is complete' }, { url: '/v1/admin/restaurant/go-live', token: tok, example: 'Service business goes live' }, 200);
+  await call({ tag: 'Admin · Business', roles: ['OWNER', 'MANAGER'], method: 'POST', route: '/v1/admin/tenant/go-live', summary: 'Open online booking once the setup checklist is complete' }, { url: '/v1/admin/tenant/go-live', token: tok, example: 'Service business goes live' }, 200);
   const pw: OpMeta = { tag: 'Auth', method: 'POST', route: '/v1/auth/password', summary: 'Change your password (revokes older sessions, returns a fresh one)', body: Sx.passwordChangeSchema };
   await call(pw, { url: '/v1/auth/password', token: tok, body: { currentPassword: 'wrong', newPassword: 'another-long-pass-7' }, example: 'Wrong current password' }, 422);
   const np = await call(pw, { url: '/v1/auth/password', token: tok, body: { currentPassword: 'a-long-passphrase-42', newPassword: 'another-long-pass-7' }, example: 'Changed' }, 200);
@@ -512,7 +512,7 @@ async function controlPlane() {
   const note = 'Tanco operators only: `isPlatformAdmin` users with MFA. Cross-tenant by design, counts only (no customer data); every write is recorded in the business\'s own audit log.';
   await call({ ...t, method: 'GET', route: '/v1/platform/overview', summary: 'Platform totals (businesses by status and industry, recent bookings)', description: note }, { url: '/v1/platform/overview', token: tok }, 200);
   await call({ ...t, method: 'GET', route: '/v1/platform/tenants', summary: 'All businesses (search, status filter, cursor pagination)', description: note }, { url: '/v1/platform/tenants', token: tok, query: { limit: 3 } }, 200);
-  const sushi = await DB.restaurant.findUniqueOrThrow({ where: { slug: 'sushi-kaze' } });
+  const sushi = await DB.tenant.findUniqueOrThrow({ where: { slug: 'sushi-kaze' } });
   await call({ ...t, method: 'GET', route: '/v1/platform/tenants/{id}', summary: 'One business: team, status, platform actions' }, { url: `/v1/platform/tenants/${sushi.id}`, token: tok }, 200);
   const suspend: OpMeta = { ...t, method: 'POST', route: '/v1/platform/tenants/{id}/suspend', summary: 'Suspend a business (public API answers 403 TENANT_DISABLED)', description: 'Staff can still sign in and see the reason; only the platform can reactivate.', body: suspendSchema } as OpMeta;
   await call(suspend, { url: `/v1/platform/tenants/${sushi.id}/suspend`, token: tok, body: { reason: 'Payment dispute under review' } }, 200);

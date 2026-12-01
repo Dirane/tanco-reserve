@@ -6,7 +6,7 @@ test.describe('TIME_SLOT services', () => {
     const { catalog } = await findService(request, 'luxe-hair-studio', (s) => s.model === 'TIME_SLOT', 'is a time slot');
     await page.setViewportSize({ width: 320, height: 720 });
     await page.goto('/luxe-hair-studio');
-    await expect(page.getByRole('heading', { level: 1, name: catalog.restaurant.name })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: catalog.tenant.name })).toBeVisible();
     await expect(page.getByText(/All times in .+ time \(/)).toBeVisible();
     await expect(page.getByText(/deposit$/).first()).toBeVisible();
     await expect(page.getByRole('link', { name: /^Book / }).first()).toBeVisible();

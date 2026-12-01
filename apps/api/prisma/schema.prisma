@@ -1,5 +1,5 @@
-// Tanco Reserve data model (universal, multi-industry). Tenant = Restaurant row (column restaurantId).
-// Rules: every tenant table has restaurantId; times are UTC timestamptz;
+// Tanco Reserve data model (universal, multi-industry). Every business is a Tenant row; tenant-scoped tables carry tenantId.
+// Rules: every tenant table has tenantId; times are UTC timestamptz;
 // money is integer minor units + ISO currency.
 
 generator client {
@@ -13,7 +13,7 @@ datasource db {
   extensions = [btree_gist, citext]
 }
 
-enum RestaurantStatus {
+enum TenantStatus {
   DRAFT
   LIVE
   SUSPENDED
@@ -119,7 +119,7 @@ enum NotificationStatus {
   SKIPPED
 }
 
-model Restaurant {
+model Tenant {
   id              String            @id @default(cuid())
   slug            String            @unique
   name            String
@@ -128,11 +128,11 @@ model Restaurant {
   phone           String?
   email           String?
   timeZone        String            @default("America/Chicago")
-  status          RestaurantStatus  @default(DRAFT)
+  status          TenantStatus  @default(DRAFT)
   /// Set by the platform control plane; cleared on reactivation (status goes back to suspendedFrom).
   suspendedAt     DateTime?         @db.Timestamptz(3)
   suspendedReason String?
-  suspendedFrom   RestaurantStatus?
+  suspendedFrom   TenantStatus?
   templateVersion String?
   industry        String            @default("restaurant")
   publicKey       String            @unique
@@ -177,14 +177,14 @@ model User {
 
 model Membership {
   id           String     @id @default(cuid())
-  restaurantId String
+  tenantId String
   userId       String
   role         Role
   createdAt    DateTime   @default(now()) @db.Timestamptz(3)
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([restaurantId, userId])
+  @@unique([tenantId, userId])
 }
 
 model MfaChallenge {
@@ -199,56 +199,56 @@ model MfaChallenge {
 
 model Area {
   id             String        @id @default(cuid())
-  restaurantId   String
+  tenantId   String
   name           String
   onlineBookable Boolean       @default(true)
   sortOrder      Int           @default(0)
-  restaurant     Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tables         DiningTable[]
 
-  @@unique([restaurantId, name])
+  @@unique([tenantId, name])
 }
 
 model DiningTable {
   id             String     @id @default(cuid())
-  restaurantId   String
+  tenantId   String
   areaId         String
   name           String
   minSeats       Int
   maxSeats       Int
   onlineBookable Boolean    @default(true)
   active         Boolean    @default(true)
-  restaurant     Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   area           Area       @relation(fields: [areaId], references: [id], onDelete: Cascade)
 
-  @@unique([restaurantId, name])
+  @@unique([tenantId, name])
 }
 
 model ServicePeriod {
   id           String     @id @default(cuid())
-  restaurantId String
+  tenantId String
   name         String
   weekday      Int // ISO weekday 1 = Monday ... 7 = Sunday
   startTime    String // HH:mm first seating, local time
   endTime      String // HH:mm last seating, local time
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@index([restaurantId, weekday])
+  @@index([tenantId, weekday])
 }
 
 model Closure {
   id           String     @id @default(cuid())
-  restaurantId String
+  tenantId String
   date         String // YYYY-MM-DD local date
   reason       String?
-  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([restaurantId, date])
+  @@unique([tenantId, date])
 }
 
 model BookingRules {
   id                   String     @id @default(cuid())
-  restaurantId         String     @unique
+  tenantId         String     @unique
   slotMinutes          Int        @default(15)
   maxDaysAhead         Int        @default(60)
   minNoticeMinutes     Int        @default(120)
@@ -261,12 +261,12 @@ model BookingRules {
   turnTimes            Json
   revision             Int        @default(1)
   updatedAt            DateTime   @updatedAt @db.Timestamptz(3)
-  restaurant           Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant           Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 model Guest {
   id               String        @id @default(cuid())
-  restaurantId     String
+  tenantId     String
   name             String
   email            String?       @db.Citext
   phone            String?
@@ -279,16 +279,16 @@ model Guest {
   emailInvalid     Boolean       @default(false)
   createdAt        DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
-  restaurant       Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   reservations     Reservation[]
 
-  @@unique([restaurantId, email])
-  @@index([restaurantId, phone])
+  @@unique([tenantId, email])
+  @@index([tenantId, phone])
 }
 
 model Reservation {
   id                  String               @id @default(cuid())
-  restaurantId        String
+  tenantId        String
   guestId             String?
   tableId             String?
   areaId              String?
@@ -323,7 +323,7 @@ model Reservation {
   version             Int                  @default(1)
   createdAt           DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
-  restaurant          Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   guest               Guest?               @relation(fields: [guestId], references: [id])
   allocations         TableAllocation[]
   resourceAllocations ResourceAllocation[]
@@ -331,15 +331,15 @@ model Reservation {
   service             Service?             @relation(fields: [serviceId], references: [id])
   session             Session?             @relation(fields: [sessionId], references: [id])
 
-  @@index([restaurantId, startAt])
+  @@index([tenantId, startAt])
   @@index([sessionId])
-  @@index([restaurantId, serviceId, startAt])
+  @@index([tenantId, serviceId, startAt])
   @@index([status, holdExpiresAt])
 }
 
 model TableAllocation {
   id            String                   @id @default(cuid())
-  restaurantId  String
+  tenantId  String
   reservationId String
   tableId       String
   period        Unsupported("tstzrange")
@@ -347,12 +347,12 @@ model TableAllocation {
   createdAt     DateTime                 @default(now()) @db.Timestamptz(3)
   reservation   Reservation              @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
-  @@index([restaurantId, tableId])
+  @@index([tenantId, tableId])
 }
 
 model OutboxEvent {
   id           String    @id @default(cuid())
-  restaurantId String
+  tenantId String
   type         String
   payload      Json
   createdAt    DateTime  @default(now()) @db.Timestamptz(3)
@@ -363,7 +363,7 @@ model OutboxEvent {
 
 model AuditLog {
   id           String   @id @default(cuid())
-  restaurantId String
+  tenantId String
   actorId      String? // user id, or null for diner/system
   actorType    String   @default("USER") // USER | GUEST | SYSTEM
   action       String
@@ -373,12 +373,12 @@ model AuditLog {
   after        Json?
   at           DateTime @default(now()) @db.Timestamptz(3)
 
-  @@index([restaurantId, at])
+  @@index([tenantId, at])
 }
 
 model Notification {
   id                String             @id @default(cuid())
-  restaurantId      String
+  tenantId      String
   reservationId     String
   type              String
   channel           String             @default("email")
@@ -396,19 +396,19 @@ model Notification {
 model IdempotencyKey {
   id           String   @id @default(cuid())
   key          String
-  restaurantId String
+  tenantId String
   scope        String
   requestHash  String
   statusCode   Int
   responseBody Json
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
 
-  @@unique([restaurantId, scope, key])
+  @@unique([tenantId, scope, key])
 }
 
 model Payment {
   id               String        @id @default(cuid())
-  restaurantId     String
+  tenantId     String
   reservationId    String
   provider         String // simulated | stripe
   sessionId        String        @unique
@@ -424,7 +424,7 @@ model Payment {
 
 model CalendarConnection {
   id             String    @id @default(cuid())
-  restaurantId   String    @unique
+  tenantId   String    @unique
   provider       String // ics | google
   calendarId     String?
   secretRef      String? // pointer to encrypted token (Secrets Manager in production)
@@ -436,7 +436,7 @@ model CalendarConnection {
 
 model CalendarEventLink {
   id              String @id @default(cuid())
-  restaurantId    String
+  tenantId    String
   reservationId   String @unique
   externalEventId String
   provider        String
@@ -445,7 +445,7 @@ model CalendarEventLink {
 /// Simulated email/SMS captured for the Dev Inbox (no real message is sent).
 model SimMessage {
   id           String   @id @default(cuid())
-  restaurantId String?
+  tenantId String?
   channel      String // email | sms
   to           String
   subject      String?
@@ -461,7 +461,7 @@ model SimMessage {
 /// Simulated payment provider sessions (the "Stripe test mode" stand-in).
 model SimCheckoutSession {
   id           String   @id
-  restaurantId String
+  tenantId String
   amountMinor  Int
   currency     String
   description  String
@@ -478,7 +478,7 @@ model SimCheckoutSession {
 
 model Service {
   id                  String            @id @default(cuid())
-  restaurantId        String
+  tenantId        String
   name                String
   description         String?
   category            String?
@@ -512,19 +512,19 @@ model Service {
   revision            Int               @default(1)
   createdAt           DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime          @updatedAt @db.Timestamptz(3)
-  restaurant          Restaurant        @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   links               ServiceResource[]
   sessions            Session[]
   rates               RateOverride[]
   reservations        Reservation[]
 
-  @@unique([restaurantId, name])
-  @@index([restaurantId, active])
+  @@unique([tenantId, name])
+  @@index([tenantId, active])
 }
 
 model Resource {
   id           String               @id @default(cuid())
-  restaurantId String
+  tenantId String
   type         ResourceType
   name         String
   description  String?
@@ -535,17 +535,17 @@ model Resource {
   active       Boolean              @default(true)
   sortOrder    Int                  @default(0)
   createdAt    DateTime             @default(now()) @db.Timestamptz(3)
-  restaurant   Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   links        ServiceResource[]
   hours        ResourceHours[]
   allocations  ResourceAllocation[]
 
-  @@unique([restaurantId, name])
+  @@unique([tenantId, name])
 }
 
 model ServiceResource {
   id           String   @id @default(cuid())
-  restaurantId String
+  tenantId String
   serviceId    String
   resourceId   String
   role         String   @default("primary")
@@ -553,12 +553,12 @@ model ServiceResource {
   resource     Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
 
   @@unique([serviceId, resourceId, role])
-  @@index([restaurantId])
+  @@index([tenantId])
 }
 
 model ResourceHours {
   id           String   @id @default(cuid())
-  restaurantId String
+  tenantId String
   resourceId   String
   weekday      Int // ISO weekday 1 = Monday
   startTime    String // HH:mm local
@@ -571,7 +571,7 @@ model ResourceHours {
 /// Staff leave, maintenance, emergency closure. resourceId null = the whole business.
 model Blackout {
   id           String   @id @default(cuid())
-  restaurantId String
+  tenantId String
   resourceId   String?
   startAt      DateTime @db.Timestamptz(3)
   endAt        DateTime @db.Timestamptz(3)
@@ -579,13 +579,13 @@ model Blackout {
   createdById  String?
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
 
-  @@index([restaurantId, startAt])
+  @@index([tenantId, startAt])
 }
 
 /// A scheduled occurrence of a CAPACITY_SESSION service (class, tour, group lesson).
 model Session {
   id           String               @id @default(cuid())
-  restaurantId String
+  tenantId String
   serviceId    String
   resourceId   String?
   startAt      DateTime             @db.Timestamptz(3)
@@ -599,14 +599,14 @@ model Session {
   reservations Reservation[]
   allocations  ResourceAllocation[]
 
-  @@index([restaurantId, startAt])
+  @@index([tenantId, startAt])
   @@index([serviceId, startAt])
 }
 
 /// Exclusive occupation of a resource. Guarded by the no_resource_double_booking exclusion constraint.
 model ResourceAllocation {
   id            String                   @id @default(cuid())
-  restaurantId  String
+  tenantId  String
   reservationId String?
   sessionId     String?
   resourceId    String
@@ -617,14 +617,14 @@ model ResourceAllocation {
   session       Session?                 @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   resource      Resource                 @relation(fields: [resourceId], references: [id], onDelete: Cascade)
 
-  @@index([restaurantId, resourceId])
+  @@index([tenantId, resourceId])
   @@index([reservationId])
 }
 
 /// Nightly price for one date (NIGHTLY_STAY), overrides Service.priceMinor.
 model RateOverride {
   id           String  @id @default(cuid())
-  restaurantId String
+  tenantId String
   serviceId    String
   date         String // YYYY-MM-DD
   priceMinor   Int
@@ -635,7 +635,7 @@ model RateOverride {
 
 model WaitlistEntry {
   id                 String         @id @default(cuid())
-  restaurantId       String
+  tenantId       String
   serviceId          String?
   sessionId          String?
   date               String // YYYY-MM-DD local
@@ -653,12 +653,12 @@ model WaitlistEntry {
   createdAt          DateTime       @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime       @updatedAt @db.Timestamptz(3)
 
-  @@index([restaurantId, status, date])
+  @@index([tenantId, status, date])
 }
 
 model WebhookEndpoint {
   id           String            @id @default(cuid())
-  restaurantId String
+  tenantId String
   url          String
   description  String?
   events       String[]          @default(["*"])
@@ -668,12 +668,12 @@ model WebhookEndpoint {
   updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
   deliveries   WebhookDelivery[]
 
-  @@index([restaurantId])
+  @@index([tenantId])
 }
 
 model WebhookDelivery {
   id             String                @id @default(cuid())
-  restaurantId   String
+  tenantId   String
   endpointId     String
   eventId        String
   eventType      String

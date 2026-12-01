@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Guest, Payment, Prisma, Reservation, ReservationStatus, Restaurant } from '@prisma/client';
+import type { Guest, Payment, Prisma, Reservation, ReservationStatus, Tenant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import {
   adminBookingSchema,
@@ -132,31 +132,31 @@ export class AdminBookingsService {
   }
 
   /** Booking model by id (dispatch between table and service flows); 404 when unknown. */
-  async modelOf(restaurant: Restaurant, id: string) {
-    const row = await this.prisma.tenantTx(restaurant.id, (tx) => tx.reservation.findUnique({ where: { id }, select: { model: true } }));
+  async modelOf(tenant: Tenant, id: string) {
+    const row = await this.prisma.tenantTx(tenant.id, (tx) => tx.reservation.findUnique({ where: { id }, select: { model: true } }));
     if (!row) throw Errors.notFound('Booking');
     return row.model;
   }
 
   /** One booking (admin detail view); 404 when unknown or another tenant's. */
-  async detail(restaurant: Restaurant, id: string) {
-    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+  async detail(tenant: Tenant, id: string) {
+    return this.prisma.tenantTx(tenant.id, async (tx) => {
       const row = await tx.reservation.findUnique({ where: { id }, include });
       if (!row) throw Errors.notFound('Booking');
-      return (await this.serialize(tx, [row], restaurant.timeZone))[0]!;
+      return (await this.serialize(tx, [row], tenant.timeZone))[0]!;
     });
   }
 
   /** Requests waiting for staff approval, oldest deadline first. */
-  async approvals(restaurant: Restaurant) {
-    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+  async approvals(tenant: Tenant) {
+    return this.prisma.tenantTx(tenant.id, async (tx) => {
       const rows = await tx.reservation.findMany({
-        where: { restaurantId: restaurant.id, status: 'PENDING_APPROVAL' },
+        where: { tenantId: tenant.id, status: 'PENDING_APPROVAL' },
         include,
         orderBy: [{ approvalExpiresAt: 'asc' }, { startAt: 'asc' }],
         take: 500,
       });
-      return { items: await this.serialize(tx, rows, restaurant.timeZone) };
+      return { items: await this.serialize(tx, rows, tenant.timeZone) };
     });
   }
 
@@ -165,14 +165,14 @@ export class AdminBookingsService {
     return (await this.serialize(tx, [row], zone))[0]!;
   }
 
-  async list(restaurant: Restaurant, q: { date?: string; status?: ReservationStatus; source?: Reservation['source']; serviceId?: string }) {
-    const zone = restaurant.timeZone;
+  async list(tenant: Tenant, q: { date?: string; status?: ReservationStatus; source?: Reservation['source']; serviceId?: string }) {
+    const zone = tenant.timeZone;
     const date = q.date ?? todayIn(zone);
     const { from, to } = dayBounds(date, zone);
-    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+    return this.prisma.tenantTx(tenant.id, async (tx) => {
       const rows = await tx.reservation.findMany({
         where: {
-          restaurantId: restaurant.id,
+          tenantId: tenant.id,
           startAt: { gte: from, lt: to },
           ...(q.status ? { status: q.status } : { status: { notIn: HIDDEN_BY_DEFAULT } }),
           ...(q.source ? { source: q.source } : {}),
@@ -200,10 +200,10 @@ export class AdminBookingsService {
    * `q` matches the guest's name, email or phone (case-insensitive) or a booking reference (TR-XXXXXX).
    */
   async search(
-    restaurant: Restaurant,
+    tenant: Tenant,
     q: { from?: string; to?: string; q?: string; cursor?: string; limit?: number; status?: ReservationStatus; source?: Reservation['source']; serviceId?: string },
   ) {
-    const zone = restaurant.timeZone;
+    const zone = tenant.timeZone;
     const limit = q.limit ?? 50;
     const from = q.from ? dayBounds(q.from, zone).from : undefined;
     const to = q.to ? dayBounds(q.to, zone).to : undefined;
@@ -222,7 +222,7 @@ export class AdminBookingsService {
     const term = q.q?.trim();
     const ref = term && /^(TR-)?[A-Z0-9]{6}$/i.test(term) ? term.replace(/^TR-/i, '').toLowerCase() : null;
     const where: Prisma.ReservationWhereInput = {
-      restaurantId: restaurant.id,
+      tenantId: tenant.id,
       ...(from || to ? { startAt: { ...(from ? { gte: from } : {}), ...(to ? { lt: to } : {}) } } : {}),
       ...(q.status ? { status: q.status } : { status: { notIn: HIDDEN_BY_DEFAULT } }),
       ...(q.source ? { source: q.source } : {}),
@@ -239,7 +239,7 @@ export class AdminBookingsService {
         : {}),
       ...(after ? { AND: [{ OR: [{ startAt: { gt: after.s } }, { startAt: after.s, id: { gt: after.i } }] }] } : {}),
     };
-    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+    return this.prisma.tenantTx(tenant.id, async (tx) => {
       const rows = await tx.reservation.findMany({ where, include, orderBy: [{ startAt: 'asc' }, { id: 'asc' }], take: limit + 1 });
       const page = rows.slice(0, limit);
       const last = page[page.length - 1];
@@ -248,19 +248,19 @@ export class AdminBookingsService {
     });
   }
 
-  async timeline(restaurant: Restaurant, date?: string) {
-    const zone = restaurant.timeZone;
+  async timeline(tenant: Tenant, date?: string) {
+    const zone = tenant.timeZone;
     const day = date ?? todayIn(zone);
     const { from, to } = dayBounds(day, zone);
-    return this.prisma.tenantTx(restaurant.id, async (tx) => {
+    return this.prisma.tenantTx(tenant.id, async (tx) => {
       const [areas, rows] = await Promise.all([
         tx.area.findMany({
-          where: { restaurantId: restaurant.id },
+          where: { tenantId: tenant.id },
           orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
           include: { tables: { where: { active: true } } },
         }),
         tx.reservation.findMany({
-          where: { restaurantId: restaurant.id, startAt: { lt: to }, endAt: { gt: from }, status: { notIn: ['CANCELLED', 'EXPIRED'] }, tableId: { not: null } },
+          where: { tenantId: tenant.id, startAt: { lt: to }, endAt: { gt: from }, status: { notIn: ['CANCELLED', 'EXPIRED'] }, tableId: { not: null } },
           include: { guest: { select: { name: true } } },
           orderBy: { startAt: 'asc' },
         }),
@@ -296,8 +296,8 @@ export class AdminBookingsService {
 
   /* ---------- Create (phone / walk-in / staff) ---------- */
 
-  async create(restaurant: Restaurant, input: z.infer<typeof adminBookingSchema>, actor: Actor) {
-    const zone = restaurant.timeZone;
+  async create(tenant: Tenant, input: z.infer<typeof adminBookingSchema>, actor: Actor) {
+    const zone = tenant.timeZone;
     const now = new Date();
     const walkIn = input.source === 'WALK_IN';
     if (!input.start && !walkIn) throw Errors.validation([{ path: 'start', message: 'Start time is required (except for walk-ins)' }]);
@@ -308,8 +308,8 @@ export class AdminBookingsService {
     const date = DateTime.fromJSDate(start).setZone(zone).toISODate()!;
 
     return withAllocationRetry(() =>
-      this.prisma.tenantTx(restaurant.id, async (tx) => {
-        const engine = await this.ctx.engineInput(tx, restaurant, date, input.partySize, { staff: true, now });
+      this.prisma.tenantTx(tenant.id, async (tx) => {
+        const engine = await this.ctx.engineInput(tx, tenant, date, input.partySize, { staff: true, now });
         const turn = turnMinutesFor(input.partySize, engine.rules.turnTimes);
         if (input.tableId) {
           if (!engine.tables.some((t) => t.id === input.tableId)) throw Errors.notFound('Table');
@@ -320,10 +320,10 @@ export class AdminBookingsService {
         if (!table) throw Errors.slotUnavailable();
         const end = new Date(start.getTime() + turn * 60_000);
 
-        const guest = await this.upsertGuest(tx, restaurant.id, input.guest);
+        const guest = await this.upsertGuest(tx, tenant.id, input.guest);
         const held = await tx.reservation.create({
           data: {
-            restaurantId: restaurant.id,
+            tenantId: tenant.id,
             guestId: guest.id,
             tableId: table.id,
             areaId: table.areaId,
@@ -336,8 +336,8 @@ export class AdminBookingsService {
             manageToken: randomToken(),
           },
         });
-        await this.allocations.allocate(tx, restaurant.id, held.id, table.id, start, end);
-        await this.audit.record(tx, restaurant.id, actor, 'reservation.created', 'Reservation', held.id, undefined, {
+        await this.allocations.allocate(tx, tenant.id, held.id, table.id, start, end);
+        await this.audit.record(tx, tenant.id, actor, 'reservation.created', 'Reservation', held.id, undefined, {
           source: input.source,
           partySize: input.partySize,
           start: start.toISOString(),
@@ -351,28 +351,28 @@ export class AdminBookingsService {
     );
   }
 
-  private async upsertGuest(tx: Tx, restaurantId: string, g: { name: string; email?: string; phone?: string }) {
+  private async upsertGuest(tx: Tx, tenantId: string, g: { name: string; email?: string; phone?: string }) {
     if (g.email) {
       return tx.guest.upsert({
-        where: { restaurantId_email: { restaurantId, email: g.email } },
-        create: { restaurantId, name: g.name, email: g.email, phone: g.phone ?? null },
+        where: { tenantId_email: { tenantId, email: g.email } },
+        create: { tenantId, name: g.name, email: g.email, phone: g.phone ?? null },
         update: { name: g.name, ...(g.phone ? { phone: g.phone } : {}) },
       });
     }
     if (g.phone) {
-      const existing = await tx.guest.findFirst({ where: { restaurantId, phone: g.phone }, orderBy: { createdAt: 'asc' } });
+      const existing = await tx.guest.findFirst({ where: { tenantId, phone: g.phone }, orderBy: { createdAt: 'asc' } });
       if (existing) return existing;
     }
-    return tx.guest.create({ data: { restaurantId, name: g.name, phone: g.phone ?? null } });
+    return tx.guest.create({ data: { tenantId, name: g.name, phone: g.phone ?? null } });
   }
 
   /* ---------- Move / edit ---------- */
 
-  async patch(restaurant: Restaurant, id: string, input: z.infer<typeof adminPatchBookingSchema>, actor: Actor) {
-    const zone = restaurant.timeZone;
+  async patch(tenant: Tenant, id: string, input: z.infer<typeof adminPatchBookingSchema>, actor: Actor) {
+    const zone = tenant.timeZone;
     return withAllocationRetry(() =>
-      this.prisma.tenantTx(restaurant.id, async (tx) => {
-        const r = await tx.reservation.findFirst({ where: { id, restaurantId: restaurant.id } });
+      this.prisma.tenantTx(tenant.id, async (tx) => {
+        const r = await tx.reservation.findFirst({ where: { id, tenantId: tenant.id } });
         if (!r) throw Errors.notFound('Booking');
         const moving =
           (input.start !== undefined && new Date(input.start).getTime() !== r.startAt.getTime()) ||
@@ -383,7 +383,7 @@ export class AdminBookingsService {
           if (input.note === undefined) return this.one(tx, id, zone);
           const ok = await tx.reservation.updateMany({ where: { id, version: r.version }, data: { note: input.note, version: { increment: 1 } } });
           if (ok.count !== 1) throw changedConcurrently();
-          await this.audit.record(tx, restaurant.id, actor, 'reservation.note_updated', 'Reservation', id, { note: r.note }, { note: input.note });
+          await this.audit.record(tx, tenant.id, actor, 'reservation.note_updated', 'Reservation', id, { note: r.note }, { note: input.note });
           return this.one(tx, id, zone);
         }
 
@@ -395,7 +395,7 @@ export class AdminBookingsService {
         const start = input.start ? new Date(input.start) : r.startAt;
         const partySize = input.partySize ?? r.partySize;
         const date = DateTime.fromJSDate(start).setZone(zone).toISODate()!;
-        const engine = await this.ctx.engineInput(tx, restaurant, date, partySize, { staff: true, excludeReservationId: r.id });
+        const engine = await this.ctx.engineInput(tx, tenant, date, partySize, { staff: true, excludeReservationId: r.id });
         const turn =
           input.partySize !== undefined && input.partySize !== r.partySize
             ? turnMinutesFor(partySize, engine.rules.turnTimes)
@@ -415,7 +415,7 @@ export class AdminBookingsService {
 
         // New table secured in the same transaction as the old one is released: all or nothing.
         await this.allocations.release(tx, r.id);
-        await this.allocations.allocate(tx, restaurant.id, r.id, table.id, start, end);
+        await this.allocations.allocate(tx, tenant.id, r.id, table.id, start, end);
         const ok = await tx.reservation.updateMany({
           where: { id, version: r.version, status: r.status },
           data: {
@@ -432,8 +432,8 @@ export class AdminBookingsService {
         const after = await tx.reservation.findUniqueOrThrow({ where: { id } });
         const before = { start: r.startAt.toISOString(), end: r.endAt.toISOString(), tableId: r.tableId, partySize: r.partySize };
         const now = { start: start.toISOString(), end: end.toISOString(), tableId: table.id, partySize };
-        await this.audit.record(tx, restaurant.id, actor, 'reservation.moved', 'Reservation', id, before, now);
-        await this.outbox.emit(tx, restaurant.id, 'reservation.rescheduled.v1', {
+        await this.audit.record(tx, tenant.id, actor, 'reservation.moved', 'Reservation', id, before, now);
+        await this.outbox.emit(tx, tenant.id, 'reservation.rescheduled.v1', {
           reservationId: id,
           version: after.version,
           previous: before,
@@ -446,9 +446,9 @@ export class AdminBookingsService {
 
   /* ---------- Status ---------- */
 
-  async changeStatus(restaurant: Restaurant, id: string, input: z.infer<typeof statusChangeSchema>, actor: Actor) {
-    return this.prisma.tenantTx(restaurant.id, async (tx) => {
-      const r = await tx.reservation.findFirst({ where: { id, restaurantId: restaurant.id } });
+  async changeStatus(tenant: Tenant, id: string, input: z.infer<typeof statusChangeSchema>, actor: Actor) {
+    return this.prisma.tenantTx(tenant.id, async (tx) => {
+      const r = await tx.reservation.findFirst({ where: { id, tenantId: tenant.id } });
       if (!r) throw Errors.notFound('Booking');
       const now = new Date();
       if (input.status === 'NO_SHOW' && now.getTime() < r.startAt.getTime() + NO_SHOW_GRACE_MINUTES * 60_000)
@@ -461,7 +461,7 @@ export class AdminBookingsService {
       // Rejected requests and business-cancelled service bookings get their money back.
       if (input.status === 'REJECTED' || (input.status === 'CANCELLED' && !isTable))
         await this.payments.refundIfPaid(tx, r.id, input.status === 'REJECTED' ? 'request rejected' : 'cancelled by the business');
-      return this.one(tx, id, restaurant.timeZone);
-    }).finally(() => this.serviceCache.invalidate(restaurant.id));
+      return this.one(tx, id, tenant.timeZone);
+    }).finally(() => this.serviceCache.invalidate(tenant.id));
   }
 }

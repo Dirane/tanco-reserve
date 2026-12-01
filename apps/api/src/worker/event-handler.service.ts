@@ -57,13 +57,13 @@ export class EventHandlerService {
     if (!reservationId) return [];
     const r = await this.prisma.system.reservation.findUnique({
       where: { id: reservationId },
-      select: { id: true, restaurantId: true, startAt: true, version: true },
+      select: { id: true, tenantId: true, startAt: true, version: true },
     });
     if (!r) {
       this.log.warn(`event ${event.id}: reservation ${reservationId} not found`);
       return [];
     }
-    const restaurantId = r.restaurantId;
+    const tenantId = r.tenantId;
     const version = typeof p.version === 'number' ? p.version : r.version;
     const data: Record<string, unknown> = {};
     for (const k of ['paymentId', 'amountMinor', 'checkoutUrl'] as const) if (p[k] !== undefined) data[k] = p[k];
@@ -72,12 +72,12 @@ export class EventHandlerService {
       name: opts.queue ?? QUEUES.SEND_NOTIFICATION,
       id: jobId('notify', reservationId, type, channel, version),
       startAfter: opts.startAfter,
-      data: { restaurantId, reservationId, type, channel, version, ...(Object.keys(data).length ? { data } : {}) },
+      data: { tenantId, reservationId, type, channel, version, ...(Object.keys(data).length ? { data } : {}) },
     });
     const calendar = (action: CalendarSyncJob['action']): PlannedJob => ({
       name: QUEUES.CALENDAR_SYNC,
       id: jobId('calendar', reservationId, action, version),
-      data: { restaurantId, reservationId, action },
+      data: { tenantId, reservationId, action },
     });
     const reminders = (): PlannedJob[] => {
       const at = new Date(r.startAt.getTime() - REMINDER_LEAD_MS);
@@ -97,7 +97,7 @@ export class EventHandlerService {
         return [notify('rescheduled', 'email'), calendar('update'), ...reminders()];
       case 'reservation.cancelled.v1':
         if (p.sessionCancelled === true) return [notify('session_cancelled', 'email'), notify('session_cancelled', 'sms'), calendar('delete')];
-        return [notify('cancelled', 'email'), notify('cancelled_restaurant', 'email'), calendar('delete')];
+        return [notify('cancelled', 'email'), notify('cancelled_by_tenant', 'email'), calendar('delete')];
       case 'reservation.pending_approval.v1':
         return [notify('pending_approval', 'email')];
       case 'reservation.approved.v1':
@@ -110,7 +110,7 @@ export class EventHandlerService {
       case 'waitlist.offered.v1':
         return [notify('waitlist_offer', 'email'), notify('waitlist_offer', 'sms')];
       case 'reservation.status_changed.v1':
-        // Staff moves (seated, completed, no-show) and expiries: keep the restaurant calendar in step.
+        // Staff moves (seated, completed, no-show) and expiries: keep the tenant calendar in step.
         return p.to === 'NO_SHOW' || p.to === 'EXPIRED' ? [calendar('delete')] : [];
       case 'payment.succeeded.v1':
         return [notify('payment_receipt', 'email')];

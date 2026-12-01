@@ -1,7 +1,7 @@
 /**
  * Demo data (idempotent: wipes and recreates every demo tenant on each run).
- *  - Bella Trattoria (LIVE restaurant, Chicago, 14 tables, lunch + dinner, bookings tomorrow evening)
- *  - Sushi Kaze (DRAFT restaurant)
+ *  - Bella Trattoria (LIVE tenant, Chicago, 14 tables, lunch + dinner, bookings tomorrow evening)
+ *  - Sushi Kaze (DRAFT tenant)
  *  - Six LIVE service businesses built from the industry templates (packages/shared/src/templates/industries.ts),
  *    one per booking model, each with a few bookings so dashboards are not empty.
  * Logins (password demo1234): owner@demo.tanco (MFA on; OWNER of every demo business), manager@demo.tanco,
@@ -162,7 +162,7 @@ const ALL_SLUGS = ['bella-trattoria', 'sushi-kaze', ...SERVICE_TENANTS.map((t) =
 async function asTenant<T>(rid: string, fn: (tx: Tx) => Promise<T>) {
   return db.$transaction(
     async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
       return fn(tx);
     },
     { timeout: 120_000, maxWait: 20_000 },
@@ -171,7 +171,7 @@ async function asTenant<T>(rid: string, fn: (tx: Tx) => Promise<T>) {
 
 /** Remove demo tenants and the rows that only reference them by id (no FK cascade). */
 async function wipe() {
-  const old = await db.restaurant.findMany({ where: { slug: { in: ALL_SLUGS } }, select: { id: true } });
+  const old = await db.tenant.findMany({ where: { slug: { in: ALL_SLUGS } }, select: { id: true } });
   for (const { id } of old) {
     await asTenant(id, async (tx) => {
       await tx.webhookEndpoint.deleteMany({});
@@ -184,9 +184,9 @@ async function wipe() {
       await tx.calendarEventLink.deleteMany({});
       await tx.calendarConnection.deleteMany({});
     });
-    await db.simMessage.deleteMany({ where: { restaurantId: id } });
+    await db.simMessage.deleteMany({ where: { tenantId: id } });
   }
-  await db.restaurant.deleteMany({ where: { slug: { in: ALL_SLUGS } } });
+  await db.tenant.deleteMany({ where: { slug: { in: ALL_SLUGS } } });
 }
 
 async function upsertUser(email: string, name: string, hash: string, mfaEnabled: boolean) {
@@ -197,12 +197,12 @@ async function upsertUser(email: string, name: string, hash: string, mfaEnabled:
   });
 }
 
-async function seedRestaurants(hash: string) {
+async function seedTenants(hash: string) {
   for (const def of [
     { slug: 'bella-trattoria', name: 'Bella Trattoria', tables: 14, status: 'LIVE' as const, prefix: '' },
     { slug: 'sushi-kaze', name: 'Sushi Kaze', tables: 10, status: 'DRAFT' as const, prefix: 'sushi.' },
   ]) {
-    const r = await db.restaurant.create({
+    const r = await db.tenant.create({
       data: {
         slug: def.slug,
         name: def.name,
@@ -232,16 +232,16 @@ async function seedRestaurants(hash: string) {
 
     await asTenant(r.id, async (tx) => {
       const areas: Record<string, string> = {};
-      for (const [i, name] of restaurantTemplateV1.areas.entries()) areas[name] = (await tx.area.create({ data: { restaurantId: r.id, name, sortOrder: i } })).id;
+      for (const [i, name] of restaurantTemplateV1.areas.entries()) areas[name] = (await tx.area.create({ data: { tenantId: r.id, name, sortOrder: i } })).id;
       const tables = [];
       for (const t of generateTables(def.tables))
-        tables.push(await tx.diningTable.create({ data: { restaurantId: r.id, areaId: areas[t.area]!, name: t.name, minSeats: t.minSeats, maxSeats: t.maxSeats } }));
+        tables.push(await tx.diningTable.create({ data: { tenantId: r.id, areaId: areas[t.area]!, name: t.name, minSeats: t.minSeats, maxSeats: t.maxSeats } }));
       for (const p of restaurantTemplateV1.servicePeriods)
-        for (const weekday of p.weekdays) await tx.servicePeriod.create({ data: { restaurantId: r.id, name: p.name, weekday, startTime: p.start, endTime: p.end } });
+        for (const weekday of p.weekdays) await tx.servicePeriod.create({ data: { tenantId: r.id, name: p.name, weekday, startTime: p.start, endTime: p.end } });
       const rules = restaurantTemplateV1.rules;
       await tx.bookingRules.create({
         data: {
-          restaurantId: r.id,
+          tenantId: r.id,
           slotMinutes: rules.slotMinutes,
           maxDaysAhead: rules.maxDaysAhead,
           minNoticeMinutes: 60,
@@ -254,7 +254,7 @@ async function seedRestaurants(hash: string) {
           turnTimes: rules.turnTimes,
         },
       });
-      for (const { role, user } of users) await tx.membership.create({ data: { restaurantId: r.id, userId: user.id, role } });
+      for (const { role, user } of users) await tx.membership.create({ data: { tenantId: r.id, userId: user.id, role } });
 
       if (def.slug !== 'bella-trattoria') return;
       // Sample bookings tomorrow evening (apps/web/e2e/staff.spec.ts expects James Chen tomorrow).
@@ -268,13 +268,13 @@ async function seedRestaurants(hash: string) {
       ];
       const used = new Set<string>();
       for (const s of sample) {
-        const guest = await tx.guest.create({ data: { restaurantId: r.id, name: s.name, email: s.email, visitCount: Math.floor(Math.random() * 5) } });
+        const guest = await tx.guest.create({ data: { tenantId: r.id, name: s.name, email: s.email, visitCount: Math.floor(Math.random() * 5) } });
         const start = DateTime.fromISO(`${day}T${s.time}`, { zone: ZONE });
         const end = start.plus({ minutes: turnMinutesFor(s.party, rules.turnTimes) });
         const table = tables.filter((t) => t.minSeats <= s.party && s.party <= t.maxSeats && !used.has(t.id)).sort((a, b) => a.maxSeats - b.maxSeats)[0]!;
         const res = await tx.reservation.create({
           data: {
-            restaurantId: r.id, guestId: guest.id, tableId: table.id, areaId: table.areaId, partySize: s.party,
+            tenantId: r.id, guestId: guest.id, tableId: table.id, areaId: table.areaId, partySize: s.party,
             startAt: start.toJSDate(), endAt: end.toJSDate(), status: s.status, source: 'WIDGET',
             manageToken: token(), consentVersion: '2026-11-v1',
             cancelledAt: s.status === 'CANCELLED' ? new Date() : null,
@@ -303,7 +303,7 @@ class Busy {
 
 async function seedServiceTenant(def: ServiceTenantDef, owner: { id: string }, hash: string) {
   const tpl = industryTemplate(def.industry);
-  const r = await db.restaurant.create({
+  const r = await db.tenant.create({
     data: {
       slug: def.slug,
       name: def.name,
@@ -327,11 +327,11 @@ async function seedServiceTenant(def: ServiceTenantDef, owner: { id: string }, h
   const openDays = new Set(tpl.businessHours.flatMap((h) => h.weekdays));
 
   const counts = await asTenant(r.id, async (tx) => {
-    await tx.membership.create({ data: { restaurantId: r.id, userId: owner.id, role: 'OWNER' } });
-    await tx.membership.create({ data: { restaurantId: r.id, userId: manager.id, role: 'MANAGER' } });
-    await tx.bookingRules.create({ data: { restaurantId: r.id, currency: 'USD', turnTimes: restaurantTemplateV1.rules.turnTimes } });
-    const setup = await applyIndustryTemplate(tx, allocations, { restaurantId: r.id, timeZone: def.zone, currency: 'USD', template: tpl });
-    await tx.restaurant.update({ where: { id: r.id }, data: { status: 'LIVE' } });
+    await tx.membership.create({ data: { tenantId: r.id, userId: owner.id, role: 'OWNER' } });
+    await tx.membership.create({ data: { tenantId: r.id, userId: manager.id, role: 'MANAGER' } });
+    await tx.bookingRules.create({ data: { tenantId: r.id, currency: 'USD', turnTimes: restaurantTemplateV1.rules.turnTimes } });
+    const setup = await applyIndustryTemplate(tx, allocations, { tenantId: r.id, timeZone: def.zone, currency: 'USD', template: tpl });
+    await tx.tenant.update({ where: { id: r.id }, data: { status: 'LIVE' } });
 
     const services = new Map((await tx.service.findMany({ include: { links: { include: { resource: true } } } })).map((s) => [s.name, s]));
     const busy = new Busy();
@@ -382,14 +382,14 @@ async function seedServiceTenant(def: ServiceTenantDef, owner: { id: string }, h
 
       const quote = quoteFor(svc, { quantity: qty, durationMinutes: duration, nightly });
       const guest = await tx.guest.upsert({
-        where: { restaurantId_email: { restaurantId: r.id, email: b.guest[1] } },
+        where: { tenantId_email: { tenantId: r.id, email: b.guest[1] } },
         update: {},
-        create: { restaurantId: r.id, name: b.guest[0], email: b.guest[1], visitCount: Math.floor(Math.random() * 4) },
+        create: { tenantId: r.id, name: b.guest[0], email: b.guest[1], visitCount: Math.floor(Math.random() * 4) },
       });
       const createdAt = DateTime.now().minus({ hours: 6 + bookings * 13 }).toJSDate();
       const res = await tx.reservation.create({
         data: {
-          restaurantId: r.id,
+          tenantId: r.id,
           guestId: guest.id,
           partySize: qty,
           startAt: start.toJSDate(),
@@ -424,7 +424,7 @@ async function seedServiceTenant(def: ServiceTenantDef, owner: { id: string }, h
       }
       if (quote.due_now_minor > 0 && status !== 'CANCELLED') {
         await tx.payment.create({
-          data: { restaurantId: r.id, reservationId: res.id, provider: 'simulated', sessionId: `cs_sim_seed_${res.id}`, amountMinor: quote.due_now_minor, currency: quote.currency, status: 'SUCCEEDED' },
+          data: { tenantId: r.id, reservationId: res.id, provider: 'simulated', sessionId: `cs_sim_seed_${res.id}`, amountMinor: quote.due_now_minor, currency: quote.currency, status: 'SUCCEEDED' },
         });
       }
       bookings++;
@@ -450,7 +450,7 @@ function pick(svc: Service & { links: { role: string; resourceId: string; resour
 async function main() {
   await wipe();
   const hash = await bcrypt.hash('demo1234', 10);
-  await seedRestaurants(hash);
+  await seedTenants(hash);
   const owner = await db.user.findUniqueOrThrow({ where: { email: 'owner@demo.tanco' } });
   // Tanco operator for the platform console (/platform): no business membership, MFA required.
   const admin = await upsertUser('admin@tanco.demo', 'Tanco Platform Admin', hash, true);

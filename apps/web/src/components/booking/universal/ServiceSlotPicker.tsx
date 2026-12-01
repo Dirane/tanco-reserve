@@ -81,7 +81,7 @@ export function ServiceSlotPicker({
 }) {
   const t = usePublicT('svc.picker');
   const labels = useServiceLabels();
-  const zone = catalog.restaurant.time_zone;
+  const zone = catalog.tenant.time_zone;
   const today = todayIn(zone);
   const lastDay = plusDays(today, service.max_days_ahead);
   const isWindow = service.model === 'RESOURCE_WINDOW';
@@ -98,13 +98,13 @@ export function ServiceSlotPicker({
 
   const days = useMemo(() => dateStrip(today, service.max_days_ahead), [today, service.max_days_ahead]);
   const availability = useServiceAvailability({
-    tenant: catalog.restaurant.slug,
+    tenant: catalog.tenant.slug,
     serviceId: service.id,
     date,
     quantity,
     resourceId: staffId || null,
     durationMinutes: isWindow ? duration : null,
-    enabled: catalog.restaurant.status === 'LIVE',
+    enabled: catalog.tenant.status === 'LIVE',
   });
 
   // Any change of the search clears the chosen slot.
@@ -204,7 +204,7 @@ export function ServiceSlotPicker({
             ))}
           </div>
         ) : availability.isError ? (
-          isApiError(availability.error, 'RESTAURANT_NOT_LIVE') ? (
+          isApiError(availability.error, 'TENANT_NOT_LIVE') ? (
             <Alert tone="info" title={t('notLiveTitle')} />
           ) : (
             <ErrorState error={availability.error} onRetry={() => availability.refetch()} title={t('timesError')} />

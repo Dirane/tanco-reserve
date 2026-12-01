@@ -49,7 +49,7 @@ export function idempotencyKeyFrom(headers: Record<string, string | string[] | u
  *  - A failed request (error thrown) releases the key so the client can retry.
  *
  * Usage (controller):
- *   const r = await idem.run({ restaurantId, scope: 'POST /v1/public/bookings', key, body }, () => work());
+ *   const r = await idem.run({ tenantId, scope: 'POST /v1/public/bookings', key, body }, () => work());
  *   res.status(r.status); return r.body;
  */
 @Injectable()
@@ -57,14 +57,14 @@ export class IdempotencyService {
   constructor(private readonly prisma: PrismaService) {}
 
   async run<T>(
-    opts: { restaurantId: string; scope: string; key: string | undefined; body: unknown },
+    opts: { tenantId: string; scope: string; key: string | undefined; body: unknown },
     fn: () => Promise<IdempotentResult<T>>,
   ): Promise<IdempotentResult<T>> {
     if (!opts.key) return fn();
-    const { restaurantId, scope, key } = opts;
+    const { tenantId, scope, key } = opts;
     const hash = requestHash(opts.body);
 
-    const existing = await this.reserve(restaurantId, scope, key, hash);
+    const existing = await this.reserve(tenantId, scope, key, hash);
     if (existing) return existing as IdempotentResult<T>;
 
     let result: IdempotentResult<T>;
@@ -72,13 +72,13 @@ export class IdempotencyService {
       result = await fn();
     } catch (e) {
       await this.prisma
-        .tenantTx(restaurantId, (tx) => tx.idempotencyKey.deleteMany({ where: { restaurantId, scope, key, statusCode: IN_PROGRESS } }))
+        .tenantTx(tenantId, (tx) => tx.idempotencyKey.deleteMany({ where: { tenantId, scope, key, statusCode: IN_PROGRESS } }))
         .catch(() => undefined);
       throw e;
     }
-    await this.prisma.tenantTx(restaurantId, (tx) =>
+    await this.prisma.tenantTx(tenantId, (tx) =>
       tx.idempotencyKey.updateMany({
-        where: { restaurantId, scope, key },
+        where: { tenantId, scope, key },
         data: { statusCode: result.status, responseBody: JSON.parse(JSON.stringify(result.body ?? null)) as Prisma.InputJsonValue },
       }),
     );
@@ -86,25 +86,25 @@ export class IdempotencyService {
   }
 
   /** Reserve the key. Returns a stored response to replay, or null when the caller should run the handler. */
-  private async reserve(restaurantId: string, scope: string, key: string, hash: string): Promise<IdempotentResult | null> {
+  private async reserve(tenantId: string, scope: string, key: string, hash: string): Promise<IdempotentResult | null> {
     const deadline = Date.now() + 10_000;
     for (;;) {
       try {
-        await this.prisma.tenantTx(restaurantId, async (tx) => {
+        await this.prisma.tenantTx(tenantId, async (tx) => {
           // Expired keys are forgotten (kept 24 h).
           await tx.idempotencyKey.deleteMany({
-            where: { restaurantId, scope, key, createdAt: { lt: new Date(Date.now() - IDEMPOTENCY_TTL_MS) } },
+            where: { tenantId, scope, key, createdAt: { lt: new Date(Date.now() - IDEMPOTENCY_TTL_MS) } },
           });
           await tx.idempotencyKey.create({
-            data: { restaurantId, scope, key, requestHash: hash, statusCode: IN_PROGRESS, responseBody: {} },
+            data: { tenantId, scope, key, requestHash: hash, statusCode: IN_PROGRESS, responseBody: {} },
           });
         });
         return null;
       } catch (e) {
         if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
       }
-      const row = await this.prisma.tenantTx(restaurantId, (tx) =>
-        tx.idempotencyKey.findUnique({ where: { restaurantId_scope_key: { restaurantId, scope, key } } }),
+      const row = await this.prisma.tenantTx(tenantId, (tx) =>
+        tx.idempotencyKey.findUnique({ where: { tenantId_scope_key: { tenantId, scope, key } } }),
       );
       if (!row) continue; // released by a failed first attempt: try to reserve again
       if (row.requestHash !== hash) throw Errors.idempotencyConflict();

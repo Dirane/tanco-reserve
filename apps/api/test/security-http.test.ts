@@ -4,13 +4,13 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant, localDate } from './helpers/fixtures';
+import { createRestaurantTenant, localDate } from './helpers/fixtures';
 import { invalidateEmbedOrigins } from '../src/platform/origin-cache';
 
 /** HTTP-layer security: CORS, headers, body limits, error envelope. */
 describe('security: HTTP layer', () => {
   let app: INestApplication;
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   let token: string;
   const http = () => request(app.getHttpServer());
   const EMBED = 'https://www.tenant-site.example';
@@ -23,27 +23,27 @@ describe('security: HTTP layer', () => {
   });
   beforeEach(async () => {
     await resetDb();
-    fx = await createRestaurant();
-    await ownerDb.restaurant.update({ where: { id: fx.restaurant.id }, data: { allowedOrigins: [EMBED] } });
+    fx = await createRestaurantTenant();
+    await ownerDb.tenant.update({ where: { id: fx.tenant.id }, data: { allowedOrigins: [EMBED] } });
     invalidateEmbedOrigins();
     token = (await http().post('/v1/auth/login').send({ email: fx.users.OWNER.email, password: 'password123' }).expect(200)).body.accessToken;
   });
 
   describe('CORS', () => {
     it('first-party origin gets ACAO with credentials on admin and public routes', async () => {
-      const a = await http().get('/v1/admin/restaurant').set('Origin', 'http://localhost:3000').set('Authorization', `Bearer ${token}`).expect(200);
+      const a = await http().get('/v1/admin/tenant').set('Origin', 'http://localhost:3000').set('Authorization', `Bearer ${token}`).expect(200);
       expect(a.headers['access-control-allow-origin']).toBe('http://localhost:3000');
       expect(a.headers['access-control-allow-credentials']).toBe('true');
-      const p = await http().get(`/v1/public/tenants/${fx.restaurant.slug}/catalog`).set('Origin', 'http://localhost:3000').expect(200);
+      const p = await http().get(`/v1/public/tenants/${fx.tenant.slug}/catalog`).set('Origin', 'http://localhost:3000').expect(200);
       expect(p.headers['access-control-allow-origin']).toBe('http://localhost:3000');
     });
 
     it('an origin in no allowlist gets no ACAO header anywhere', async () => {
-      const p = await http().get(`/v1/public/tenants/${fx.restaurant.slug}/catalog`).set('Origin', EVIL);
+      const p = await http().get(`/v1/public/tenants/${fx.tenant.slug}/catalog`).set('Origin', EVIL);
       expect(p.headers['access-control-allow-origin']).toBeUndefined();
       const pre = await http().options('/v1/public/booking-holds').set('Origin', EVIL).set('Access-Control-Request-Method', 'POST');
       expect(pre.headers['access-control-allow-origin']).toBeUndefined();
-      const a = await http().get('/v1/admin/restaurant').set('Origin', EVIL).set('Authorization', `Bearer ${token}`);
+      const a = await http().get('/v1/admin/tenant').set('Origin', EVIL).set('Authorization', `Bearer ${token}`);
       expect(a.headers['access-control-allow-origin']).toBeUndefined();
     });
 
@@ -58,11 +58,11 @@ describe('security: HTTP layer', () => {
       expect(pre.headers['access-control-allow-credentials']).toBeUndefined();
       expect(pre.headers['access-control-allow-headers']).toMatch(/Idempotency-Key/i);
 
-      const get = await http().get(`/v1/public/availability?tenant=${fx.restaurant.slug}&date=${localDate(3)}&party_size=2`).set('Origin', EMBED);
+      const get = await http().get(`/v1/public/availability?tenant=${fx.tenant.slug}&date=${localDate(3)}&party_size=2`).set('Origin', EMBED);
       expect(get.headers['access-control-allow-origin']).toBe(EMBED);
       expect(get.headers['access-control-allow-credentials']).toBeUndefined();
 
-      const adm = await http().get('/v1/admin/restaurant').set('Origin', EMBED).set('Authorization', `Bearer ${token}`);
+      const adm = await http().get('/v1/admin/tenant').set('Origin', EMBED).set('Authorization', `Bearer ${token}`);
       expect(adm.headers['access-control-allow-origin']).toBeUndefined();
       const preAdm = await http().options('/v1/admin/bookings').set('Origin', EMBED).set('Access-Control-Request-Method', 'POST');
       expect(preAdm.headers['access-control-allow-origin']).toBeUndefined();
@@ -71,22 +71,22 @@ describe('security: HTTP layer', () => {
     });
 
     it('literal "null" origins (sandboxed iframes, file://) are refused', async () => {
-      await ownerDb.restaurant.update({ where: { id: fx.restaurant.id }, data: { allowedOrigins: [EMBED, 'null'] } });
+      await ownerDb.tenant.update({ where: { id: fx.tenant.id }, data: { allowedOrigins: [EMBED, 'null'] } });
       invalidateEmbedOrigins();
-      const r = await http().get(`/v1/public/tenants/${fx.restaurant.slug}/catalog`).set('Origin', 'null');
+      const r = await http().get(`/v1/public/tenants/${fx.tenant.slug}/catalog`).set('Origin', 'null');
       expect(r.headers['access-control-allow-origin']).toBeUndefined();
     });
 
     it('widget origin changes through the admin API take effect immediately', async () => {
       const NEW = 'https://new-site.example';
-      expect((await http().get(`/v1/public/tenants/${fx.restaurant.slug}/catalog`).set('Origin', NEW)).headers['access-control-allow-origin']).toBeUndefined();
+      expect((await http().get(`/v1/public/tenants/${fx.tenant.slug}/catalog`).set('Origin', NEW)).headers['access-control-allow-origin']).toBeUndefined();
       await http().put('/v1/admin/widget').set('Authorization', `Bearer ${token}`).send({ allowedOrigins: [NEW], accentColor: '#112233' }).expect(200);
-      expect((await http().get(`/v1/public/tenants/${fx.restaurant.slug}/catalog`).set('Origin', NEW)).headers['access-control-allow-origin']).toBe(NEW);
+      expect((await http().get(`/v1/public/tenants/${fx.tenant.slug}/catalog`).set('Origin', NEW)).headers['access-control-allow-origin']).toBe(NEW);
     });
   });
 
   it('security headers: nosniff, frame deny, CSP none, no referrer, no x-powered-by, no HSTS outside production', async () => {
-    for (const path of ['/health', `/v1/public/tenants/${fx.restaurant.slug}/catalog`, '/v1/nope']) {
+    for (const path of ['/health', `/v1/public/tenants/${fx.tenant.slug}/catalog`, '/v1/nope']) {
       const r = await http().get(path);
       expect(r.headers['x-content-type-options']).toBe('nosniff');
       expect(r.headers['x-frame-options']).toBe('DENY');
@@ -139,7 +139,7 @@ describe('security: HTTP layer', () => {
   });
 
   it('error responses never include stack traces or internals', async () => {
-    const r = await http().get('/v1/admin/restaurant').set('Authorization', 'Bearer not.a.jwt').expect(401);
+    const r = await http().get('/v1/admin/tenant').set('Authorization', 'Bearer not.a.jwt').expect(401);
     expect(Object.keys(r.body.error).sort()).toEqual(['code', 'message', 'request_id']);
     expect(JSON.stringify(r.body)).not.toMatch(/stack|\.ts:\d+/);
   });

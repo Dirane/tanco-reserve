@@ -12,7 +12,7 @@ export class SimulatedSmsProvider implements SmsProvider {
 
   async send(msg: SmsMessage) {
     const row = await this.prisma.system.simMessage.create({
-      data: { restaurantId: msg.restaurantId ?? null, channel: 'sms', to: msg.to, body: msg.body },
+      data: { tenantId: msg.tenantId ?? null, channel: 'sms', to: msg.to, body: msg.body },
     });
     this.log.log(`sms to ${msg.to}`);
     return { messageId: `sim_${row.id}` };

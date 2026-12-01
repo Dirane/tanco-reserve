@@ -9,7 +9,7 @@ export const ROLES_KEY = 'tanco:roles';
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES_KEY, roles);
 
 /** req.tenant (set by TenantGuard). */
-export const Tenant = createParamDecorator(
+export const CurrentTenant = createParamDecorator(
   (_: unknown, ctx: ExecutionContext): TenantContext => ctx.switchToHttp().getRequest<AuthedRequest>().tenant!,
 );
 

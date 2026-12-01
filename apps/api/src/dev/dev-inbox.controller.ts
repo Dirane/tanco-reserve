@@ -107,7 +107,7 @@ export class DevInboxController {
     const type = typeof parsed.type === 'string' ? parsed.type.slice(0, 80) : 'unknown';
     const m = await this.prisma.system.simMessage.create({
       data: {
-        restaurantId: typeof parsed.tenant_id === 'string' ? parsed.tenant_id.slice(0, 64) : (delivery?.restaurantId ?? null),
+        tenantId: typeof parsed.tenant_id === 'string' ? parsed.tenant_id.slice(0, 64) : (delivery?.tenantId ?? null),
         channel: 'webhook',
         to: 'webhook-sink',
         subject: `${type}${eventId ? ` (${eventId})` : ''}`,

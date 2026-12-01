@@ -53,19 +53,19 @@ export class PublicController {
     const caller = callerOf(req);
     if (isServiceShaped(body)) {
       const input = parse(createServiceHoldSchema, body);
-      const restaurant = await this.svc.liveRestaurantBySlug(input.tenant, caller);
-      const out = await this.idem.run({ restaurantId: restaurant.id, scope: HOLD_SCOPE, key, body }, async () => ({
+      const tenant = await this.svc.liveTenantBySlug(input.tenant, caller);
+      const out = await this.idem.run({ tenantId: tenant.id, scope: HOLD_SCOPE, key, body }, async () => ({
         status: 201,
-        body: await this.services.createHold(restaurant, input, sourceOf(req)),
+        body: await this.services.createHold(tenant, input, sourceOf(req)),
       }));
       res.status(out.status);
       return out.body;
     }
     const input = parse(createHoldSchema, body);
-    const restaurant = await this.svc.liveRestaurantBySlug(input.tenant, caller);
-    const out = await this.idem.run({ restaurantId: restaurant.id, scope: HOLD_SCOPE, key, body }, async () => ({
+    const tenant = await this.svc.liveTenantBySlug(input.tenant, caller);
+    const out = await this.idem.run({ tenantId: tenant.id, scope: HOLD_SCOPE, key, body }, async () => ({
       status: 201,
-      body: await this.svc.createHold(restaurant, input, sourceOf(req)),
+      body: await this.svc.createHold(tenant, input, sourceOf(req)),
     }));
     res.status(out.status);
     return out.body;
@@ -77,10 +77,10 @@ export class PublicController {
     const input = parse(confirmBookingSchema, body);
     const key = idempotencyKeyFrom(req.headers);
     // Replays must work after the hold token was consumed, so resolve via the idempotency row first.
-    const restaurant = await this.svc.restaurantForBooking(input.hold_token, callerOf(req), key, body);
-    const out = await this.idem.run({ restaurantId: restaurant.id, scope: BOOKING_SCOPE, key, body }, async () => {
-      if (restaurant.status !== 'LIVE') throw this.svc.notLive();
-      const booking = await this.svc.confirmBooking(restaurant, input, sourceOf(req));
+    const tenant = await this.svc.tenantForBooking(input.hold_token, callerOf(req), key, body);
+    const out = await this.idem.run({ tenantId: tenant.id, scope: BOOKING_SCOPE, key, body }, async () => {
+      if (tenant.status !== 'LIVE') throw this.svc.notLive();
+      const booking = await this.svc.confirmBooking(tenant, input, sourceOf(req));
       // Spec §16 PAYMENT_PENDING (202): accepted, but not final until the payment webhook arrives.
       return { status: (booking as { status?: string }).status === 'PENDING_PAYMENT' ? 202 : 201, body: booking };
     });
@@ -91,7 +91,7 @@ export class PublicController {
   @Get('bookings/:token')
   async get(@Param('token') token: string, @Req() req: Request) {
     const t = await this.svc.manageTarget(token, callerOf(req));
-    return t.isService ? this.services.loadBooking(t.restaurant, token) : this.svc.loadBooking(t.restaurant, token);
+    return t.isService ? this.services.loadBooking(t.tenant, token) : this.svc.loadBooking(t.tenant, token);
   }
 
   @Post('bookings/:token/reschedule')
@@ -101,7 +101,7 @@ export class PublicController {
     const t = await this.svc.manageTarget(token, callerOf(req));
     if (t.isService) {
       const input = parse(serviceRescheduleSchema, body);
-      return this.services.reschedule(t.restaurant, token, {
+      return this.services.reschedule(t.tenant, token, {
         start: input.start,
         durationMinutes: input.duration_minutes,
         sessionId: input.session_id,
@@ -109,7 +109,7 @@ export class PublicController {
         checkOut: input.check_out,
       });
     }
-    return this.svc.reschedule(t.restaurant, token, parse(rescheduleSchema, body));
+    return this.svc.reschedule(t.tenant, token, parse(rescheduleSchema, body));
   }
 
   @Post('bookings/:token/cancel')
@@ -117,14 +117,14 @@ export class PublicController {
   async cancel(@Param('token') token: string, @Body() body: unknown, @Req() req: Request) {
     const input = parse(cancelSchema, body ?? {});
     const t = await this.svc.manageTarget(token, callerOf(req));
-    return t.isService ? this.services.cancel(t.restaurant, token, input.reason) : this.svc.cancel(t.restaurant, token, input.reason);
+    return t.isService ? this.services.cancel(t.tenant, token, input.reason) : this.svc.cancel(t.tenant, token, input.reason);
   }
 
   @Get('bookings/:token/ics')
   @Header('Cache-Control', 'no-store')
   async ics(@Param('token') token: string, @Req() req: Request, @Res() res: Response) {
     const t = await this.svc.manageTarget(token, callerOf(req));
-    const file = t.isService ? await this.services.ics(t.restaurant, token) : await this.svc.ics(t.restaurant, token);
+    const file = t.isService ? await this.services.ics(t.tenant, token) : await this.svc.ics(t.tenant, token);
     res
       .status(200)
       .setHeader('Content-Type', 'text/calendar; charset=utf-8')

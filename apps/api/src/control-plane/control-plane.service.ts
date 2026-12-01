@@ -1,5 +1,5 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
-import type { Prisma, RestaurantStatus } from '@prisma/client';
+import type { Prisma, TenantStatus } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../db/prisma.service';
 import { Errors } from '../common/errors';
@@ -48,8 +48,8 @@ export class ControlPlaneService {
     const db = this.prisma.system;
     const since = new Date(Date.now() - 7 * DAY);
     const [byStatus, byIndustry, bookings7d, users] = await Promise.all([
-      db.restaurant.groupBy({ by: ['status'], _count: { _all: true } }),
-      db.restaurant.groupBy({ by: ['industry'], _count: { _all: true } }),
+      db.tenant.groupBy({ by: ['status'], _count: { _all: true } }),
+      db.tenant.groupBy({ by: ['industry'], _count: { _all: true } }),
       db.reservation.count({ where: { createdAt: { gte: since }, status: { notIn: ['HELD', 'EXPIRED'] } } }),
       db.user.count(),
     ]);
@@ -73,13 +73,13 @@ export class ControlPlaneService {
         throw Errors.validation([{ path: 'cursor', message: 'Invalid cursor' }]);
       }
     }
-    const where: Prisma.RestaurantWhereInput = {
+    const where: Prisma.TenantWhereInput = {
       ...(q.status ? { status: q.status } : {}),
       ...(q.q ? { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { slug: { contains: q.q.toLowerCase() } }, { email: { contains: q.q, mode: 'insensitive' } }] } : {}),
       // Newest first: createdAt desc, id desc.
       ...(after ? { AND: [{ OR: [{ createdAt: { lt: after.c } }, { createdAt: after.c, id: { lt: after.i } }] }] } : {}),
     };
-    const rows = await db.restaurant.findMany({
+    const rows = await db.tenant.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: q.limit + 1,
@@ -88,7 +88,7 @@ export class ControlPlaneService {
     const page = rows.slice(0, q.limit);
     const since = new Date(Date.now() - 30 * DAY);
     const counts = page.length
-      ? await db.reservation.groupBy({ by: ['restaurantId'], where: { restaurantId: { in: page.map((r) => r.id) }, createdAt: { gte: since }, status: { notIn: ['HELD', 'EXPIRED'] } }, _count: { _all: true } })
+      ? await db.reservation.groupBy({ by: ['tenantId'], where: { tenantId: { in: page.map((r) => r.id) }, createdAt: { gte: since }, status: { notIn: ['HELD', 'EXPIRED'] } }, _count: { _all: true } })
       : [];
     const last = page[page.length - 1];
     return {
@@ -104,7 +104,7 @@ export class ControlPlaneService {
         suspendedReason: r.suspendedReason,
         members: r._count.memberships,
         services: r._count.services,
-        bookingsLast30Days: counts.find((c) => c.restaurantId === r.id)?._count._all ?? 0,
+        bookingsLast30Days: counts.find((c) => c.tenantId === r.id)?._count._all ?? 0,
       })),
       nextCursor: rows.length > q.limit && last ? Buffer.from(JSON.stringify({ c: last.createdAt.toISOString(), i: last.id })).toString('base64url') : null,
     };
@@ -112,12 +112,12 @@ export class ControlPlaneService {
 
   async detail(id: string) {
     const db = this.prisma.system;
-    const r = await db.restaurant.findUnique({
+    const r = await db.tenant.findUnique({
       where: { id },
       include: { memberships: { include: { user: { select: { name: true, email: true, mfaEnabled: true } } }, orderBy: { createdAt: 'asc' } } },
     });
     if (!r) throw Errors.notFound('Business');
-    const audit = await db.auditLog.findMany({ where: { restaurantId: id, actorType: 'PLATFORM' }, orderBy: { at: 'desc' }, take: 20 });
+    const audit = await db.auditLog.findMany({ where: { tenantId: id, actorType: 'PLATFORM' }, orderBy: { at: 'desc' }, take: 20 });
     return {
       id: r.id,
       name: r.name,
@@ -138,12 +138,12 @@ export class ControlPlaneService {
   async suspend(id: string, actorId: string, reason: string) {
     const db = this.prisma.system;
     const out = await db.$transaction(async (tx) => {
-      const r = await tx.restaurant.findUnique({ where: { id } });
+      const r = await tx.tenant.findUnique({ where: { id } });
       if (!r) throw Errors.notFound('Business');
       if (r.status === 'SUSPENDED') throw Errors.invalidTransition('SUSPENDED', 'SUSPENDED');
-      const updated = await tx.restaurant.update({ where: { id }, data: { status: 'SUSPENDED', suspendedAt: new Date(), suspendedReason: reason, suspendedFrom: r.status } });
+      const updated = await tx.tenant.update({ where: { id }, data: { status: 'SUSPENDED', suspendedAt: new Date(), suspendedReason: reason, suspendedFrom: r.status } });
       await tx.auditLog.create({
-        data: { restaurantId: id, actorId, actorType: 'PLATFORM', action: 'platform.suspend', entity: 'Restaurant', entityId: id, before: { status: r.status }, after: { status: 'SUSPENDED', reason } },
+        data: { tenantId: id, actorId, actorType: 'PLATFORM', action: 'platform.suspend', entity: 'Tenant', entityId: id, before: { status: r.status }, after: { status: 'SUSPENDED', reason } },
       });
       return updated;
     });
@@ -154,13 +154,13 @@ export class ControlPlaneService {
   async reactivate(id: string, actorId: string) {
     const db = this.prisma.system;
     const out = await db.$transaction(async (tx) => {
-      const r = await tx.restaurant.findUnique({ where: { id } });
+      const r = await tx.tenant.findUnique({ where: { id } });
       if (!r) throw Errors.notFound('Business');
       if (r.status !== 'SUSPENDED') throw Errors.invalidTransition(r.status, 'ACTIVE');
-      const to: RestaurantStatus = r.suspendedFrom && r.suspendedFrom !== 'SUSPENDED' ? r.suspendedFrom : 'DRAFT';
-      const updated = await tx.restaurant.update({ where: { id }, data: { status: to, suspendedAt: null, suspendedReason: null, suspendedFrom: null } });
+      const to: TenantStatus = r.suspendedFrom && r.suspendedFrom !== 'SUSPENDED' ? r.suspendedFrom : 'DRAFT';
+      const updated = await tx.tenant.update({ where: { id }, data: { status: to, suspendedAt: null, suspendedReason: null, suspendedFrom: null } });
       await tx.auditLog.create({
-        data: { restaurantId: id, actorId, actorType: 'PLATFORM', action: 'platform.reactivate', entity: 'Restaurant', entityId: id, before: { status: 'SUSPENDED', reason: r.suspendedReason }, after: { status: to } },
+        data: { tenantId: id, actorId, actorType: 'PLATFORM', action: 'platform.reactivate', entity: 'Tenant', entityId: id, before: { status: 'SUSPENDED', reason: r.suspendedReason }, after: { status: to } },
       });
       return updated;
     });

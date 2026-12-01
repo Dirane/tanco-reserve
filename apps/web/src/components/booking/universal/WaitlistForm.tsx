@@ -50,7 +50,7 @@ export function WaitlistForm({ catalog, service, ctx, onClose }: { catalog: Univ
     setBusy(true);
     setError(null);
     try {
-      const res = await apiFetch<WaitlistJoinResponse>('/v1/public/waitlist', { method: 'POST', body: waitlistBody(catalog.restaurant.slug, service, ctx, v) });
+      const res = await apiFetch<WaitlistJoinResponse>('/v1/public/waitlist', { method: 'POST', body: waitlistBody(catalog.tenant.slug, service, ctx, v) });
       setDone(res);
     } catch (err) {
       if (isApiError(err, 'VALIDATION_ERROR')) {
@@ -85,7 +85,7 @@ export function WaitlistForm({ catalog, service, ctx, onClose }: { catalog: Univ
             {done.position ? t('joinedPosition', { position: done.position }) : t('joinedBody')}
             <span className="mt-1 block">{t('reference', { reference: done.reference })}</span>
           </Alert>
-          <LinkButton href={href(`/${catalog.restaurant.slug}/waitlist/${encodeURIComponent(done.token)}`)} variant="secondary">
+          <LinkButton href={href(`/${catalog.tenant.slug}/waitlist/${encodeURIComponent(done.token)}`)} variant="secondary">
             {t('viewStatus')}
           </LinkButton>
         </div>

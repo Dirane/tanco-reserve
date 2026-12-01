@@ -50,7 +50,7 @@ export function SimCheckout({ sessionId }: { sessionId: string }) {
           ) : (
             <>
               <div className="border-b border-[#e8ebf0] bg-[#f8f9fb] px-6 py-5">
-                <p className="text-sm text-ink-muted">{q.data.restaurant_name}</p>
+                <p className="text-sm text-ink-muted">{q.data.tenant_name}</p>
                 <p className="tabular mt-1 text-4xl font-semibold tracking-tight">{formatMoney(q.data.amount_minor, q.data.currency)}</p>
                 <p className="mt-1 text-sm text-ink-muted">{q.data.description}</p>
               </div>

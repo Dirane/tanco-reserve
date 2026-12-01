@@ -42,7 +42,7 @@ export interface PublicService extends Open {
 }
 
 export interface Catalog extends Open {
-  restaurant: Open & { name: string; slug?: string; time_zone: string; status?: string };
+  tenant: Open & { name: string; slug?: string; time_zone: string; status?: string };
   booking_model: BookingModel;
   services: PublicService[];
   policy?: { consent_version: string; text: string };
@@ -63,7 +63,7 @@ export interface Availability extends Open {
   reason?: string | null;
 }
 
-/** Table booking (restaurants). */
+/** Table booking (tenants). */
 export interface TableHoldInput {
   tenant: string;
   start: ISOInstant;
@@ -145,7 +145,7 @@ export interface LoginResult extends Open {
   accessToken?: string;
   mfaRequired?: boolean;
   challengeId?: string;
-  memberships?: { restaurantId: string; restaurantName: string; role: 'OWNER' | 'MANAGER' | 'HOST' }[];
+  memberships?: { tenantId: string; tenantName: string; role: 'OWNER' | 'MANAGER' | 'HOST' }[];
 }
 
 export interface Page<T> extends Open {

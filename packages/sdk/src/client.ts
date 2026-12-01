@@ -24,8 +24,8 @@ export interface TancoClientOptions {
   publicKey?: string;
   /** Staff access token for /v1/admin. Server-side only. Can be a function to refresh lazily. */
   accessToken?: string | (() => string | undefined | Promise<string | undefined>);
-  /** Business to act on when the user belongs to several (X-Restaurant-Id). */
-  restaurantId?: string;
+  /** Business to act on when the user belongs to several (X-Tenant-Id). */
+  tenantId?: string;
   /** Custom fetch (tests, proxies). Defaults to globalThis.fetch. */
   fetch?: typeof fetch;
   /** Per-request timeout in ms (default 15 000). */
@@ -70,7 +70,7 @@ export class TancoClient {
     if (o.admin) {
       const token = typeof this.opts.accessToken === 'function' ? await this.opts.accessToken() : this.opts.accessToken;
       if (token) headers.Authorization = `Bearer ${token}`;
-      if (this.opts.restaurantId) headers['X-Restaurant-Id'] = this.opts.restaurantId;
+      if (this.opts.tenantId) headers['X-Tenant-Id'] = this.opts.tenantId;
     }
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.opts.timeoutMs ?? 15_000);
@@ -132,7 +132,7 @@ export class TancoClient {
     /** Returns `{ accessToken }`, or `{ mfaRequired, challengeId }` when the account uses MFA (then call `verifyMfa`). */
     login: (email: string, password: string) => this.send<LoginResult>('POST', '/v1/auth/login', { email, password }),
     verifyMfa: (challengeId: string, code: string) => this.send<LoginResult>('POST', '/v1/auth/mfa/verify', { challengeId, code }),
-    restaurant: () => this.get<Record<string, unknown>>('/v1/admin/restaurant', undefined, true),
+    tenant: () => this.get<Record<string, unknown>>('/v1/admin/tenant', undefined, true),
     bookings: (q: { date?: string; from?: string; to?: string; status?: string; q?: string; cursor?: string; limit?: number } = {}) =>
       this.get<Page<Record<string, unknown>>>('/v1/admin/bookings', q, true),
     services: () => this.get<Page<AdminService>>('/v1/admin/services', { includeInactive: 'true' }, true),

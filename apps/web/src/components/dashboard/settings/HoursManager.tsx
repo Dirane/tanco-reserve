@@ -6,7 +6,7 @@ import { canManage, useAuth } from '@/lib/auth';
 import { formatLongDate, hhmmLabel, todayIn, WEEKDAYS } from '@/lib/format';
 import type { Closure, ServicePeriod } from '@/lib/types';
 import { Alert, Button, Card, CardBody, CardHeader, Dialog, EmptyState, ErrorState, Input, Skeleton, cn, useToast } from '@/components/ui';
-import { useAdminMutation, useAdminQuery, useRestaurant } from '../hooks';
+import { useAdminMutation, useAdminQuery, useTenantQuery } from '../hooks';
 
 type PeriodDraft = { id?: string; name: string; weekdays: number[]; startTime: string; endTime: string };
 
@@ -15,7 +15,7 @@ export function HoursManager() {
   const toast = useToast();
   const { role } = useAuth();
   const editable = canManage(role);
-  const restaurant = useRestaurant();
+  const tenant = useTenantQuery();
   const q = useAdminQuery<{ servicePeriods: ServicePeriod[]; closures: Closure[] }>(['availability-rules'], '/v1/admin/availability-rules');
   const [draft, setDraft] = useState<PeriodDraft | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
@@ -32,7 +32,7 @@ export function HoursManager() {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
 
   const periods = q.data.servicePeriods ?? [];
-  const today = todayIn(restaurant.data?.timeZone ?? 'UTC');
+  const today = todayIn(tenant.data?.timeZone ?? 'UTC');
   const closures = (q.data.closures ?? []).filter((c) => c.date >= today).sort((a, b) => a.date.localeCompare(b.date));
   const onError = (e: unknown) => toast.show(e instanceof Error ? e.message : t('failed'), 'error');
 

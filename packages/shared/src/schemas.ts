@@ -76,7 +76,7 @@ export const bookingLookupSchema = z.object({
 });
 export type BookingLookupInput = z.infer<typeof bookingLookupSchema>;
 
-export const updateRestaurantSchema = z.object({
+export const updateTenantSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   address: z.string().max(300).optional(),
   phone: z.string().max(30).optional(),

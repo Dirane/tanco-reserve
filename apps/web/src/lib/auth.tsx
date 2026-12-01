@@ -2,7 +2,7 @@
 /**
  * Staff session (MVP): the access token lives in memory and in sessionStorage (per tab,
  * cleared when the tab closes). Every admin request gets `Authorization` and the chosen
- * `X-Restaurant-Id` via lib/api.ts.
+ * `X-Tenant-Id` via lib/api.ts.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -15,7 +15,7 @@ interface Session {
   accessToken: string;
   user: AuthUser;
   memberships: Membership[];
-  restaurantId: string | null;
+  tenantId: string | null;
   /** Tanco operator (platform console). */
   platformAdmin?: boolean;
 }
@@ -28,7 +28,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<{ mfaRequired: true; challengeId: string } | { mfaRequired: false; memberships: Membership[] }>;
   verifyMfa: (challengeId: string, code: string) => Promise<Membership[]>;
   logout: () => Promise<void>;
-  switchRestaurant: (restaurantId: string) => void;
+  switchTenant: (tenantId: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -57,14 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   const apply = useCallback((s: Session | null) => {
-    setAuthContext(s?.accessToken ?? null, s?.restaurantId ?? null);
+    setAuthContext(s?.accessToken ?? null, s?.tenantId ?? null);
     writeStored(s);
     setSession(s);
   }, []);
 
   useEffect(() => {
     const stored = readStored();
-    setAuthContext(stored?.accessToken ?? null, stored?.restaurantId ?? null);
+    setAuthContext(stored?.accessToken ?? null, stored?.tenantId ?? null);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from sessionStorage once on mount
     setSession(stored);
     setReady(true);
@@ -83,7 +83,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.accessToken || !res.user) throw new Error('Unexpected login response');
       const memberships = res.memberships ?? [];
       queryClient.clear();
-      apply({ accessToken: res.accessToken, user: res.user, memberships, restaurantId: memberships[0]?.restaurantId ?? null, platformAdmin: !!res.platformAdmin });
+      apply({ accessToken: res.accessToken, user: res.user, memberships, tenantId: memberships[0]?.tenantId ?? null, platformAdmin: !!res.platformAdmin });
       return memberships;
     },
     [apply, queryClient],
@@ -116,23 +116,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [apply, queryClient]);
 
-  const switchRestaurant = useCallback(
-    (restaurantId: string) => {
+  const switchTenant = useCallback(
+    (tenantId: string) => {
       if (!session) return;
       queryClient.removeQueries({ queryKey: ['admin'] });
-      apply({ ...session, restaurantId });
+      apply({ ...session, tenantId });
     },
     [apply, queryClient, session],
   );
 
   const membership = useMemo(
-    () => session?.memberships.find((m) => m.restaurantId === session.restaurantId) ?? session?.memberships[0] ?? null,
+    () => session?.memberships.find((m) => m.tenantId === session.tenantId) ?? session?.memberships[0] ?? null,
     [session],
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ready, session, membership, role: membership?.role ?? null, login, verifyMfa, logout, switchRestaurant }),
-    [ready, session, membership, login, verifyMfa, logout, switchRestaurant],
+    () => ({ ready, session, membership, role: membership?.role ?? null, login, verifyMfa, logout, switchTenant }),
+    [ready, session, membership, login, verifyMfa, logout, switchTenant],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

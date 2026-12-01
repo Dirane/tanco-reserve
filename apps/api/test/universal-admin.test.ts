@@ -46,7 +46,7 @@ describe('universal admin API', () => {
       const a = api();
       const res = await a.post('/v1/admin/resources', { type: 'STAFF', name: 'Alex', color: '#123456', userId: t.users.MANAGER.id }).expect(201);
       expect(res.body).toMatchObject({ type: 'STAFF', name: 'Alex', capacity: 1, active: true, hours: [], userId: t.users.MANAGER.id });
-      expect(res.body.restaurantId).toBeUndefined();
+      expect(res.body.tenantId).toBeUndefined();
       const hours = await a.put(`/v1/admin/resources/${res.body.id}/hours`, { hours: [{ weekday: 1, startTime: '10:00', endTime: '14:00' }] }).expect(200);
       expect(hours.body.hours).toEqual([{ weekday: 1, startTime: '10:00', endTime: '14:00' }]);
       await a.put(`/v1/admin/resources/${res.body.id}/hours`, { hours: [{ weekday: 1, startTime: '14:00', endTime: '10:00' }] }).expect(400);
@@ -87,7 +87,7 @@ describe('universal admin API', () => {
       await a.del(`/v1/admin/resources/${res.body.id}`).expect(200);
       expect((await a.get('/v1/admin/resources').expect(200)).body.items).toHaveLength(0);
 
-      const actions = (await sys.auditLog.findMany({ where: { restaurantId: t.restaurant.id } })).map((x) => x.action);
+      const actions = (await sys.auditLog.findMany({ where: { tenantId: t.tenant.id } })).map((x) => x.action);
       expect(actions).toEqual(expect.arrayContaining(['resource.created', 'resource.hours_set', 'service.created', 'service.resources_set', 'service.updated', 'resource.updated']));
     });
 
@@ -111,9 +111,9 @@ describe('universal admin API', () => {
 
     it("another tenant's ids are 404 everywhere (never 500), and nothing of theirs changes", async () => {
       const other = await createTenant();
-      const theirRes = await addResource(other.restaurant.id, { name: 'Theirs', type: 'ROOM' });
-      const theirSvc = await addService(other.restaurant.id, 'CAPACITY_SESSION', { name: 'Theirs' });
-      const mine = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Mine' });
+      const theirRes = await addResource(other.tenant.id, { name: 'Theirs', type: 'ROOM' });
+      const theirSvc = await addService(other.tenant.id, 'CAPACITY_SESSION', { name: 'Theirs' });
+      const mine = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Mine' });
       const a = api();
       await a.get(`/v1/admin/services/${theirSvc.id}`).expect(404);
       await a.patch(`/v1/admin/services/${theirSvc.id}`, { name: 'hacked' }).expect(404);
@@ -134,8 +134,8 @@ describe('universal admin API', () => {
 
   describe('sessions', () => {
     async function classSetup() {
-      const coach = await addResource(t.restaurant.id, { name: 'Coach' });
-      const yoga = await addService(t.restaurant.id, 'CAPACITY_SESSION', { name: 'Yoga', durationMinutes: 60, bufferAfterMinutes: 15, maxQuantity: 5, priceMinor: 2000, priceUnit: 'PER_PERSON', paymentMode: 'FULL_PREPAY' });
+      const coach = await addResource(t.tenant.id, { name: 'Coach' });
+      const yoga = await addService(t.tenant.id, 'CAPACITY_SESSION', { name: 'Yoga', durationMinutes: 60, bufferAfterMinutes: 15, maxQuantity: 5, priceMinor: 2000, priceUnit: 'PER_PERSON', paymentMode: 'FULL_PREPAY' });
       return { coach, yoga };
     }
 
@@ -149,11 +149,11 @@ describe('universal admin API', () => {
       expect(clash.body.error.details.reason).toBe('RESOURCE_BUSY');
       await a.post('/v1/admin/sessions', { serviceId: yoga.id, startAt: at(date, '19:15'), capacity: 3, resourceId: coach.id }).expect(201);
       await a.post('/v1/admin/sessions', { serviceId: yoga.id, startAt: at(date, '20:30') }).expect(400); // capacity required
-      const haircut = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Cut' });
+      const haircut = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Cut' });
       await a.post('/v1/admin/sessions', { serviceId: haircut.id, startAt: at(date, '09:00'), capacity: 2 }).expect(422);
 
       // The instructor cannot be booked for an appointment during the class.
-      const cut = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Private', durationMinutes: 30 }, [{ resourceId: coach.id }]);
+      const cut = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Private', durationMinutes: 30 }, [{ resourceId: coach.id }]);
       await a.post('/v1/admin/bookings', { serviceId: cut.id, start: at(date, '18:30'), guest: { name: 'P' } }).expect(409);
 
       const h = await http().post('/v1/public/booking-holds').send({ tenant: t.slug, service_id: yoga.id, session_id: s.body.id, quantity: 2 }).expect(201);
@@ -166,8 +166,8 @@ describe('universal admin API', () => {
 
     it('bulk weekly rule: independent sessions, DST-gap time skipped, closures skipped, conflicts listed', async () => {
       const { coach, yoga } = await classSetup();
-      await asTenant(t.restaurant.id, (tx) => tx.service.update({ where: { id: yoga.id }, data: { maxDaysAhead: 730 } }));
-      await asTenant(t.restaurant.id, (tx) => tx.closure.create({ data: { restaurantId: t.restaurant.id, date: '2027-03-10' } }));
+      await asTenant(t.tenant.id, (tx) => tx.service.update({ where: { id: yoga.id }, data: { maxDaysAhead: 730 } }));
+      await asTenant(t.tenant.id, (tx) => tx.closure.create({ data: { tenantId: t.tenant.id, date: '2027-03-10' } }));
       const a = api();
       // 2027-03-14 (Sunday) has no 02:30 in America/Chicago.
       const r = await a
@@ -230,9 +230,9 @@ describe('universal admin API', () => {
 
   describe('blackouts and rates', () => {
     it('blackout returns affected bookings (resource and business-wide) and hides availability', async () => {
-      const alex = await addResource(t.restaurant.id, { name: 'Alex' });
-      const bea = await addResource(t.restaurant.id, { name: 'Bea' });
-      const cut = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Cut', durationMinutes: 30 }, [{ resourceId: alex.id }, { resourceId: bea.id }]);
+      const alex = await addResource(t.tenant.id, { name: 'Alex' });
+      const bea = await addResource(t.tenant.id, { name: 'Bea' });
+      const cut = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Cut', durationMinutes: 30 }, [{ resourceId: alex.id }, { resourceId: bea.id }]);
       const a = api();
       const b1 = await a.post('/v1/admin/bookings', { serviceId: cut.id, start: at(date, '10:00'), resourceId: alex.id, guest: { name: 'G1' } }).expect(201);
       await a.post('/v1/admin/bookings', { serviceId: cut.id, start: at(date, '10:00'), resourceId: bea.id, guest: { name: 'G2' } }).expect(201);
@@ -257,8 +257,8 @@ describe('universal admin API', () => {
     });
 
     it('rates: set, read, remove with null; the stay quote follows', async () => {
-      const room = await addResource(t.restaurant.id, { name: 'R1', type: 'ROOM' });
-      const king = await addService(t.restaurant.id, 'NIGHTLY_STAY', { name: 'King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT' }, [{ resourceId: room.id }]);
+      const room = await addResource(t.tenant.id, { name: 'R1', type: 'ROOM' });
+      const king = await addService(t.tenant.id, 'NIGHTLY_STAY', { name: 'King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT' }, [{ resourceId: room.id }]);
       const a = api();
       const d1 = localDate(3);
       const d2 = localDate(4);
@@ -274,9 +274,9 @@ describe('universal admin API', () => {
 
   describe('staff bookings', () => {
     it('POST with serviceId skips notice/window/hours but never conflicts; list/detail carry universal fields; PATCH moves', async () => {
-      const alex = await addResource(t.restaurant.id, { name: 'Alex' });
+      const alex = await addResource(t.tenant.id, { name: 'Alex' });
       const cut = await addService(
-        t.restaurant.id,
+        t.tenant.id,
         'TIME_SLOT',
         { name: 'Cut', durationMinutes: 30, minNoticeMinutes: 3 * 24 * 60, intakeFields: [{ key: 'hair', label: 'Hair', type: 'text', required: true }] },
         [{ resourceId: alex.id }],
@@ -318,13 +318,13 @@ describe('universal admin API', () => {
       expect((await a.post(`/v1/admin/bookings/${r.body.id}/status`, { status: 'COMPLETED' }).expect(200)).body.status).toBe('COMPLETED');
 
       const other = await createTenant();
-      const foreign = await addService(other.restaurant.id, 'TIME_SLOT', { name: 'F' });
+      const foreign = await addService(other.tenant.id, 'TIME_SLOT', { name: 'F' });
       await a.get(`/v1/admin/bookings/${foreign.id}`).expect(404);
     });
 
     it('a NO_SHOW is allowed after the grace period; PATCH of a stay re-quotes the nights', async () => {
-      const room = await addResource(t.restaurant.id, { name: 'R1', type: 'ROOM' });
-      const king = await addService(t.restaurant.id, 'NIGHTLY_STAY', { name: 'King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT' }, [{ resourceId: room.id }]);
+      const room = await addResource(t.tenant.id, { name: 'R1', type: 'ROOM' });
+      const king = await addService(t.tenant.id, 'NIGHTLY_STAY', { name: 'King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT' }, [{ resourceId: room.id }]);
       const a = api();
       const b = await a.post('/v1/admin/bookings', { serviceId: king.id, checkIn: localDate(3), checkOut: localDate(5), guest: { name: 'S' } }).expect(201);
       expect(b.body).toMatchObject({ checkIn: localDate(3), checkOut: localDate(5), quote: { total_minor: 20000 } });

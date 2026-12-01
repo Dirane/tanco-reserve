@@ -41,7 +41,7 @@ export function SlotPicker({
 }) {
   const t = useTranslations('booking.search');
   const H = headingLevel === 2 ? 'h2' : 'h3';
-  const zone = catalog.restaurant.time_zone;
+  const zone = catalog.tenant.time_zone;
   const rules = catalog.rules;
   const today = todayIn(zone);
   const lastDay = addDays(today, rules.max_days_ahead);
@@ -59,11 +59,11 @@ export function SlotPicker({
   );
 
   const availability = useAvailability({
-    tenant: catalog.restaurant.slug,
+    tenant: catalog.tenant.slug,
     date: value.date,
     partySize: value.partySize,
     areaId: value.areaId || null,
-    enabled: catalog.restaurant.status === 'LIVE',
+    enabled: catalog.tenant.status === 'LIVE',
   });
 
   const dayLabel = (d: string) => {
@@ -109,13 +109,13 @@ export function SlotPicker({
             ))}
           </select>
         )}
-        {catalog.restaurant.phone && (
+        {catalog.tenant.phone && (
           <p className="text-sm text-ink-muted">
             {t.rich('largerParty', {
               max: rules.max_party,
               phone: () => (
-                <a className="font-medium text-accent underline underline-offset-2" href={`tel:${catalog.restaurant.phone!.replace(/\s/g, '')}`}>
-                  {catalog.restaurant.phone}
+                <a className="font-medium text-accent underline underline-offset-2" href={`tel:${catalog.tenant.phone!.replace(/\s/g, '')}`}>
+                  {catalog.tenant.phone}
                 </a>
               ),
             })}
@@ -235,7 +235,7 @@ function Times({
     );
   }
   if (query.isError) {
-    if (isApiError(query.error, 'RESTAURANT_NOT_LIVE')) return <Alert tone="info" title={t('notLiveTitle')}>{t('notLiveBody')}</Alert>;
+    if (isApiError(query.error, 'TENANT_NOT_LIVE')) return <Alert tone="info" title={t('notLiveTitle')}>{t('notLiveBody')}</Alert>;
     return <ErrorState error={query.error} onRetry={() => query.refetch()} title={t('timesError')} />;
   }
   const data: Availability = query.data;
@@ -282,7 +282,7 @@ function Times({
 
 function NoTimes({ data, catalog, onNextDay, canNextDay }: { data: Availability; catalog: Catalog; onNextDay: () => void; canNextDay: boolean }) {
   const t = useTranslations('booking.reasons');
-  const phone = data.phone ?? catalog.restaurant.phone;
+  const phone = data.phone ?? catalog.tenant.phone;
   const tel = phone ? `tel:${phone.replace(/\s/g, '')}` : undefined;
   const reason = data.reason ?? 'FULL';
   const body = (() => {

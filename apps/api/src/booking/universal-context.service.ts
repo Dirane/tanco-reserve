@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Resource, ResourceHours, Restaurant, Service, ServiceResource } from '@prisma/client';
+import type { Resource, ResourceHours, Tenant, Service, ServiceResource } from '@prisma/client';
 import { DateTime } from 'luxon';
 import {
   ACTIVE_STATUSES,
@@ -17,7 +17,7 @@ import { AllocationService } from '../core/allocation.service';
 
 export type LinkedResource = Resource & { hours: ResourceHours[] };
 export type LoadedService = Service & { links: (ServiceResource & { resource: LinkedResource })[] };
-export type TenantRef = Pick<Restaurant, 'id' | 'timeZone'>;
+export type TenantRef = Pick<Tenant, 'id' | 'timeZone'>;
 
 export interface SlotContextOptions {
   quantity: number;
@@ -96,23 +96,23 @@ export class UniversalContextService {
     return tx.service.findUnique({ where: { id: serviceId }, include: serviceInclude });
   }
 
-  async businessHours(tx: Tx, restaurantId: string): Promise<UHours[]> {
-    const rows = await tx.servicePeriod.findMany({ where: { restaurantId }, orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }] });
+  async businessHours(tx: Tx, tenantId: string): Promise<UHours[]> {
+    const rows = await tx.servicePeriod.findMany({ where: { tenantId }, orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }] });
     return rows.map((p) => ({ weekday: p.weekday, startTime: p.startTime, endTime: p.endTime }));
   }
 
-  private async closures(tx: Tx, restaurantId: string, from: string, to: string) {
-    const rows = await tx.closure.findMany({ where: { restaurantId, date: { gte: from, lte: to } }, select: { date: true } });
+  private async closures(tx: Tx, tenantId: string, from: string, to: string) {
+    const rows = await tx.closure.findMany({ where: { tenantId, date: { gte: from, lte: to } }, select: { date: true } });
     return rows.map((c) => c.date);
   }
 
   /** Busy allocations and blackouts overlapping [from, to) for the given resources. */
-  async occupied(tx: Tx, restaurantId: string, resourceIds: string[], from: Date, to: Date, excludeReservationId?: string) {
+  async occupied(tx: Tx, tenantId: string, resourceIds: string[], from: Date, to: Date, excludeReservationId?: string) {
     const [busy, blackouts] = await Promise.all([
       resourceIds.length ? this.allocations.resourceBusy(tx, from, to, { excludeReservationId, resourceIds }) : Promise.resolve([]),
       tx.blackout.findMany({
         where: {
-          restaurantId,
+          tenantId,
           startAt: { lt: to },
           endAt: { gt: from },
           OR: [{ resourceId: null }, ...(resourceIds.length ? [{ resourceId: { in: resourceIds } }] : [])],
@@ -126,17 +126,17 @@ export class UniversalContextService {
   }
 
   /** TIME_SLOT / RESOURCE_WINDOW engine input for one local date. */
-  async slotInput(tx: Tx, restaurant: TenantRef, service: LoadedService, date: string, o: SlotContextOptions): Promise<SlotSearchInput> {
-    const zone = restaurant.timeZone;
+  async slotInput(tx: Tx, tenant: TenantRef, service: LoadedService, date: string, o: SlotContextOptions): Promise<SlotSearchInput> {
+    const zone = tenant.timeZone;
     const { roles, resources } = rolesOf(service);
     const longest = Math.max(service.maxDurationMinutes ?? 0, service.durationMinutes) + service.bufferAfterMinutes;
     const day = localDay(date, zone);
     const from = day.minus({ days: 1 }).toJSDate();
     const to = day.plus({ days: 2 }).plus({ minutes: longest }).toJSDate();
     const [businessHours, closures, occ] = await Promise.all([
-      this.businessHours(tx, restaurant.id),
-      this.closures(tx, restaurant.id, date, date),
-      this.occupied(tx, restaurant.id, resources.map((r) => r.id), from, to, o.excludeReservationId),
+      this.businessHours(tx, tenant.id),
+      this.closures(tx, tenant.id, date, date),
+      this.occupied(tx, tenant.id, resources.map((r) => r.id), from, to, o.excludeReservationId),
     ]);
     return {
       date,
@@ -159,33 +159,33 @@ export class UniversalContextService {
   /** NIGHTLY_STAY engine input (rooms = the first role, normally "primary"). */
   async stayInput(
     tx: Tx,
-    restaurant: TenantRef,
+    tenant: TenantRef,
     service: LoadedService,
     range: { checkIn: string; checkOut: string },
     o: { quantity: number; staff?: boolean; now?: Date; excludeReservationId?: string },
   ): Promise<StayInput> {
-    const base = await this.stayBase(tx, restaurant, service, range.checkIn, range.checkOut, o);
+    const base = await this.stayBase(tx, tenant, service, range.checkIn, range.checkOut, o);
     return { ...base, checkIn: range.checkIn, checkOut: range.checkOut, quantity: o.quantity, staff: o.staff };
   }
 
   /** Shared by stay checks and the stay calendar: rooms, busy, blackouts, rates, closures over [first, last]. */
   async stayBase(
     tx: Tx,
-    restaurant: TenantRef,
+    tenant: TenantRef,
     service: LoadedService,
     first: string,
     last: string,
     o: { now?: Date; excludeReservationId?: string } = {},
   ): Promise<Omit<StayInput, 'checkIn' | 'checkOut' | 'quantity'>> {
-    const zone = restaurant.timeZone;
+    const zone = tenant.timeZone;
     const { roles, resources } = rolesOf(service);
     const roomIds = new Set(roles[0]?.resourceIds ?? []);
     const rooms = resources.filter((r) => roomIds.has(r.id));
     const from = localDay(first, zone).minus({ days: 1 }).toJSDate();
     const to = localDay(last, zone).plus({ days: 2 }).toJSDate();
     const [closures, occ, rates] = await Promise.all([
-      this.closures(tx, restaurant.id, first, last),
-      this.occupied(tx, restaurant.id, rooms.map((r) => r.id), from, to, o.excludeReservationId),
+      this.closures(tx, tenant.id, first, last),
+      this.occupied(tx, tenant.id, rooms.map((r) => r.id), from, to, o.excludeReservationId),
       tx.rateOverride.findMany({ where: { serviceId: service.id, date: { gte: first, lt: plusDays(last, 1) } } }),
     ]);
     return {

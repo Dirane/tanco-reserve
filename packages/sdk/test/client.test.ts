@@ -38,10 +38,10 @@ describe('TancoClient', () => {
     const f = fakeFetch((_url, init) => {
       const h = init.headers as Record<string, string>;
       expect(h.Authorization).toBe('Bearer tok');
-      expect(h['X-Restaurant-Id']).toBe('r1');
+      expect(h['X-Tenant-Id']).toBe('r1');
       return { status: 200, body: { items: [], nextCursor: null } };
     });
-    const c = new TancoClient({ baseUrl: 'http://api.test', accessToken: async () => 'tok', restaurantId: 'r1', fetch: f as unknown as typeof fetch });
+    const c = new TancoClient({ baseUrl: 'http://api.test', accessToken: async () => 'tok', tenantId: 'r1', fetch: f as unknown as typeof fetch });
     expect((await c.admin.bookings({ from: '2027-01-01', limit: 10 })).items).toEqual([]);
   });
 

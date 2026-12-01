@@ -8,7 +8,7 @@ type Props = { params: Promise<{ slug: string; serviceId: string }>; searchParam
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug, serviceId } = await params;
   const catalog = await fetchCatalogForMetadata(slug);
-  const name = catalog?.restaurant.name ?? titleFromSlug(slug);
+  const name = catalog?.tenant?.name ?? titleFromSlug(slug);
   const service = catalog?.services?.find((s) => s.id === serviceId);
   return { title: service ? `${service.name} · ${name}` : `Book online with ${name}` };
 }

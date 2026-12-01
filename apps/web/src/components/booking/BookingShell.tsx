@@ -19,7 +19,7 @@ const EmbedContext = createContext<EmbedContextValue>({ embed: false, pk: null, 
 export const useEmbed = () => useContext(EmbedContext);
 
 /**
- * Wraps every diner page: applies the restaurant accent colour, sets the widget public key,
+ * Wraps every diner page: applies the tenant accent colour, sets the widget public key,
  * hides site chrome in embed mode and reports its height to the parent page.
  */
 export function BookingShell({
@@ -41,7 +41,7 @@ export function BookingShell({
   const t = useTranslations('booking');
   const rootRef = useRef<HTMLDivElement>(null);
   const catalog = useCatalog(slug ?? null);
-  const accentColor = accent ?? catalog.data?.restaurant.accent_color ?? null;
+  const accentColor = accent ?? catalog.data?.tenant.accent_color ?? null;
   const style = useMemo(() => accentVars(accentColor), [accentColor]);
   const wide = layout === 'wide' || (layout === 'auto' && !!catalog.data && isServiceCatalog(catalog.data));
 

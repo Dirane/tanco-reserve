@@ -11,16 +11,16 @@ export function reservationCalendarEvent(r: {
   status?: string;
   guestName?: string | null;
   manageUrl?: string;
-  restaurant: { name: string; address?: string | null; phone?: string | null; timeZone: string };
-  audience?: 'guest' | 'restaurant';
+  tenant: { name: string; address?: string | null; phone?: string | null; timeZone: string };
+  audience?: 'guest' | 'tenant';
 }): CalendarEvent {
   const reference = `TR-${r.id.slice(-6).toUpperCase()}`;
   const guests = `${r.partySize} ${r.partySize === 1 ? 'guest' : 'guests'}`;
   const title =
-    r.audience === 'restaurant' ? `${r.guestName ?? 'Guest'} (${guests}) ${reference}` : `Table at ${r.restaurant.name} (${guests})`;
+    r.audience === 'tenant' ? `${r.guestName ?? 'Guest'} (${guests}) ${reference}` : `Table at ${r.tenant.name} (${guests})`;
   const description = [
     `Reservation ${reference} for ${guests}${r.guestName ? `, name: ${r.guestName}` : ''}.`,
-    r.restaurant.phone ? `Restaurant phone: ${r.restaurant.phone}` : null,
+    r.tenant.phone ? `Business phone: ${r.tenant.phone}` : null,
     r.manageUrl ? `Change or cancel: ${r.manageUrl}` : null,
   ]
     .filter(Boolean)
@@ -29,10 +29,10 @@ export function reservationCalendarEvent(r: {
     uid: icsUidFor(r.id),
     title,
     description,
-    location: r.restaurant.address ?? null,
+    location: r.tenant.address ?? null,
     start: r.startAt,
     end: r.endAt,
-    timeZone: r.restaurant.timeZone,
+    timeZone: r.tenant.timeZone,
     url: r.manageUrl,
     status: r.status === 'CANCELLED' ? 'CANCELLED' : 'CONFIRMED',
     sequence: r.version,

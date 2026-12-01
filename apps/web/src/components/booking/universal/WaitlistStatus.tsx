@@ -36,7 +36,7 @@ export function WaitlistStatusView({ slug, token }: { slug: string; token: strin
     return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
   }
   const e = q.data;
-  const zone = e.restaurant?.time_zone ?? catalog.data?.restaurant.time_zone ?? 'UTC';
+  const zone = e.tenant?.time_zone ?? catalog.data?.tenant.time_zone ?? 'UTC';
   const claim = e.status === 'OFFERED' ? claimToken(e) : null;
 
   const cancel = async () => {

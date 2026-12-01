@@ -16,7 +16,7 @@ import {
 } from '@tanco/shared';
 import { parse } from '../common/zod';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, Roles, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { AdminCatalogService } from './admin-catalog.service';
 import { AdminScheduleService } from './admin-schedule.service';
@@ -41,148 +41,148 @@ export class AdminUniversalController {
   /* ---------- services ---------- */
 
   @Get('services')
-  services(@Tenant() t: TenantContext, @Query() q: unknown) {
-    return this.catalog.listServices(t.restaurantId, parse(servicesQuerySchema, q));
+  services(@CurrentTenant() t: TenantContext, @Query() q: unknown) {
+    return this.catalog.listServices(t.tenantId, parse(servicesQuerySchema, q));
   }
 
   @Post('services')
   @Roles(...WRITE)
-  createService(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
-    return this.catalog.createService(t.restaurantId, parse(createServiceSchema, body), actorOf(u));
+  createService(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.catalog.createService(t.tenantId, parse(createServiceSchema, body), actorOf(u));
   }
 
   @Get('services/:id')
-  service(@Tenant() t: TenantContext, @Param('id') id: string) {
-    return this.catalog.getService(t.restaurantId, id);
+  service(@CurrentTenant() t: TenantContext, @Param('id') id: string) {
+    return this.catalog.getService(t.tenantId, id);
   }
 
   @Patch('services/:id')
   @Roles(...WRITE)
-  updateService(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.catalog.updateService(t.restaurantId, id, parse(patchServiceSchema, body), actorOf(u));
+  updateService(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.catalog.updateService(t.tenantId, id, parse(patchServiceSchema, body), actorOf(u));
   }
 
   @Delete('services/:id')
   @Roles(...WRITE)
-  deleteService(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.catalog.deactivateService(t.restaurantId, id, actorOf(u));
+  deleteService(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.catalog.deactivateService(t.tenantId, id, actorOf(u));
   }
 
   @Put('services/:id/resources')
   @Roles(...WRITE)
-  serviceResources(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.catalog.setServiceResources(t.restaurantId, id, parse(serviceLinksSchema, body), actorOf(u));
+  serviceResources(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.catalog.setServiceResources(t.tenantId, id, parse(serviceLinksSchema, body), actorOf(u));
   }
 
   @Get('services/:id/rates')
-  rates(@Tenant() t: TenantContext, @Param('id') id: string, @Query() q: unknown) {
-    return this.schedule.getRates(t.restaurantId, id, parse(rangeQuerySchema, q));
+  rates(@CurrentTenant() t: TenantContext, @Param('id') id: string, @Query() q: unknown) {
+    return this.schedule.getRates(t.tenantId, id, parse(rangeQuerySchema, q));
   }
 
   @Put('services/:id/rates')
   @Roles(...WRITE)
-  putRates(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.schedule.putRates(t.restaurantId, id, parse(ratesSchema, body), actorOf(u));
+  putRates(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.schedule.putRates(t.tenantId, id, parse(ratesSchema, body), actorOf(u));
   }
 
   /* ---------- resources ---------- */
 
   @Get('resources')
-  resources(@Tenant() t: TenantContext, @Query() q: unknown) {
-    return this.catalog.listResources(t.restaurantId, parse(resourcesQuerySchema, q));
+  resources(@CurrentTenant() t: TenantContext, @Query() q: unknown) {
+    return this.catalog.listResources(t.tenantId, parse(resourcesQuerySchema, q));
   }
 
   @Post('resources')
   @Roles(...WRITE)
-  createResource(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
-    return this.catalog.createResource(t.restaurantId, parse(createResourceSchema, body), actorOf(u));
+  createResource(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.catalog.createResource(t.tenantId, parse(createResourceSchema, body), actorOf(u));
   }
 
   @Patch('resources/:id')
   @Roles(...WRITE)
-  updateResource(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.catalog.updateResource(t.restaurantId, id, parse(patchResourceSchema, body), actorOf(u));
+  updateResource(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.catalog.updateResource(t.tenantId, id, parse(patchResourceSchema, body), actorOf(u));
   }
 
   @Delete('resources/:id')
   @Roles(...WRITE)
-  deleteResource(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.catalog.deactivateResource(t.restaurantId, id, actorOf(u));
+  deleteResource(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.catalog.deactivateResource(t.tenantId, id, actorOf(u));
   }
 
   @Put('resources/:id/hours')
   @Roles(...WRITE)
-  resourceHours(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.catalog.setResourceHours(t.restaurantId, id, parse(resourceHoursSchema, body), actorOf(u));
+  resourceHours(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.catalog.setResourceHours(t.tenantId, id, parse(resourceHoursSchema, body), actorOf(u));
   }
 
   /* ---------- blackouts ---------- */
 
   @Get('blackouts')
-  blackouts(@Tenant() t: TenantContext, @Query() q: unknown) {
-    return this.schedule.listBlackouts(t.restaurantId, t.restaurant.timeZone, parse(rangeQuerySchema, q));
+  blackouts(@CurrentTenant() t: TenantContext, @Query() q: unknown) {
+    return this.schedule.listBlackouts(t.tenantId, t.tenant.timeZone, parse(rangeQuerySchema, q));
   }
 
   @Post('blackouts')
   @Roles(...WRITE)
-  createBlackout(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
-    return this.schedule.createBlackout(t.restaurantId, parse(blackoutSchema, body), actorOf(u));
+  createBlackout(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.schedule.createBlackout(t.tenantId, parse(blackoutSchema, body), actorOf(u));
   }
 
   @Delete('blackouts/:id')
   @Roles(...WRITE)
-  deleteBlackout(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.schedule.deleteBlackout(t.restaurantId, id, actorOf(u));
+  deleteBlackout(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.schedule.deleteBlackout(t.tenantId, id, actorOf(u));
   }
 
   /* ---------- sessions ---------- */
 
   @Get('sessions')
-  sessions(@Tenant() t: TenantContext, @Query() q: unknown) {
-    return this.schedule.listSessions(t.restaurantId, t.restaurant.timeZone, parse(sessionsAdminQuerySchema, q));
+  sessions(@CurrentTenant() t: TenantContext, @Query() q: unknown) {
+    return this.schedule.listSessions(t.tenantId, t.tenant.timeZone, parse(sessionsAdminQuerySchema, q));
   }
 
   @Post('sessions')
   @Roles(...WRITE)
-  createSession(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
-    return this.schedule.createSession(t.restaurantId, parse(createSessionSchema, body), actorOf(u));
+  createSession(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.schedule.createSession(t.tenantId, parse(createSessionSchema, body), actorOf(u));
   }
 
   @Post('sessions/bulk')
   @Roles(...WRITE)
-  bulkSessions(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
-    return this.schedule.bulkSessions(t.restaurantId, t.restaurant.timeZone, parse(bulkSessionsSchema, body), actorOf(u));
+  bulkSessions(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.schedule.bulkSessions(t.tenantId, t.tenant.timeZone, parse(bulkSessionsSchema, body), actorOf(u));
   }
 
   @Patch('sessions/:id')
   @Roles(...WRITE)
-  patchSession(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.schedule.patchSession(t.restaurantId, id, parse(patchSessionSchema, body), actorOf(u));
+  patchSession(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.schedule.patchSession(t.tenantId, id, parse(patchSessionSchema, body), actorOf(u));
   }
 
   @Post('sessions/:id/cancel')
   @HttpCode(200)
   @Roles(...WRITE)
-  cancelSession(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.schedule.cancelSession(t.restaurantId, id, parse(cancelSessionSchema, body).reason, actorOf(u));
+  cancelSession(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.schedule.cancelSession(t.tenantId, id, parse(cancelSessionSchema, body).reason, actorOf(u));
   }
 
   /* ---------- waitlist (every member: offering and cancelling are front-desk work) ---------- */
 
   @Get('waitlist')
-  waitlistList(@Tenant() t: TenantContext, @Query() q: unknown) {
-    return this.waitlist.list(t.restaurant, parse(waitlistAdminQuerySchema, q));
+  waitlistList(@CurrentTenant() t: TenantContext, @Query() q: unknown) {
+    return this.waitlist.list(t.tenant, parse(waitlistAdminQuerySchema, q));
   }
 
   @Post('waitlist/:id/offer')
   @HttpCode(200)
-  offer(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.waitlist.offer(t.restaurant, id, actorOf(u));
+  offer(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.waitlist.offer(t.tenant, id, actorOf(u));
   }
 
   @Post('waitlist/:id/cancel')
   @HttpCode(200)
-  cancelEntry(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.waitlist.adminCancel(t.restaurant, id, actorOf(u));
+  cancelEntry(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.waitlist.adminCancel(t.tenant, id, actorOf(u));
   }
 }

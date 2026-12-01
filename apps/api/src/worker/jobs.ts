@@ -42,14 +42,14 @@ export function jobId(...parts: (string | number)[]): string {
 }
 
 export interface CalendarSyncJob {
-  restaurantId: string;
+  tenantId: string;
   reservationId: string;
   action: 'push' | 'update' | 'delete';
 }
 
 export interface OutboxEventJob {
   id: string;
-  restaurantId: string;
+  tenantId: string;
   type: string;
   payload: Record<string, unknown>;
 }

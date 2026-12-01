@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { BookingSource, Prisma, Reservation, Restaurant } from '@prisma/client';
+import type { BookingSource, Prisma, Reservation, Tenant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import {
   computeSlots,
@@ -62,14 +62,14 @@ const POLICY_MESSAGES: Partial<Record<UReason, string>> = {
   MAX_NIGHTS: 'The stay is longer than the maximum number of nights',
 };
 
-export function publicSlot(restaurantId: string, s: USlot, quantity: number, quote: Quote) {
+export function publicSlot(tenantId: string, s: USlot, quantity: number, quote: Quote) {
   return {
     start: s.start,
     end: s.end,
     label_local: s.label_local,
     local_time: s.local_time,
     remaining: s.remaining,
-    availability_token: availabilityToken(restaurantId, s.start, quantity),
+    availability_token: availabilityToken(tenantId, s.start, quantity),
     quote,
   };
 }
@@ -103,7 +103,7 @@ export class InventoryService {
   }
 
   /** Up to 3 bookable slots nearest the wanted start. */
-  alternatives(r: Pick<Restaurant, 'id'>, service: LoadedService, input: SlotSearchInput, wanted: Date) {
+  alternatives(r: Pick<Tenant, 'id'>, service: LoadedService, input: SlotSearchInput, wanted: Date) {
     const result = computeSlots(input);
     const duration = resolveDuration(engineRules(service), input.durationMinutes) ?? service.durationMinutes;
     const q = this.quote(service, { quantity: input.quantity, durationMinutes: duration });
@@ -119,22 +119,22 @@ export class InventoryService {
     return Errors.slotUnavailable({ reason: reason ?? null, alternatives });
   }
 
-  async place(tx: Tx, restaurant: Restaurant, service: LoadedService, req: ServiceRequest, o: PlaceOptions = {}): Promise<Placement> {
+  async place(tx: Tx, tenant: Tenant, service: LoadedService, req: ServiceRequest, o: PlaceOptions = {}): Promise<Placement> {
     const now = o.now ?? new Date();
     switch (service.model) {
       case 'TIME_SLOT':
       case 'RESOURCE_WINDOW':
-        return this.placeSlot(tx, restaurant, service, req, { ...o, now });
+        return this.placeSlot(tx, tenant, service, req, { ...o, now });
       case 'CAPACITY_SESSION':
-        return this.placeSession(tx, restaurant, service, req, { ...o, now });
+        return this.placeSession(tx, tenant, service, req, { ...o, now });
       case 'NIGHTLY_STAY':
-        return this.placeStay(tx, restaurant, service, req, { ...o, now });
+        return this.placeStay(tx, tenant, service, req, { ...o, now });
       default:
         throw Errors.notFound('Service');
     }
   }
 
-  private async placeSlot(tx: Tx, r: Restaurant, service: LoadedService, req: ServiceRequest, o: PlaceOptions & { now: Date }): Promise<Placement> {
+  private async placeSlot(tx: Tx, r: Tenant, service: LoadedService, req: ServiceRequest, o: PlaceOptions & { now: Date }): Promise<Placement> {
     if (!req.start) throw Errors.validation([{ path: 'start', message: 'start is required for this service' }]);
     const wanted = new Date(req.start);
     const input = await this.ctx.slotInput(tx, r, service, localDateOf(wanted, r.timeZone), {
@@ -167,7 +167,7 @@ export class InventoryService {
     };
   }
 
-  private async placeSession(tx: Tx, r: Restaurant, service: LoadedService, req: ServiceRequest, o: PlaceOptions & { now: Date }): Promise<Placement> {
+  private async placeSession(tx: Tx, r: Tenant, service: LoadedService, req: ServiceRequest, o: PlaceOptions & { now: Date }): Promise<Placement> {
     if (!req.sessionId) throw Errors.validation([{ path: 'session_id', message: 'session_id is required for this service' }]);
     // Serialise every seat change of this session: the lock is held until our transaction commits.
     const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "Session" WHERE id = ${req.sessionId} FOR UPDATE`;
@@ -193,7 +193,7 @@ export class InventoryService {
   }
 
   /** Next 3 bookable sessions of the service after (or around) the wanted one. */
-  private async sessionAlternatives(tx: Tx, r: Restaurant, service: LoadedService, around: Date, quantity: number, now: Date) {
+  private async sessionAlternatives(tx: Tx, r: Tenant, service: LoadedService, around: Date, quantity: number, now: Date) {
     const sessions = await tx.session.findMany({
       where: { serviceId: service.id, status: 'SCHEDULED', startAt: { gte: new Date(Math.max(now.getTime(), around.getTime() - 7 * 86_400_000)) } },
       orderBy: { startAt: 'asc' },
@@ -207,7 +207,7 @@ export class InventoryService {
       .map(({ s, a }) => ({ session_id: s.id, start: s.startAt.toISOString(), end: s.endAt.toISOString(), label_local: a.label_local, remaining: a.remaining }));
   }
 
-  private async placeStay(tx: Tx, r: Restaurant, service: LoadedService, req: ServiceRequest, o: PlaceOptions & { now: Date }): Promise<Placement> {
+  private async placeStay(tx: Tx, r: Tenant, service: LoadedService, req: ServiceRequest, o: PlaceOptions & { now: Date }): Promise<Placement> {
     if (!req.checkIn || !req.checkOut) throw Errors.validation([{ path: 'check_in', message: 'check_in and check_out are required for this service' }]);
     const input = await this.ctx.stayInput(tx, r, service, { checkIn: req.checkIn, checkOut: req.checkOut }, {
       quantity: req.quantity,
@@ -231,11 +231,11 @@ export class InventoryService {
   }
 
   /** Occupy the placement's resources for a reservation (no-op for sessions: seats are counted). */
-  async occupy(tx: Tx, restaurantId: string, reservationId: string, p: Placement) {
+  async occupy(tx: Tx, tenantId: string, reservationId: string, p: Placement) {
     // Insert in one global order (sorted ids): concurrent multi-resource holds then wait on each
     // other in the same order and cannot deadlock; the exclusion constraint decides who wins.
     if (p.allocation && p.allocation.resourceIds.length)
-      await this.allocations.allocateResources(tx, restaurantId, { reservationId }, [...p.allocation.resourceIds].sort(), p.allocation.start, p.allocation.end);
+      await this.allocations.allocateResources(tx, tenantId, { reservationId }, [...p.allocation.resourceIds].sort(), p.allocation.start, p.allocation.end);
   }
 
   /** Reservation columns that describe a placement (shared by create and reschedule). */
@@ -257,7 +257,7 @@ export class InventoryService {
   /** Create a HELD reservation for a placement and occupy its resources (same tx). */
   async hold(
     tx: Tx,
-    restaurant: Restaurant,
+    tenant: Tenant,
     service: LoadedService,
     p: Placement,
     opts: { source: BookingSource; holdMinutes: number | null; actor: Actor; now?: Date; guestId?: string | null; note?: string | null },
@@ -265,7 +265,7 @@ export class InventoryService {
     const now = opts.now ?? new Date();
     const reservation = await tx.reservation.create({
       data: {
-        restaurantId: restaurant.id,
+        tenantId: tenant.id,
         serviceId: service.id,
         model: service.model,
         status: 'HELD',
@@ -278,8 +278,8 @@ export class InventoryService {
         ...this.placementColumns(p),
       },
     });
-    await this.occupy(tx, restaurant.id, reservation.id, p);
-    await this.audit.record(tx, restaurant.id, opts.actor, 'reservation.held', 'Reservation', reservation.id, undefined, {
+    await this.occupy(tx, tenant.id, reservation.id, p);
+    await this.audit.record(tx, tenant.id, opts.actor, 'reservation.held', 'Reservation', reservation.id, undefined, {
       status: 'HELD',
       serviceId: service.id,
       start: p.startAt,

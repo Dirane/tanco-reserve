@@ -9,7 +9,7 @@ import { Alert, Button, ErrorState, Input, PageSpinner } from '@/components/ui';
 import { DEMO_MODE } from '@/components/marketing/demo-data';
 import { useEmbed } from './BookingShell';
 import { useCatalog } from './hooks';
-import { RestaurantHeader } from './RestaurantHeader';
+import { TenantHeader } from './TenantHeader';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -30,7 +30,7 @@ export function FindBooking({ slug }: { slug: string }) {
 
   if (catalog.isPending) return <PageSpinner label={t('findTitle')} />;
   if (catalog.isError) return isBusinessUnavailable(catalog.error) ? <BusinessUnavailable /> : <ErrorState error={catalog.error} onRetry={() => catalog.refetch()} />;
-  const r = catalog.data.restaurant;
+  const r = catalog.data.tenant;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -57,7 +57,7 @@ export function FindBooking({ slug }: { slug: string }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <RestaurantHeader restaurant={r} compact />
+      <TenantHeader tenant={r} compact />
       <section aria-labelledby="find-heading" className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)] sm:p-7">
         {sentTo ? (
           <div className="flex flex-col items-start gap-4" role="status">

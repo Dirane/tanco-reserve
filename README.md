@@ -84,8 +84,8 @@ Check it works: http://localhost:3001/ready reports `"status":"ready"` and http:
 | `tanco_app` | `APP_DATABASE_URL` | API requests | data only; **row-level security** limits every query to one tenant |
 | `tanco_worker` | `SYSTEM_DATABASE_URL` | background worker, cross-tenant jobs | data only; bypasses RLS |
 
-Tenant isolation is enforced by PostgreSQL itself: each tenant table has a `restaurantId` column and a
-`tenant_isolation` policy, and the API sets `app.restaurant_id` inside each request's transaction. A bug in a query
+Tenant isolation is enforced by PostgreSQL itself: each tenant table has a `tenantId` column and a
+`tenant_isolation` policy, and the API sets `app.tenant_id` inside each request's transaction. A bug in a query
 therefore cannot leak another business's data.
 
 ### Applying migrations
@@ -107,14 +107,14 @@ After pulling code that changes `schema.prisma`, run `pnpm --filter @tanco/api d
 1. Edit `apps/api/prisma/schema.prisma`.
 2. Generate a migration: `pnpm --filter @tanco/api db:migrate:dev --name add_service_color`.
 3. Open the generated `migration.sql` and add whatever Prisma can't express:
-   - **New tenant table**: give it a `restaurantId` column, then enable RLS and add the policy (copy the pattern
+   - **New tenant table**: give it a `tenantId` column, then enable RLS and add the policy (copy the pattern
      from `20261129000001_universal/migration.sql`):
      ```sql
      ALTER TABLE "MyTable" ENABLE ROW LEVEL SECURITY;
      ALTER TABLE "MyTable" FORCE ROW LEVEL SECURITY;
      CREATE POLICY tenant_isolation ON "MyTable"
-       USING ("restaurantId" = current_setting('app.restaurant_id', true))
-       WITH CHECK ("restaurantId" = current_setting('app.restaurant_id', true));
+       USING ("tenantId" = current_setting('app.tenant_id', true))
+       WITH CHECK ("tenantId" = current_setting('app.tenant_id', true));
      ```
      Grants for `tanco_app` and `tanco_worker` are automatic (default privileges).
    - Check constraints, exclusion constraints (double-booking guards) and partial indexes.

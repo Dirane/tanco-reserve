@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant, localInstant } from './helpers/fixtures';
+import { createRestaurantTenant, localInstant } from './helpers/fixtures';
 import { HoldExpiryService } from '../src/worker/hold-expiry.service';
 import { OutboxRelayService } from '../src/worker/outbox-relay.service';
 import { workerTestModule } from './worker-helpers';
@@ -44,8 +44,8 @@ describe('waitlist', () => {
   /** One stylist, one 60-min service, the only 10:00 slot booked. */
   async function fullSalon() {
     const t = await createTenant({ open: '10:00', close: '11:00' });
-    const alex = await addResource(t.restaurant.id, { name: 'Alex' });
-    const svc = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Colour', durationMinutes: 60 }, [{ resourceId: alex.id }]);
+    const alex = await addResource(t.tenant.id, { name: 'Alex' });
+    const svc = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Colour', durationMinutes: 60 }, [{ resourceId: alex.id }]);
     const h = await http.post('/v1/public/booking-holds').send({ tenant: t.slug, service_id: svc.id, start: at(date, '10:00') }).expect(201);
     const b = await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(201);
     return { ...t, svc, manageToken: b.body.manage_token as string };
@@ -144,8 +144,8 @@ describe('waitlist', () => {
     expect((await sys.waitlistEntry.findFirstOrThrow({ where: { name: 'Fits' } })).status).toBe('OFFERED');
 
     // Session cancelled by the business: its bookings are cancelled but nobody is offered anything.
-    const yoga = await addService(s.restaurant.id, 'CAPACITY_SESSION', { name: 'Yoga', maxQuantity: 2 });
-    const session = await addSession(s.restaurant.id, yoga.id, at(date, '18:00'), { capacity: 1 });
+    const yoga = await addService(s.tenant.id, 'CAPACITY_SESSION', { name: 'Yoga', maxQuantity: 2 });
+    const session = await addSession(s.tenant.id, yoga.id, at(date, '18:00'), { capacity: 1 });
     const h = await http.post('/v1/public/booking-holds').send({ tenant: s.slug, service_id: yoga.id, session_id: session.id }).expect(201);
     await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(201);
     await join({ tenant: s.slug, service_id: yoga.id, date, party_size: 1, guest: { name: 'Yogi', email: 'yogi@example.com' } }).expect(201);
@@ -159,7 +159,7 @@ describe('waitlist', () => {
   });
 
   it('restaurant waitlist: a freed table is offered inside the preferred window', async () => {
-    const { restaurant } = await createRestaurant({ slug: 'wl-resto', tableCount: 1 });
+    const { tenant } = await createRestaurantTenant({ slug: 'wl-resto', tableCount: 1 });
     const start = localInstant(date, '19:00');
     const h = await http.post('/v1/public/booking-holds').send({ tenant: 'wl-resto', start, party_size: 4 }).expect(201);
     const b = await http.post('/v1/public/bookings').send(confirmBody(h.body.hold_token)).expect(201);
@@ -170,7 +170,7 @@ describe('waitlist', () => {
     const row = await sys.waitlistEntry.findUniqueOrThrow({ where: { token: e.body.token } });
     expect(row.status).toBe('OFFERED');
     const offer = await sys.reservation.findUniqueOrThrow({ where: { id: row.offerReservationId! } });
-    expect(offer).toMatchObject({ restaurantId: restaurant.id, status: 'HELD', model: 'TABLE_PARTY', partySize: 4 });
+    expect(offer).toMatchObject({ tenantId: tenant.id, status: 'HELD', model: 'TABLE_PARTY', partySize: 4 });
     expect(offer.startAt.toISOString()).toBe(start);
     const email = await ownerDb.simMessage.findFirstOrThrow({ where: { to: 'table@example.com' } });
     expect(email.body).toContain('Table for 4');

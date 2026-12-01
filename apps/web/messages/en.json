@@ -7,7 +7,7 @@
     "backToToday": "Back to Today",
     "menu": "Menu",
     "openMenu": "Open menu",
-    "switchRestaurant": "Switch business",
+    "switchTenant": "Switch business",
     "viewBookingPage": "View booking page",
     "finishSetup": "Finish setup",
     "userMenu": "Account menu",
@@ -15,7 +15,7 @@
     "draftBanner": "Your business is in draft and not taking online bookings yet.",
     "draftBannerCta": "Finish setup and go live →",
     "draftBannerStaff": "This business is in draft. The owner can make it live from the setup page.",
-    "restaurantStatus": {
+    "tenantStatus": {
       "DRAFT": "Draft",
       "LIVE": "Live",
       "SUSPENDED": "Suspended"
@@ -36,7 +36,7 @@
       "guests": "Guests",
       "reports": "Reports",
       "setup": "Setup wizard",
-      "restaurant": "Restaurant",
+      "business": "Business details",
       "tables": "Tables & areas",
       "hours": "Hours & closures",
       "rules": "Booking rules",
@@ -274,7 +274,7 @@
       "next30": "Next 30 days"
     },
     "settings": {
-      "restaurant": {
+      "tenant": {
         "title": "Business details",
         "subtitle": "Details customers see on your booking page and in emails.",
         "detailsTitle": "Details",
@@ -770,8 +770,8 @@
     "verify": "Verify and sign in",
     "mfaHint": "Demo emails aren't really sent. Find the code in the <inbox>Dev inbox</inbox>.",
     "back": "Use a different account",
-    "pickTitle": "Choose a restaurant",
-    "pickSubtitle": "Your account has access to more than one restaurant.",
+    "pickTitle": "Choose a business",
+    "pickSubtitle": "Your account has access to more than one business.",
     "asideTitle": "Every booking, in one place.",
     "asideBody": "Appointments, classes, tables and stays at a glance, updated live as customers book.",
     "showPassword": "Show password",

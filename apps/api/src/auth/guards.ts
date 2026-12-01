@@ -39,8 +39,8 @@ export class AuthGuard implements CanActivate {
 }
 
 /**
- * Resolves the restaurant for this request from the caller's memberships:
- * X-Restaurant-Id if sent (must be one of theirs), else the first membership. 403 otherwise.
+ * Resolves the tenant for this request from the caller's memberships:
+ * X-Tenant-Id if sent (must be one of theirs), else the first membership. 403 otherwise.
  */
 @Injectable()
 export class TenantGuard implements CanActivate {
@@ -49,14 +49,14 @@ export class TenantGuard implements CanActivate {
   async canActivate(ctx: ExecutionContext) {
     const req = ctx.switchToHttp().getRequest<AuthedRequest>();
     if (!req.user) throw Errors.unauthenticated();
-    const wanted = req.header('x-restaurant-id')?.trim();
+    const wanted = req.header('x-tenant-id')?.trim();
     const membership = await this.prisma.system.membership.findFirst({
-      where: { userId: req.user.id, ...(wanted ? { restaurantId: wanted } : {}) },
-      include: { restaurant: true },
+      where: { userId: req.user.id, ...(wanted ? { tenantId: wanted } : {}) },
+      include: { tenant: true },
       orderBy: { createdAt: 'asc' },
     });
-    if (!membership) throw Errors.forbidden('You are not a member of this restaurant');
-    req.tenant = { restaurantId: membership.restaurantId, role: membership.role, restaurant: membership.restaurant };
+    if (!membership) throw Errors.forbidden('You are not a member of this business');
+    req.tenant = { tenantId: membership.tenantId, role: membership.role, tenant: membership.tenant };
     return true;
   }
 }

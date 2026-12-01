@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Reservation, Restaurant, WaitlistEntry } from '@prisma/client';
+import type { Reservation, Tenant, WaitlistEntry } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { computeAvailability, computeSlots, pickTable, WAITLIST_OFFER_MINUTES } from '@tanco/shared';
 import { PrismaService, type Tx } from '../db/prisma.service';
@@ -40,24 +40,24 @@ export class WaitlistOfferService {
     private readonly outbox: OutboxService,
   ) {}
 
-  private lock(tx: Tx, restaurantId: string) {
-    return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`waitlist:${restaurantId}`}))`;
+  private lock(tx: Tx, tenantId: string) {
+    return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`waitlist:${tenantId}`}))`;
   }
 
   /**
    * Inventory freed by `reservationId` (cancelled / rejected / expired). Offers it to the first
    * matching entry. Safe under duplicate delivery of the same event. Returns the offered entry.
    */
-  async onInventoryFreed(event: { id: string; restaurantId: string }, reservationId: string): Promise<WaitlistEntry | null> {
-    const restaurant = await this.prisma.system.restaurant.findUnique({ where: { id: event.restaurantId } });
-    if (!restaurant) return null;
+  async onInventoryFreed(event: { id: string; tenantId: string }, reservationId: string): Promise<WaitlistEntry | null> {
+    const tenant = await this.prisma.system.tenant.findUnique({ where: { id: event.tenantId } });
+    if (!tenant) return null;
     return withExclusionRetry(
       () =>
-        this.prisma.tenantTx(restaurant.id, async (tx) => {
-          await this.lock(tx, restaurant.id);
+        this.prisma.tenantTx(tenant.id, async (tx) => {
+          await this.lock(tx, tenant.id);
           const done = await tx.auditLog.findFirst({ where: { action: 'waitlist.trigger', entityId: event.id }, select: { id: true } });
           if (done) return null;
-          await this.audit.record(tx, restaurant.id, SYSTEM_ACTOR, 'waitlist.trigger', 'OutboxEvent', event.id, undefined, { reservationId });
+          await this.audit.record(tx, tenant.id, SYSTEM_ACTOR, 'waitlist.trigger', 'OutboxEvent', event.id, undefined, { reservationId });
 
           const freed = await tx.reservation.findUnique({ where: { id: reservationId } });
           if (!freed) return null;
@@ -66,7 +66,7 @@ export class WaitlistOfferService {
             where: { offerReservationId: freed.id, status: 'OFFERED' },
             data: { status: freed.status === 'EXPIRED' ? 'EXPIRED' : 'CANCELLED' },
           });
-          const date = freed.checkIn ?? localDateOf(freed.startAt, restaurant.timeZone);
+          const date = freed.checkIn ?? localDateOf(freed.startAt, tenant.timeZone);
           const candidates = await tx.waitlistEntry.findMany({
             where: {
               status: 'WAITING',
@@ -78,7 +78,7 @@ export class WaitlistOfferService {
             take: CANDIDATES_PER_TRIGGER,
           });
           for (const entry of candidates) {
-            const offered = await this.offerEntry(tx, restaurant, entry, SYSTEM_ACTOR, event.id);
+            const offered = await this.offerEntry(tx, tenant, entry, SYSTEM_ACTOR, event.id);
             if (offered) return offered;
           }
           return null;
@@ -88,36 +88,36 @@ export class WaitlistOfferService {
   }
 
   /** Staff "offer now" for one entry. Null when nothing fits right now. */
-  async offerManually(restaurant: Restaurant, entryId: string, actor: Actor): Promise<WaitlistEntry | null> {
+  async offerManually(tenant: Tenant, entryId: string, actor: Actor): Promise<WaitlistEntry | null> {
     return withExclusionRetry(
       () =>
-        this.prisma.tenantTx(restaurant.id, async (tx) => {
-          await this.lock(tx, restaurant.id);
+        this.prisma.tenantTx(tenant.id, async (tx) => {
+          await this.lock(tx, tenant.id);
           const entry = await tx.waitlistEntry.findUnique({ where: { id: entryId } });
           if (!entry || entry.status !== 'WAITING') return null;
-          return this.offerEntry(tx, restaurant, entry, actor, null);
+          return this.offerEntry(tx, tenant, entry, actor, null);
         }),
       async () => null,
     );
   }
 
   /** Try to reserve inventory for the entry; on success the entry is OFFERED and the event emitted. */
-  async offerEntry(tx: Tx, restaurant: Restaurant, entry: WaitlistEntry, actor: Actor, triggerEventId: string | null): Promise<WaitlistEntry | null> {
+  async offerEntry(tx: Tx, tenant: Tenant, entry: WaitlistEntry, actor: Actor, triggerEventId: string | null): Promise<WaitlistEntry | null> {
     const now = new Date();
-    const held = entry.serviceId ? await this.holdService(tx, restaurant, entry, now) : await this.holdTable(tx, restaurant, entry, now);
+    const held = entry.serviceId ? await this.holdService(tx, tenant, entry, now) : await this.holdTable(tx, tenant, entry, now);
     if (!held) return null;
     const offerExpiresAt = held.holdExpiresAt!;
     const updated = await tx.waitlistEntry.update({
       where: { id: entry.id },
       data: { status: 'OFFERED', offerReservationId: held.id, offerExpiresAt },
     });
-    await this.audit.record(tx, restaurant.id, actor, 'waitlist.offered', 'WaitlistEntry', entry.id, { status: 'WAITING' }, {
+    await this.audit.record(tx, tenant.id, actor, 'waitlist.offered', 'WaitlistEntry', entry.id, { status: 'WAITING' }, {
       status: 'OFFERED',
       reservationId: held.id,
       offerExpiresAt,
       triggerEventId,
     });
-    await this.outbox.emit(tx, restaurant.id, 'waitlist.offered.v1', {
+    await this.outbox.emit(tx, tenant.id, 'waitlist.offered.v1', {
       reservationId: held.id,
       waitlistEntryId: entry.id,
       version: held.version,
@@ -137,7 +137,7 @@ export class WaitlistOfferService {
     }
   }
 
-  private async holdService(tx: Tx, r: Restaurant, entry: WaitlistEntry, now: Date): Promise<Reservation | null> {
+  private async holdService(tx: Tx, r: Tenant, entry: WaitlistEntry, now: Date): Promise<Reservation | null> {
     const service = await this.ctx.loadService(tx, entry.serviceId!);
     if (!service || !service.active) return null;
     const p = await this.placementFor(tx, r, service, entry, now);
@@ -145,7 +145,7 @@ export class WaitlistOfferService {
     return this.inventory.hold(tx, r, service, p, { source: 'HOSTED', holdMinutes: WAITLIST_OFFER_MINUTES, actor: SYSTEM_ACTOR, now, note: entry.note });
   }
 
-  private async placementFor(tx: Tx, r: Restaurant, service: LoadedService, entry: WaitlistEntry, now: Date): Promise<Placement | null> {
+  private async placementFor(tx: Tx, r: Tenant, service: LoadedService, entry: WaitlistEntry, now: Date): Promise<Placement | null> {
     const quantity = entry.partySize;
     switch (service.model) {
       case 'TIME_SLOT':
@@ -180,8 +180,8 @@ export class WaitlistOfferService {
   }
 
   /** Restaurant entry (no service): first free table slot inside the preferred window. */
-  private async holdTable(tx: Tx, r: Restaurant, entry: WaitlistEntry, now: Date): Promise<Reservation | null> {
-    const rules = await tx.bookingRules.findUnique({ where: { restaurantId: r.id } });
+  private async holdTable(tx: Tx, r: Tenant, entry: WaitlistEntry, now: Date): Promise<Reservation | null> {
+    const rules = await tx.bookingRules.findUnique({ where: { tenantId: r.id } });
     if (!rules) return null;
     const engine = await this.tables.engineInput(tx, r, entry.date, entry.partySize, { now });
     const slot = computeAvailability(engine).slots.find((s) => inWindow(entry, s.local_time));
@@ -190,7 +190,7 @@ export class WaitlistOfferService {
     if (!picked) return null;
     const reservation = await tx.reservation.create({
       data: {
-        restaurantId: r.id,
+        tenantId: r.id,
         tableId: picked.table.id,
         areaId: picked.table.areaId,
         partySize: entry.partySize,

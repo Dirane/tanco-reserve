@@ -13,7 +13,7 @@ import { Alert, Button, EmptyState, ErrorState, LinkButton, PageSpinner } from '
 import { useEmbed } from './BookingShell';
 import { DetailsForm, type GuestDetails } from './DetailsForm';
 import { useCatalog } from './hooks';
-import { RestaurantHeader } from './RestaurantHeader';
+import { TenantHeader } from './TenantHeader';
 import { SlotPicker, type SlotQuery } from './SlotPicker';
 import { ServiceCatalog } from './universal/ServiceCatalog';
 
@@ -41,8 +41,8 @@ function Flow({ catalog }: { catalog: Catalog }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { embed, href } = useEmbed();
-  const zone = catalog.restaurant.time_zone;
-  const live = catalog.restaurant.status === 'LIVE';
+  const zone = catalog.tenant.time_zone;
+  const live = catalog.tenant.status === 'LIVE';
 
   const [query, setQuery] = useState<SlotQuery>(() => ({
     partySize: Math.min(Math.max(2, catalog.rules.min_party), catalog.rules.max_party),
@@ -60,8 +60,8 @@ function Flow({ catalog }: { catalog: Catalog }) {
   const topRef = useRef<HTMLDivElement>(null);
 
   const reloadTimes = useCallback(
-    () => queryClient.invalidateQueries({ queryKey: ['availability', catalog.restaurant.slug] }),
-    [queryClient, catalog.restaurant.slug],
+    () => queryClient.invalidateQueries({ queryKey: ['availability', catalog.tenant.slug] }),
+    [queryClient, catalog.tenant.slug],
   );
 
   // Move focus to the top of the step when it changes (keyboard + screen reader users).
@@ -102,7 +102,7 @@ function Flow({ catalog }: { catalog: Catalog }) {
         method: 'POST',
         idempotencyKey: newIdempotencyKey(),
         body: {
-          tenant: catalog.restaurant.slug,
+          tenant: catalog.tenant.slug,
           start: slot.start,
           party_size: query.partySize,
           ...(query.areaId ? { area_id: query.areaId } : {}),
@@ -159,7 +159,7 @@ function Flow({ catalog }: { catalog: Catalog }) {
         window.location.assign(res.checkout_url);
         return;
       }
-      router.push(href(`/${catalog.restaurant.slug}/confirmed?token=${encodeURIComponent(res.manage_token)}`));
+      router.push(href(`/${catalog.tenant.slug}/confirmed?token=${encodeURIComponent(res.manage_token)}`));
     } catch (e) {
       setSubmitting(false);
       if (isApiError(e, 'HOLD_EXPIRED')) return handleExpire();
@@ -176,7 +176,7 @@ function Flow({ catalog }: { catalog: Catalog }) {
   if (pendingCheckout?.checkout_url) {
     return (
       <div className="flex flex-col gap-6">
-        <RestaurantHeader restaurant={catalog.restaurant} compact />
+        <TenantHeader tenant={catalog.tenant} compact />
         <Alert tone="warning" title={t('checkout.title')}>
           {t('checkout.body')}
         </Alert>
@@ -197,7 +197,7 @@ function Flow({ catalog }: { catalog: Catalog }) {
 
   return (
     <div className="flex flex-col gap-8">
-      <RestaurantHeader restaurant={catalog.restaurant} compact={!!hold || embed} links={hold ? undefined : catalog} />
+      <TenantHeader tenant={catalog.tenant} compact={!!hold || embed} links={hold ? undefined : catalog} />
 
       <div ref={topRef} tabIndex={-1} className="outline-none">
         <Stepper step={hold ? 2 : 1} />
@@ -207,9 +207,9 @@ function Flow({ catalog }: { catalog: Catalog }) {
         <div className="rounded-2xl border border-line bg-surface p-6 text-center shadow-[var(--shadow-card)]">
           <p className="font-display text-xl font-semibold">{t('notLive.title')}</p>
           <p className="mt-2 text-ink-muted">{t('notLive.body')}</p>
-          {catalog.restaurant.phone && (
-            <a href={`tel:${catalog.restaurant.phone.replace(/\s/g, '')}`} className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-accent px-5 font-medium text-accent-ink">
-              {t('notLive.call', { phone: catalog.restaurant.phone })}
+          {catalog.tenant.phone && (
+            <a href={`tel:${catalog.tenant.phone.replace(/\s/g, '')}`} className="mt-4 inline-flex min-h-11 items-center rounded-xl bg-accent px-5 font-medium text-accent-ink">
+              {t('notLive.call', { phone: catalog.tenant.phone })}
             </a>
           )}
         </div>

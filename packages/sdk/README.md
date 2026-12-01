@@ -23,7 +23,7 @@ if (booking.paymentPending) location.href = booking.checkout_url!; // HTTP 202: 
 | Area | Methods |
 |---|---|
 | Public (browser-safe) | `catalog`, `tableAvailability`, `serviceAvailability`, `sessions`, `stayCalendar`, `hold`, `confirm`, `booking`, `reschedule`, `cancel`, `requestBookingLinks`, `joinWaitlist`, `waitlistStatus` |
-| Admin (server only) | `login`, `verifyMfa`, `restaurant`, `bookings` (search + cursor), `services`, `createService`, `updateService`, `setServiceResources`, `resources`, `createResource`, `bookingReport`, webhook endpoints (`create`, `list`, `rotate`, `test`, `deliveries`, `replay`) |
+| Admin (server only) | `login`, `verifyMfa`, `tenant`, `bookings` (search + cursor), `services`, `createService`, `updateService`, `setServiceResources`, `resources`, `createResource`, `bookingReport`, webhook endpoints (`create`, `list`, `rotate`, `test`, `deliveries`, `replay`) |
 | Anything else | `tanco.request(method, path, { query, body, idempotencyKey, admin })` |
 
 **Idempotency.** `hold`, `confirm` and `reschedule` send an `Idempotency-Key` (generated if you don't pass one).

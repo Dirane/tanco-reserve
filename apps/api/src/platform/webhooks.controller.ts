@@ -7,7 +7,7 @@ import { Errors } from '../common/errors';
 import { parse } from '../common/zod';
 import { encrypt, randomToken } from '../common/crypto';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, Roles, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { assertSafeWebhookUrl, newWebhookSecret, WebhookTargetError } from './webhook-security';
 import { deliveryView, endpointView, SUBSCRIBABLE_EVENTS, webhookBody } from './webhook-events';
@@ -39,7 +39,7 @@ export class WebhooksController {
   ) {}
 
   private async endpoint(tx: Tx, rid: string, id: string) {
-    const e = await tx.webhookEndpoint.findFirst({ where: { id, restaurantId: rid } });
+    const e = await tx.webhookEndpoint.findFirst({ where: { id, tenantId: rid } });
     if (!e) throw Errors.notFound('Webhook endpoint');
     return e;
   }
@@ -50,9 +50,9 @@ export class WebhooksController {
   }
 
   @Get('webhook-endpoints')
-  list(@Tenant() t: TenantContext) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const rows = await tx.webhookEndpoint.findMany({ where: { restaurantId: t.restaurantId }, orderBy: { createdAt: 'asc' } });
+  list(@CurrentTenant() t: TenantContext) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const rows = await tx.webhookEndpoint.findMany({ where: { tenantId: t.tenantId }, orderBy: { createdAt: 'asc' } });
       const stats = rows.length
         ? await tx.webhookDelivery.groupBy({ by: ['endpointId', 'status'], where: { endpointId: { in: rows.map((r) => r.id) } }, _count: { _all: true } })
         : [];
@@ -66,32 +66,32 @@ export class WebhooksController {
   }
 
   @Post('webhook-endpoints')
-  async create(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  async create(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(createWebhookEndpointSchema, body);
     const url = await safeUrl(input.url);
     const secret = newWebhookSecret();
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      if ((await tx.webhookEndpoint.count({ where: { restaurantId: t.restaurantId } })) >= MAX_ENDPOINTS)
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      if ((await tx.webhookEndpoint.count({ where: { tenantId: t.tenantId } })) >= MAX_ENDPOINTS)
         throw Errors.policy(`At most ${MAX_ENDPOINTS} webhook endpoints per business`);
       const e = await tx.webhookEndpoint.create({
-        data: { restaurantId: t.restaurantId, url, description: input.description ?? null, events: [...new Set(input.events)], secretEnc: encrypt(secret) },
+        data: { tenantId: t.tenantId, url, description: input.description ?? null, events: [...new Set(input.events)], secretEnc: encrypt(secret) },
       });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'webhook_endpoint.created', 'WebhookEndpoint', e.id, undefined, endpointView(e));
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'webhook_endpoint.created', 'WebhookEndpoint', e.id, undefined, endpointView(e));
       return { ...endpointView(e), secret };
     });
   }
 
   @Get('webhook-endpoints/:id')
-  get(@Tenant() t: TenantContext, @Param('id') id: string) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => endpointView(await this.endpoint(tx, t.restaurantId, id)));
+  get(@CurrentTenant() t: TenantContext, @Param('id') id: string) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => endpointView(await this.endpoint(tx, t.tenantId, id)));
   }
 
   @Patch('webhook-endpoints/:id')
-  async patch(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+  async patch(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const input = parse(patchWebhookEndpointSchema, body);
     const url = input.url ? await safeUrl(input.url) : undefined;
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const before = await this.endpoint(tx, t.restaurantId, id);
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const before = await this.endpoint(tx, t.tenantId, id);
       const after = await tx.webhookEndpoint.update({
         where: { id },
         data: {
@@ -101,29 +101,29 @@ export class WebhooksController {
           ...(input.active !== undefined ? { active: input.active } : {}),
         },
       });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'webhook_endpoint.updated', 'WebhookEndpoint', id, endpointView(before), endpointView(after));
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'webhook_endpoint.updated', 'WebhookEndpoint', id, endpointView(before), endpointView(after));
       return endpointView(after);
     });
   }
 
   @Delete('webhook-endpoints/:id')
   @HttpCode(204)
-  remove(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const e = await this.endpoint(tx, t.restaurantId, id);
+  remove(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const e = await this.endpoint(tx, t.tenantId, id);
       await tx.webhookEndpoint.delete({ where: { id } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'webhook_endpoint.deleted', 'WebhookEndpoint', id, endpointView(e), undefined);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'webhook_endpoint.deleted', 'WebhookEndpoint', id, endpointView(e), undefined);
     });
   }
 
   @Post('webhook-endpoints/:id/rotate-secret')
   @HttpCode(200)
-  rotate(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+  rotate(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
     const secret = newWebhookSecret();
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      await this.endpoint(tx, t.restaurantId, id);
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      await this.endpoint(tx, t.tenantId, id);
       const e = await tx.webhookEndpoint.update({ where: { id }, data: { secretEnc: encrypt(secret) } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'webhook_endpoint.secret_rotated', 'WebhookEndpoint', id, undefined, { rotatedAt: new Date().toISOString() });
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'webhook_endpoint.secret_rotated', 'WebhookEndpoint', id, undefined, { rotatedAt: new Date().toISOString() });
       return { ...endpointView(e), secret };
     });
   }
@@ -131,33 +131,33 @@ export class WebhooksController {
   /** Queue a webhook.test.v1 delivery to this endpoint (sent by the worker within seconds). */
   @Post('webhook-endpoints/:id/test')
   @HttpCode(202)
-  test(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const e = await this.endpoint(tx, t.restaurantId, id);
+  test(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const e = await this.endpoint(tx, t.tenantId, id);
       const eventId = `evt_test_${randomToken(12)}`;
       const now = new Date();
       const body = webhookBody({
         id: eventId,
         type: 'webhook.test.v1',
-        restaurantId: t.restaurantId,
+        tenantId: t.tenantId,
         createdAt: now,
         payload: { message: 'Test event from Tanco Reserve', endpointId: e.id },
       });
       const d = await tx.webhookDelivery.create({
-        data: { restaurantId: t.restaurantId, endpointId: e.id, eventId, eventType: 'webhook.test.v1', payload: body as unknown as Prisma.InputJsonValue, status: 'PENDING', nextAttemptAt: now },
+        data: { tenantId: t.tenantId, endpointId: e.id, eventId, eventType: 'webhook.test.v1', payload: body as unknown as Prisma.InputJsonValue, status: 'PENDING', nextAttemptAt: now },
       });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'webhook_endpoint.tested', 'WebhookEndpoint', e.id, undefined, { deliveryId: d.id });
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'webhook_endpoint.tested', 'WebhookEndpoint', e.id, undefined, { deliveryId: d.id });
       return deliveryView(d, { payload: true });
     });
   }
 
   /** Newest first, cursor = last item id of the previous page. */
   @Get('webhook-endpoints/:id/deliveries')
-  deliveries(@Tenant() t: TenantContext, @Param('id') id: string, @Query() query: unknown) {
+  deliveries(@CurrentTenant() t: TenantContext, @Param('id') id: string, @Query() query: unknown) {
     const q = parse(deliveriesQuerySchema, query);
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      await this.endpoint(tx, t.restaurantId, id);
-      const where = { restaurantId: t.restaurantId, endpointId: id, ...(q.status ? { status: q.status } : {}) };
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      await this.endpoint(tx, t.tenantId, id);
+      const where = { tenantId: t.tenantId, endpointId: id, ...(q.status ? { status: q.status } : {}) };
       if (q.cursor && !(await tx.webhookDelivery.findFirst({ where: { ...where, id: q.cursor }, select: { id: true } })))
         throw Errors.validation([{ path: 'cursor', message: 'Unknown cursor' }]);
       const rows = await tx.webhookDelivery.findMany({
@@ -172,9 +172,9 @@ export class WebhooksController {
   }
 
   @Get('webhook-deliveries/:id')
-  delivery(@Tenant() t: TenantContext, @Param('id') id: string) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const d = await tx.webhookDelivery.findFirst({ where: { id, restaurantId: t.restaurantId } });
+  delivery(@CurrentTenant() t: TenantContext, @Param('id') id: string) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const d = await tx.webhookDelivery.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!d) throw Errors.notFound('Webhook delivery');
       return deliveryView(d, { payload: true });
     });
@@ -183,16 +183,16 @@ export class WebhooksController {
   /** Send the same event (same id and body) again: resets attempts and makes it due now. */
   @Post('webhook-deliveries/:id/replay')
   @HttpCode(202)
-  replay(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const d = await tx.webhookDelivery.findFirst({ where: { id, restaurantId: t.restaurantId }, include: { endpoint: true } });
+  replay(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const d = await tx.webhookDelivery.findFirst({ where: { id, tenantId: t.tenantId }, include: { endpoint: true } });
       if (!d) throw Errors.notFound('Webhook delivery');
       if (!d.endpoint.active) throw Errors.policy('Enable the endpoint before replaying deliveries');
       const after = await tx.webhookDelivery.update({
         where: { id },
         data: { status: 'PENDING', attempts: 0, nextAttemptAt: new Date(), lastError: null, lastStatusCode: null, deliveredAt: null },
       });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'webhook_delivery.replayed', 'WebhookDelivery', id, { status: d.status, attempts: d.attempts }, { status: 'PENDING' });
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'webhook_delivery.replayed', 'WebhookDelivery', id, { status: d.status, attempts: d.attempts }, { status: 'PENDING' });
       return deliveryView(after);
     });
   }

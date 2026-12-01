@@ -45,7 +45,7 @@ export class NotificationService {
     try {
       await this.prisma.system.notification.upsert({
         where: { reservationId_type_channel_version: key },
-        create: { ...key, restaurantId: job.restaurantId },
+        create: { ...key, tenantId: job.tenantId },
         update: {},
       });
     } catch (e) {
@@ -75,7 +75,7 @@ export class NotificationService {
           const { messageId } =
             prepared.channel === 'email'
               ? await this.email.send(prepared.message)
-              : await this.sms.send({ restaurantId: job.restaurantId, to: prepared.to, body: prepared.body });
+              : await this.sms.send({ tenantId: job.tenantId, to: prepared.to, body: prepared.body });
           await tx.notification.update({
             where: { id: row.id },
             data: { status: 'SENT', attempts: { increment: 1 }, providerMessageId: messageId, lastError: null },
@@ -113,7 +113,7 @@ export class NotificationService {
         if (s !== 'PENDING_PAYMENT') return { skip: `status is ${s}` };
         break;
       case 'cancelled':
-      case 'cancelled_restaurant':
+      case 'cancelled_by_tenant':
         if (s !== 'CANCELLED') return { skip: `status is ${s}` };
         break;
       case 'pending_approval':
@@ -150,9 +150,9 @@ export class NotificationService {
       return { channel: 'sms', to: ctx.guest_phone, body };
     }
 
-    const to = job.type === 'cancelled_restaurant' ? ctx.restaurant.email : ctx.guest_email;
+    const to = job.type === 'cancelled_by_tenant' ? ctx.tenant.email : ctx.guest_email;
     if (!to) return { skip: 'no email address' };
-    if (job.type !== 'cancelled_restaurant' && ctx.email_invalid) return { skip: 'guest email marked invalid' };
+    if (job.type !== 'cancelled_by_tenant' && ctx.email_invalid) return { skip: 'guest email marked invalid' };
 
     const rendered = renderEmail(job.type, ctx);
     const attachments: EmailMessage['attachments'] = [];
@@ -165,7 +165,7 @@ export class NotificationService {
         version: ctx.version,
         guestName: ctx.guest_name,
         manageUrl: ctx.manage_url,
-        restaurant: { name: ctx.restaurant.name, address: ctx.restaurant.address, phone: ctx.restaurant.phone, timeZone: ctx.timezone },
+        tenant: { name: ctx.tenant.name, address: ctx.tenant.address, phone: ctx.tenant.phone, timeZone: ctx.timezone },
       });
       // Universal bookings get a generic title ("Haircut with Alex at Luxe Hair Studio").
       if (ctx.model && ctx.model !== 'TABLE_PARTY' && ctx.summary) ev.title = ctx.summary;
@@ -174,7 +174,7 @@ export class NotificationService {
     return {
       channel: 'email',
       message: {
-        restaurantId: job.restaurantId,
+        tenantId: job.tenantId,
         to,
         subject: rendered.subject,
         html: rendered.html,

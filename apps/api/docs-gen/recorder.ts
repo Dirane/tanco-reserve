@@ -43,7 +43,7 @@ export interface Recording {
   response: { status: number; contentType: string; body: unknown };
 }
 
-const SHOW_HEADERS = ['idempotency-key', 'x-tanco-public-key', 'x-restaurant-id', 'origin', 'tanco-signature', 'stripe-signature', 'x-tanco-signature', 'x-tanco-timestamp', 'x-tanco-event-id'];
+const SHOW_HEADERS = ['idempotency-key', 'x-tanco-public-key', 'x-tenant-id', 'origin', 'tanco-signature', 'stripe-signature', 'x-tanco-signature', 'x-tanco-timestamp', 'x-tanco-event-id'];
 
 export function redact(v: unknown): unknown {
   if (typeof v === 'string') {

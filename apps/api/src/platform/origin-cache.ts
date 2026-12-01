@@ -18,7 +18,7 @@ export class EmbedOriginCache {
     this.inflight ??= (async () => {
       try {
         const rows = await this.db().$queryRaw<{ origin: string }[]>`
-          SELECT DISTINCT unnest("allowedOrigins") AS origin FROM "Restaurant" WHERE status <> 'SUSPENDED'`;
+          SELECT DISTINCT unnest("allowedOrigins") AS origin FROM "Tenant" WHERE status <> 'SUSPENDED'`;
         this.origins = new Set(rows.map((r) => r.origin));
         this.loadedAt = Date.now();
       } finally {

@@ -28,13 +28,13 @@ export interface WebhookBody {
 const snake = (k: string) => k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** Event body (spec §16): {id, type, occurred_at, tenant_id, data}. Outbox payloads carry ids only, never guest PII. */
-export function webhookBody(ev: { id: string; type: string; restaurantId: string; payload: unknown; createdAt: Date }): WebhookBody {
+export function webhookBody(ev: { id: string; type: string; tenantId: string; payload: unknown; createdAt: Date }): WebhookBody {
   const p = (ev.payload && typeof ev.payload === 'object' ? ev.payload : {}) as Record<string, unknown>;
   const data: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(p)) data[snake(k)] = v;
   if (typeof p.reservationId === 'string') data.reference = `TR-${p.reservationId.slice(-6).toUpperCase()}`;
   if (typeof p.to === 'string' && data.status === undefined) data.status = p.to;
-  return { id: ev.id, type: ev.type, occurred_at: ev.createdAt.toISOString(), tenant_id: ev.restaurantId, data };
+  return { id: ev.id, type: ev.type, occurred_at: ev.createdAt.toISOString(), tenant_id: ev.tenantId, data };
 }
 
 export function endpointView(e: WebhookEndpoint) {

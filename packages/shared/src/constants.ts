@@ -95,8 +95,8 @@ export function canTransition(from: ReservationStatus, to: ReservationStatus): b
 export const ROLES = ['OWNER', 'MANAGER', 'HOST'] as const;
 export type Role = (typeof ROLES)[number];
 
-export const RESTAURANT_STATUSES = ['DRAFT', 'LIVE', 'SUSPENDED'] as const;
-export type RestaurantStatus = (typeof RESTAURANT_STATUSES)[number];
+export const TENANT_STATUSES = ['DRAFT', 'LIVE', 'SUSPENDED'] as const;
+export type TenantStatus = (typeof TENANT_STATUSES)[number];
 
 export const BOOKING_SOURCES = ['WIDGET', 'HOSTED', 'PHONE', 'WALK_IN', 'STAFF'] as const;
 export type BookingSource = (typeof BOOKING_SOURCES)[number];
@@ -112,7 +112,7 @@ export const ERROR_CODES = [
   'POLICY_VIOLATION',
   'INVALID_TRANSITION',
   'IDEMPOTENCY_CONFLICT',
-  'RESTAURANT_NOT_LIVE',
+  'TENANT_NOT_LIVE',
   'TENANT_DISABLED',
   'ORIGIN_NOT_ALLOWED',
   'ACCOUNT_LOCKED',

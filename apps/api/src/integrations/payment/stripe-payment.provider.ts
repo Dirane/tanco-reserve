@@ -18,7 +18,7 @@ export const STRIPE_WEBHOOK_EVENTS = [
 
 /**
  * Live payment provider: Stripe Checkout (hosted page), same flow as the simulated provider.
- * Metadata carries restaurantId / reservationId / paymentId so webhooks can be matched.
+ * Metadata carries tenantId / reservationId / paymentId so webhooks can be matched.
  */
 export class StripePaymentProvider implements PaymentProvider {
   readonly name = 'stripe' as const;
@@ -29,7 +29,7 @@ export class StripePaymentProvider implements PaymentProvider {
   ) {}
 
   async createCheckout(req: CheckoutRequest): Promise<CheckoutSession> {
-    const metadata = { restaurantId: req.restaurantId, reservationId: req.reservationId, paymentId: req.paymentId };
+    const metadata = { tenantId: req.tenantId, reservationId: req.reservationId, paymentId: req.paymentId };
     const session = await this.stripe.checkout.sessions.create(
       {
         mode: 'payment',

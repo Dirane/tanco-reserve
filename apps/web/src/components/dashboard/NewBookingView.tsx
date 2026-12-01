@@ -7,7 +7,7 @@ import { isApiError, newIdempotencyKey } from '@/lib/api';
 import { localToIso, todayIn } from '@/lib/format';
 import type { AdminBooking, DiningTable } from '@/lib/types';
 import { Alert, Button, Card, CardBody, ErrorState, Input, Select, Skeleton, Textarea, cn, useToast } from '@/components/ui';
-import { asItems, useAdminMutation, useAdminQuery, useRestaurant, type ListResponse } from './hooks';
+import { asItems, useAdminMutation, useAdminQuery, useTenantQuery, type ListResponse } from './hooks';
 import { PageHeader } from './PageHeader';
 import { useIndustry } from './universal/hooks';
 import { ServiceNewBooking } from './universal/ServiceNewBooking';
@@ -15,12 +15,12 @@ import { ServiceNewBooking } from './universal/ServiceNewBooking';
 type Kind = 'PHONE' | 'WALK_IN';
 
 export function NewBookingView() {
-  const restaurant = useRestaurant();
+  const tenant = useTenantQuery();
   const { isRestaurant } = useIndustry();
-  if (restaurant.isPending) return <Skeleton className="h-96" />;
-  if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
-  if (!isRestaurant) return <ServiceNewBooking zone={restaurant.data.timeZone} />;
-  return <NewBookingForm zone={restaurant.data.timeZone} />;
+  if (tenant.isPending) return <Skeleton className="h-96" />;
+  if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
+  if (!isRestaurant) return <ServiceNewBooking zone={tenant.data.timeZone} />;
+  return <NewBookingForm zone={tenant.data.timeZone} />;
 }
 
 function NewBookingForm({ zone }: { zone: string }) {

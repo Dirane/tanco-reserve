@@ -12,7 +12,7 @@ import { randomToken } from '../common/crypto';
 import { env } from '../config/env';
 import { EMAIL_SENDER, type EmailSender } from '../integrations/ports';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, Roles, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { escapeHtml } from '../auth/auth.service';
 import { assertDateRange, reference, todayIn } from './admin.util';
@@ -51,12 +51,12 @@ export class StaffController {
   /* ---------- Guests ---------- */
 
   @Get('guests')
-  guests(@Tenant() t: TenantContext, @Query() query: unknown) {
+  guests(@CurrentTenant() t: TenantContext, @Query() query: unknown) {
     const { search } = parse(guestsQuerySchema, query);
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
       const rows = await tx.guest.findMany({
         where: {
-          restaurantId: t.restaurantId,
+          tenantId: t.tenantId,
           ...(search
             ? {
                 OR: [
@@ -95,13 +95,13 @@ export class StaffController {
   }
 
   @Patch('guests/:id')
-  patchGuest(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+  patchGuest(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const input = parse(guestPatchSchema, body);
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const before = await tx.guest.findFirst({ where: { id, restaurantId: t.restaurantId } });
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const before = await tx.guest.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!before) throw Errors.notFound('Guest');
       const g = await tx.guest.update({ where: { id }, data: input });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'guest.updated', 'Guest', id, { notes: before.notes, tags: before.tags }, input);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'guest.updated', 'Guest', id, { notes: before.notes, tags: before.tags }, input);
       return { id: g.id, name: g.name, email: g.email, phone: g.phone, notes: g.notes, tags: g.tags, visitCount: g.visitCount, noShowCount: g.noShowCount };
     });
   }
@@ -109,8 +109,8 @@ export class StaffController {
   /* ---------- Reports ---------- */
 
   /**
-   * Daily booking totals by the restaurant's local calendar day. "startAt" is timestamptz, so
-   * "startAt" AT TIME ZONE <restaurant tz> gives the local wall-clock time.
+   * Daily booking totals by the tenant's local calendar day. "startAt" is timestamptz, so
+   * "startAt" AT TIME ZONE <tenant tz> gives the local wall-clock time.
    * bookings = confirmed/seated/checked-in/completed/cancelled/no-show (holds, unpaid, pending approval,
    * rejected and expired excluded); covers = guests/seats/units of bookings that were (or will be) honoured.
    * Also: byService (revenue = frozen quote total, else priceMinor), bySource, cancellationRate, noShowRate,
@@ -118,13 +118,13 @@ export class StaffController {
    */
   @Get('reports/bookings')
   @Roles('OWNER', 'MANAGER')
-  async report(@Tenant() t: TenantContext, @Query() query: unknown, @Res({ passthrough: true }) res: Response) {
+  async report(@CurrentTenant() t: TenantContext, @Query() query: unknown, @Res({ passthrough: true }) res: Response) {
     const q = parse(rangeQuerySchema, query);
-    const zone = t.restaurant.timeZone;
+    const zone = t.tenant.timeZone;
     const to = q.to ?? todayIn(zone);
     const from = q.from ?? DateTime.fromISO(to).minus({ days: 29 }).toISODate()!;
     assertDateRange(from, to);
-    const rid = t.restaurantId;
+    const rid = t.tenantId;
     const { rows, services, sources, lead } = await this.prisma.tenantTx(rid, async (tx) => {
       const rows = await tx.$queryRaw<DayRow[]>`
         WITH days AS (
@@ -132,7 +132,7 @@ export class StaffController {
         ), r AS (
           SELECT to_char(("startAt" AT TIME ZONE ${zone})::date, 'YYYY-MM-DD') AS day, status, source, "partySize"
             FROM "Reservation"
-           WHERE "restaurantId" = ${t.restaurantId}
+           WHERE "tenantId" = ${t.tenantId}
              AND status::text = ANY(${COUNTED})
              AND ("startAt" AT TIME ZONE ${zone})::date BETWEEN ${from}::date AND ${to}::date
         )
@@ -144,7 +144,7 @@ export class StaffController {
                count(*) FILTER (WHERE r.source IN ('WIDGET','HOSTED')) AS online
           FROM days LEFT JOIN r ON r.day = days.day
          GROUP BY days.day ORDER BY days.day`;
-      const inRange = Prisma.sql`r."restaurantId" = ${rid} AND r.status::text = ANY(${COUNTED})
+      const inRange = Prisma.sql`r."tenantId" = ${rid} AND r.status::text = ANY(${COUNTED})
              AND (r."startAt" AT TIME ZONE ${zone})::date BETWEEN ${from}::date AND ${to}::date`;
       const services = await tx.$queryRaw<ServiceRow[]>`
         SELECT r."serviceId", s.name, count(*) AS bookings,
@@ -198,38 +198,38 @@ export class StaffController {
 
   @Get('members')
   @Roles('OWNER')
-  members(@Tenant() t: TenantContext) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const rows = await tx.membership.findMany({ where: { restaurantId: t.restaurantId }, include: { user: true }, orderBy: { createdAt: 'asc' } });
+  members(@CurrentTenant() t: TenantContext) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const rows = await tx.membership.findMany({ where: { tenantId: t.tenantId }, include: { user: true }, orderBy: { createdAt: 'asc' } });
       return { items: rows.map((m) => ({ id: m.id, userId: m.userId, name: m.user.name, email: m.user.email, role: m.role })) };
     });
   }
 
   @Post('members')
   @Roles('OWNER')
-  async invite(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  async invite(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(inviteMemberSchema, body);
     const tempPassword = randomToken(12);
-    const result = await this.prisma.tenantTx(t.restaurantId, async (tx) => {
+    const result = await this.prisma.tenantTx(t.tenantId, async (tx) => {
       let user = await tx.user.findUnique({ where: { email: input.email } });
       const isNew = !user;
       if (!user) {
         // Temporary password: every admin route answers 403 PASSWORD_CHANGE_REQUIRED until the user sets their own.
         user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash: await bcrypt.hash(tempPassword, 10), mustChangePassword: true } });
-      } else if (await tx.membership.findFirst({ where: { restaurantId: t.restaurantId, userId: user.id } })) {
-        throw Errors.policy('This person is already a member of this restaurant');
+      } else if (await tx.membership.findFirst({ where: { tenantId: t.tenantId, userId: user.id } })) {
+        throw Errors.policy('This person is already a member of this business');
       }
-      const m = await tx.membership.create({ data: { restaurantId: t.restaurantId, userId: user.id, role: input.role } });
+      const m = await tx.membership.create({ data: { tenantId: t.tenantId, userId: user.id, role: input.role } });
       const member = { id: m.id, userId: user.id, name: user.name, email: user.email, role: m.role };
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'member.invited', 'Membership', m.id, undefined, member);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'member.invited', 'Membership', m.id, undefined, member);
       return { member, isNew };
     });
 
     const login = `${env().WEB_ORIGIN.replace(/\/+$/, '')}/login`;
-    const name = t.restaurant.name;
+    const name = t.tenant.name;
     const pw = result.isNew ? `\nTemporary password: ${tempPassword}\nYou will be asked to choose your own password when you sign in.` : '\nSign in with your existing password.';
     await this.email.send({
-      restaurantId: t.restaurantId,
+      tenantId: t.tenantId,
       to: result.member.email,
       subject: `You've been invited to ${name} on Tanco Reserve`,
       text: `Hi ${input.name},\n\n${u.name} added you to ${name} as ${input.role}.\nSign in: ${login}\nEmail: ${result.member.email}${pw}\n`,
@@ -246,25 +246,25 @@ export class StaffController {
    * Lock the tenant's owner memberships, then check the last-owner rule, so two owners demoting or
    * removing each other concurrently cannot leave the business without an owner.
    */
-  private async ownerCount(tx: Tx, restaurantId: string) {
+  private async ownerCount(tx: Tx, tenantId: string) {
     const rows = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM "Membership" WHERE "restaurantId" = ${restaurantId} AND role = 'OWNER' FOR UPDATE`;
+      SELECT id FROM "Membership" WHERE "tenantId" = ${tenantId} AND role = 'OWNER' FOR UPDATE`;
     return rows.length;
   }
 
   @Patch('members/:id')
   @Roles('OWNER')
-  changeRole(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+  changeRole(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const { role } = parse(memberRoleSchema, body);
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const m = await tx.membership.findFirst({ where: { id, restaurantId: t.restaurantId }, include: { user: true } });
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const m = await tx.membership.findFirst({ where: { id, tenantId: t.tenantId }, include: { user: true } });
       if (!m) throw Errors.notFound('Member');
       if (m.userId === u.id) throw Errors.policy('You cannot change your own role; ask another owner');
       const view = (r: typeof role) => ({ id: m.id, userId: m.userId, name: m.user.name, email: m.user.email, role: r });
       if (m.role === role) return view(role);
-      if (m.role === 'OWNER' && (await this.ownerCount(tx, t.restaurantId)) <= 1) throw Errors.policy('A business must keep at least one owner');
+      if (m.role === 'OWNER' && (await this.ownerCount(tx, t.tenantId)) <= 1) throw Errors.policy('A business must keep at least one owner');
       await tx.membership.update({ where: { id }, data: { role } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'member.role_changed', 'Membership', id, { userId: m.userId, role: m.role }, { userId: m.userId, role });
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'member.role_changed', 'Membership', id, { userId: m.userId, role: m.role }, { userId: m.userId, role });
       return view(role);
     });
   }
@@ -272,14 +272,14 @@ export class StaffController {
   @Delete('members/:id')
   @HttpCode(204)
   @Roles('OWNER')
-  removeMember(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const m = await tx.membership.findFirst({ where: { id, restaurantId: t.restaurantId }, include: { user: true } });
+  removeMember(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const m = await tx.membership.findFirst({ where: { id, tenantId: t.tenantId }, include: { user: true } });
       if (!m) throw Errors.notFound('Member');
-      if (m.role === 'OWNER' && (await this.ownerCount(tx, t.restaurantId)) <= 1) throw Errors.policy('A restaurant must keep at least one owner');
+      if (m.role === 'OWNER' && (await this.ownerCount(tx, t.tenantId)) <= 1) throw Errors.policy('A business must keep at least one owner');
       if (m.userId === u.id) throw Errors.policy('You cannot remove yourself; ask another owner');
       await tx.membership.delete({ where: { id } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'member.removed', 'Membership', id, { userId: m.userId, email: m.user.email, role: m.role }, undefined);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'member.removed', 'Membership', id, { userId: m.userId, email: m.user.email, role: m.role }, undefined);
     });
   }
 
@@ -287,10 +287,10 @@ export class StaffController {
 
   @Get('audit')
   @Roles('OWNER')
-  auditLog(@Tenant() t: TenantContext, @Query() query: unknown) {
+  auditLog(@CurrentTenant() t: TenantContext, @Query() query: unknown) {
     const { limit } = parse(auditQuerySchema, query);
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
-      const rows = await tx.auditLog.findMany({ where: { restaurantId: t.restaurantId }, orderBy: { at: 'desc' }, take: limit });
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
+      const rows = await tx.auditLog.findMany({ where: { tenantId: t.tenantId }, orderBy: { at: 'desc' }, take: limit });
       const ids = [...new Set(rows.map((r) => r.actorId).filter((x): x is string => !!x))];
       const users = ids.length ? await tx.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : [];
       const names = new Map(users.map((x) => [x.id, x.name]));
@@ -314,17 +314,17 @@ export class StaffController {
 
   @Get('payments')
   @Roles('OWNER', 'MANAGER')
-  payments(@Tenant() t: TenantContext, @Query() query: unknown) {
+  payments(@CurrentTenant() t: TenantContext, @Query() query: unknown) {
     const q = parse(rangeQuerySchema, query);
-    const zone = t.restaurant.timeZone;
+    const zone = t.tenant.timeZone;
     const to = q.to ?? todayIn(zone);
     const from = q.from ?? DateTime.fromISO(to).minus({ days: 29 }).toISODate()!;
     assertDateRange(from, to);
     const gte = DateTime.fromISO(from, { zone }).startOf('day').toJSDate();
     const lt = DateTime.fromISO(to, { zone }).plus({ days: 1 }).startOf('day').toJSDate();
-    return this.prisma.tenantTx(t.restaurantId, async (tx) => {
+    return this.prisma.tenantTx(t.tenantId, async (tx) => {
       const rows = await tx.payment.findMany({
-        where: { restaurantId: t.restaurantId, createdAt: { gte, lt } },
+        where: { tenantId: t.tenantId, createdAt: { gte, lt } },
         include: { reservation: { include: { guest: { select: { name: true } } } } },
         orderBy: { createdAt: 'desc' },
         take: 500,

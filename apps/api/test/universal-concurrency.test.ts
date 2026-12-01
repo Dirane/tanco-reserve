@@ -26,8 +26,8 @@ describe('universal booking under concurrency', { timeout: 30_000 }, () => {
 
   it('100 concurrent holds for the last session seat -> exactly one succeeds', async () => {
     const t = await createTenant({ industry: 'fitness' });
-    const yoga = await addService(t.restaurant.id, 'CAPACITY_SESSION', { name: 'Yoga', maxQuantity: 5 });
-    const s = await addSession(t.restaurant.id, yoga.id, at(date, '18:00'), { capacity: 3 });
+    const yoga = await addService(t.tenant.id, 'CAPACITY_SESSION', { name: 'Yoga', maxQuantity: 5 });
+    const s = await addSession(t.tenant.id, yoga.id, at(date, '18:00'), { capacity: 3 });
     const first = await hold({ tenant: t.slug, service_id: yoga.id, session_id: s.id, quantity: 2 });
     expect(first.status).toBe(201);
     const results = await Promise.all(Array.from({ length: 100 }, () => hold({ tenant: t.slug, service_id: yoga.id, session_id: s.id })));
@@ -40,8 +40,8 @@ describe('universal booking under concurrency', { timeout: 30_000 }, () => {
 
   it('50 concurrent holds for the last hotel room over overlapping dates -> exactly one succeeds', async () => {
     const t = await createTenant({ industry: 'hotel' });
-    const room = await addResource(t.restaurant.id, { name: 'Room 1', type: 'ROOM' });
-    const king = await addService(t.restaurant.id, 'NIGHTLY_STAY', { name: 'King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT', maxNights: 10 }, [
+    const room = await addResource(t.tenant.id, { name: 'Room 1', type: 'ROOM' });
+    const king = await addService(t.tenant.id, 'NIGHTLY_STAY', { name: 'King', durationMinutes: 1440, priceMinor: 10000, priceUnit: 'PER_NIGHT', maxNights: 10 }, [
       { resourceId: room.id },
     ]);
     const results = await Promise.all(
@@ -55,7 +55,7 @@ describe('universal booking under concurrency', { timeout: 30_000 }, () => {
 
   it('provider + room appointments: concurrent holds never leave a partial allocation', async () => {
     const t = await createTenant({ industry: 'medical' });
-    const rid = t.restaurant.id;
+    const rid = t.tenant.id;
     const docs = await Promise.all(['Dr A', 'Dr B', 'Dr C'].map((name) => addResource(rid, { name })));
     const rooms = await Promise.all(['Room 1', 'Room 2'].map((name) => addResource(rid, { name, type: 'ROOM' })));
     const visit = await addService(rid, 'TIME_SLOT', { name: 'Visit', durationMinutes: 30 }, [
@@ -69,7 +69,7 @@ describe('universal booking under concurrency', { timeout: 30_000 }, () => {
     // Two rooms: at most two overlapping visits at any time (10:00 and 10:15 overlap; 10:30 overlaps 10:15).
     expect(ok.length).toBeGreaterThanOrEqual(2);
     expect(ok.length).toBeLessThanOrEqual(4);
-    const held = await sys.reservation.findMany({ where: { restaurantId: rid, status: 'HELD' } });
+    const held = await sys.reservation.findMany({ where: { tenantId: rid, status: 'HELD' } });
     expect(held).toHaveLength(ok.length);
     const byRes = await allocationsByReservation(rid);
     for (const r of held) expect(byRes.get(r.id)).toBe(2); // always one doctor AND one room
@@ -78,8 +78,8 @@ describe('universal booking under concurrency', { timeout: 30_000 }, () => {
 
   it('reschedule race: when the new slot is taken first, the booking keeps its old slot', async () => {
     const t = await createTenant();
-    const alex = await addResource(t.restaurant.id, { name: 'Alex' });
-    const cut = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Cut', durationMinutes: 30 }, [{ resourceId: alex.id }]);
+    const alex = await addResource(t.tenant.id, { name: 'Alex' });
+    const cut = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Cut', durationMinutes: 30 }, [{ resourceId: alex.id }]);
     for (let round = 0; round < 4; round++) {
       await sys.resourceAllocation.updateMany({ data: { active: false } });
       await sys.reservation.updateMany({ where: { status: { in: ['HELD', 'CONFIRMED'] } }, data: { status: 'CANCELLED' } });

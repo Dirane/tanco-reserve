@@ -11,7 +11,7 @@ import { useMe } from './hooks';
 export function TenantSwitcher({ fallbackName }: { fallbackName?: string | null }) {
   const t = useDT('dashboard.switcher');
   const ti = useDT('dashboard.industries');
-  const { session, switchRestaurant } = useAuth();
+  const { session, switchTenant } = useAuth();
   const me = useMe();
   const router = useRouter();
   const memberships = me.data?.memberships?.length ? me.data.memberships : (session?.memberships ?? []);
@@ -20,23 +20,23 @@ export function TenantSwitcher({ fallbackName }: { fallbackName?: string | null 
 
   const label = (m: (typeof memberships)[number]) => {
     const industry = 'industry' in m && m.industry ? (ti.has(`${m.industry}.name`) ? ti(`${m.industry}.name`) : m.industry) : null;
-    return industry ? `${m.restaurantName} · ${industry}` : m.restaurantName;
+    return industry ? `${m.tenantName} · ${industry}` : m.tenantName;
   };
 
   return (
     <label className="flex min-w-0 items-center gap-2">
       <span className="sr-only">{t('label')}</span>
       <select
-        value={session.restaurantId ?? ''}
+        value={session.tenantId ?? ''}
         onChange={(e) => {
-          switchRestaurant(e.target.value);
+          switchTenant(e.target.value);
           router.push('/dashboard');
         }}
         data-testid="tenant-switcher"
         className="min-h-11 max-w-[280px] truncate rounded-xl border border-line-strong bg-surface px-3 text-[15px] font-semibold"
       >
         {memberships.map((m) => (
-          <option key={m.restaurantId} value={m.restaurantId}>
+          <option key={m.tenantId} value={m.tenantId}>
             {label(m)}
           </option>
         ))}

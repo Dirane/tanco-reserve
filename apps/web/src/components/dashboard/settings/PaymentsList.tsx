@@ -5,13 +5,13 @@ import { CreditCard } from 'lucide-react';
 import { addDays, formatDateTime, formatMoney, todayIn } from '@/lib/format';
 import type { PaymentRow } from '@/lib/types';
 import { Badge, Card, EmptyState, ErrorState, Input, Skeleton, type Tone } from '@/components/ui';
-import { useAdminQuery, useRestaurant } from '../hooks';
+import { useAdminQuery, useTenantQuery } from '../hooks';
 
 const TONE: Record<string, Tone> = { SUCCEEDED: 'success', PENDING: 'warning', FAILED: 'danger', EXPIRED: 'neutral', REFUNDED: 'info', PARTIALLY_REFUNDED: 'info' };
 
 export function PaymentsList() {
   const t = useTranslations('dashboard.settings.payments');
-  const zone = useRestaurant().data?.timeZone ?? 'UTC';
+  const zone = useTenantQuery().data?.timeZone ?? 'UTC';
   const today = todayIn(zone);
   const [range, setRange] = useState({ from: addDays(today, -30), to: addDays(today, 60) });
   const q = useAdminQuery<{ items: PaymentRow[] }>(['payments'], '/v1/admin/payments', range);

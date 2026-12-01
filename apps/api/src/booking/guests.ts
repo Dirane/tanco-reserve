@@ -6,7 +6,7 @@ import { Errors } from '../common/errors';
 /** Same email = same guest; otherwise match by phone; otherwise create. */
 export async function upsertGuest(
   tx: Tx,
-  restaurantId: string,
+  tenantId: string,
   g: { name: string; email?: string | null; phone?: string | null; marketingConsent?: boolean; smsConsent?: boolean },
 ): Promise<Guest> {
   const consents = {
@@ -15,16 +15,16 @@ export async function upsertGuest(
   };
   if (g.email) {
     return tx.guest.upsert({
-      where: { restaurantId_email: { restaurantId, email: g.email } },
-      create: { restaurantId, name: g.name, email: g.email, phone: g.phone ?? null, ...consents },
+      where: { tenantId_email: { tenantId, email: g.email } },
+      create: { tenantId, name: g.name, email: g.email, phone: g.phone ?? null, ...consents },
       update: { name: g.name, ...(g.phone ? { phone: g.phone } : {}), ...consents },
     });
   }
   if (g.phone) {
-    const existing = await tx.guest.findFirst({ where: { restaurantId, phone: g.phone }, orderBy: { createdAt: 'asc' } });
+    const existing = await tx.guest.findFirst({ where: { tenantId, phone: g.phone }, orderBy: { createdAt: 'asc' } });
     if (existing) return tx.guest.update({ where: { id: existing.id }, data: { name: g.name, ...consents } });
   }
-  return tx.guest.create({ data: { restaurantId, name: g.name, phone: g.phone ?? null, ...consents } });
+  return tx.guest.create({ data: { tenantId, name: g.name, phone: g.phone ?? null, ...consents } });
 }
 
 /** A service's stored intake fields (validated when saved; anything unreadable counts as none). */

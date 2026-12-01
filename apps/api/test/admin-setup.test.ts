@@ -5,7 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { generateTables } from '@tanco/shared';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant, localDate, localInstant } from './helpers/fixtures';
+import { createRestaurantTenant, localDate, localInstant } from './helpers/fixtures';
 
 let app: INestApplication;
 const http = () => request(app.getHttpServer());
@@ -18,22 +18,22 @@ const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 type OwnerTx = Parameters<Parameters<typeof ownerDb.$transaction>[0]>[0];
 const asTenant = <T>(rid: string, fn: (tx: OwnerTx) => Promise<T>) =>
   ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     return fn(tx);
   });
 
-/** Strip a fixture restaurant back to an empty DRAFT (no tables, periods or rules). */
-async function emptyRestaurant() {
-  const fx = await createRestaurant({ status: 'DRAFT' });
-  const rid = fx.restaurant.id;
+/** Strip a fixture tenant back to an empty DRAFT (no tables, periods or rules). */
+async function emptyTenant() {
+  const fx = await createRestaurantTenant({ status: 'DRAFT' });
+  const rid = fx.tenant.id;
   await ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     await tx.servicePeriod.deleteMany({});
     await tx.bookingRules.deleteMany({});
     await tx.diningTable.deleteMany({});
     await tx.area.deleteMany({});
   });
-  await ownerDb.restaurant.update({ where: { id: rid }, data: { templateVersion: null } });
+  await ownerDb.tenant.update({ where: { id: rid }, data: { templateVersion: null } });
   return fx;
 }
 
@@ -46,7 +46,7 @@ describe('admin: tenancy and roles', () => {
   beforeEach(resetDb);
 
   it('HOST can list bookings but cannot PUT booking-rules (403)', async () => {
-    const fx = await createRestaurant();
+    const fx = await createRestaurantTenant();
     const host = await login(fx.users.HOST.email);
     await http().get('/v1/admin/bookings').set(auth(host)).expect(200);
     const rules = await http().get('/v1/admin/booking-rules').set(auth(host)).expect(200);
@@ -58,7 +58,7 @@ describe('admin: tenancy and roles', () => {
   });
 
   it('MANAGER can edit rules but not members, widget, audit or go-live', async () => {
-    const fx = await createRestaurant();
+    const fx = await createRestaurantTenant();
     const mgr = await login(fx.users.MANAGER.email);
     const rules = await http().get('/v1/admin/booking-rules').set(auth(mgr)).expect(200);
     const { revision, updatedAt, ...body } = rules.body;
@@ -68,14 +68,14 @@ describe('admin: tenancy and roles', () => {
     expect(updatedAt).toBeTruthy();
     for (const path of ['/v1/admin/members', '/v1/admin/widget', '/v1/admin/audit', '/v1/admin/integrations'])
       await http().get(path).set(auth(mgr)).expect(403);
-    await http().post('/v1/admin/restaurant/go-live').set(auth(mgr)).expect(403);
+    await http().post('/v1/admin/tenant/go-live').set(auth(mgr)).expect(403);
   });
 
-  it('cross-tenant: X-Restaurant-Id of another restaurant is 403; B\'s resources are 404 for A', async () => {
-    const a = await createRestaurant();
-    const b = await createRestaurant();
+  it('cross-tenant: X-Tenant-Id of another tenant is 403; B\'s resources are 404 for A', async () => {
+    const a = await createRestaurantTenant();
+    const b = await createRestaurantTenant();
     const tokenA = await login(a.users.OWNER.email);
-    const f = await http().get('/v1/admin/restaurant').set(auth(tokenA)).set('X-Restaurant-Id', b.restaurant.id).expect(403);
+    const f = await http().get('/v1/admin/tenant').set(auth(tokenA)).set('X-Tenant-Id', b.tenant.id).expect(403);
     expect(f.body.error.code).toBe('FORBIDDEN');
 
     const tokenB = await login(b.users.OWNER.email);
@@ -88,47 +88,47 @@ describe('admin: tenancy and roles', () => {
     expect(aTables.body.items.map((t: { id: string }) => t.id)).not.toContain(bTable.id);
     // B's area cannot be used for a new table in A.
     await http().post('/v1/admin/tables').set(auth(tokenA)).send({ areaId: bTable.areaId, name: 'X1', minSeats: 1, maxSeats: 2 }).expect(404);
-    expect((await asTenant(b.restaurant.id, (tx) => tx.diningTable.findUniqueOrThrow({ where: { id: bTable.id } }))).name).toBe(bTable.name);
+    expect((await asTenant(b.tenant.id, (tx) => tx.diningTable.findUniqueOrThrow({ where: { id: bTable.id } }))).name).toBe(bTable.name);
   });
 
-  it('a user in two restaurants picks one with X-Restaurant-Id (default = first membership)', async () => {
-    const a = await createRestaurant();
-    const b = await createRestaurant();
+  it('a user in two tenants picks one with X-Tenant-Id (default = first membership)', async () => {
+    const a = await createRestaurantTenant();
+    const b = await createRestaurantTenant();
     await ownerDb.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${b.restaurant.id}, true)`;
-      await tx.membership.create({ data: { restaurantId: b.restaurant.id, userId: a.users.MANAGER.id, role: 'HOST' } });
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${b.tenant.id}, true)`;
+      await tx.membership.create({ data: { tenantId: b.tenant.id, userId: a.users.MANAGER.id, role: 'HOST' } });
     });
     const token = await login(a.users.MANAGER.email);
-    const def = await http().get('/v1/admin/restaurant').set(auth(token)).expect(200);
-    expect(def.body.id).toBe(a.restaurant.id);
-    const other = await http().get('/v1/admin/restaurant').set(auth(token)).set('X-Restaurant-Id', b.restaurant.id).expect(200);
-    expect(other.body.id).toBe(b.restaurant.id);
-    // Role follows the selected restaurant: HOST in B.
-    await http().put('/v1/admin/booking-rules').set(auth(token)).set('X-Restaurant-Id', b.restaurant.id).send({}).expect(403);
+    const def = await http().get('/v1/admin/tenant').set(auth(token)).expect(200);
+    expect(def.body.id).toBe(a.tenant.id);
+    const other = await http().get('/v1/admin/tenant').set(auth(token)).set('X-Tenant-Id', b.tenant.id).expect(200);
+    expect(other.body.id).toBe(b.tenant.id);
+    // Role follows the selected tenant: HOST in B.
+    await http().put('/v1/admin/booking-rules').set(auth(token)).set('X-Tenant-Id', b.tenant.id).send({}).expect(403);
   });
 });
 
-describe('admin: restaurant setup', () => {
+describe('admin: tenant setup', () => {
   beforeAll(async () => (app ??= await bootApp()));
   beforeEach(resetDb);
 
-  it('GET/PATCH restaurant (validates time zone, audits)', async () => {
-    const fx = await createRestaurant();
+  it('GET/PATCH tenant (validates time zone, audits)', async () => {
+    const fx = await createRestaurantTenant();
     const mgr = await login(fx.users.MANAGER.email);
-    const g = await http().get('/v1/admin/restaurant').set(auth(mgr)).expect(200);
-    expect(g.body).toMatchObject({ id: fx.restaurant.id, slug: fx.restaurant.slug, status: 'LIVE', setup: { hasTables: true, hasPeriods: true, hasRules: true } });
-    await http().patch('/v1/admin/restaurant').set(auth(mgr)).send({ timeZone: 'Mars/Olympus' }).expect(400);
-    const p = await http().patch('/v1/admin/restaurant').set(auth(mgr)).send({ name: 'Renamed', phone: '+1 312 555 9999' }).expect(200);
+    const g = await http().get('/v1/admin/tenant').set(auth(mgr)).expect(200);
+    expect(g.body).toMatchObject({ id: fx.tenant.id, slug: fx.tenant.slug, status: 'LIVE', setup: { hasTables: true, hasPeriods: true, hasRules: true } });
+    await http().patch('/v1/admin/tenant').set(auth(mgr)).send({ timeZone: 'Mars/Olympus' }).expect(400);
+    const p = await http().patch('/v1/admin/tenant').set(auth(mgr)).send({ name: 'Renamed', phone: '+1 312 555 9999' }).expect(200);
     expect(p.body.name).toBe('Renamed');
-    expect(await asTenant(fx.restaurant.id, (tx) => tx.auditLog.count({ where: { action: 'restaurant.updated', actorId: fx.users.MANAGER.id } }))).toBe(1);
+    expect(await asTenant(fx.tenant.id, (tx) => tx.auditLog.count({ where: { action: 'tenant.updated', actorId: fx.users.MANAGER.id } }))).toBe(1);
   });
 
   it('go-live is 422 until tables, periods and rules exist; auto-populate completes setup', async () => {
-    const fx = await emptyRestaurant();
+    const fx = await emptyTenant();
     const owner = await login(fx.users.OWNER.email);
-    const g = await http().get('/v1/admin/restaurant').set(auth(owner)).expect(200);
+    const g = await http().get('/v1/admin/tenant').set(auth(owner)).expect(200);
     expect(g.body.setup).toEqual({ hasTables: false, hasPeriods: false, hasRules: false });
-    const nope = await http().post('/v1/admin/restaurant/go-live').set(auth(owner)).expect(422);
+    const nope = await http().post('/v1/admin/tenant/go-live').set(auth(owner)).expect(422);
     expect(nope.body.error.details.missing).toEqual(['hasTables', 'hasPeriods', 'hasRules']);
 
     const ap = await http().post('/v1/admin/setup/auto-populate').set(auth(owner)).send({ tableCount: 20, style: 'fine_dining' }).expect(200);
@@ -139,21 +139,21 @@ describe('admin: restaurant setup', () => {
     expect(ap.body.servicePeriods).toHaveLength(14);
     expect(ap.body.rules.turnTimes['3-4']).toBe(120);
 
-    const after = await http().get('/v1/admin/restaurant').set(auth(owner)).expect(200);
+    const after = await http().get('/v1/admin/tenant').set(auth(owner)).expect(200);
     expect(after.body.templateVersion).toBe('v1');
     expect(after.body.setup).toEqual({ hasTables: true, hasPeriods: true, hasRules: true });
-    const live = await http().post('/v1/admin/restaurant/go-live').set(auth(owner)).expect(200);
+    const live = await http().post('/v1/admin/tenant/go-live').set(auth(owner)).expect(200);
     expect(live.body.status).toBe('LIVE');
 
     // Re-running replaces (no future bookings): still N tables, not 2N.
     const again = await http().post('/v1/admin/setup/auto-populate').set(auth(owner)).send({ tableCount: 8 }).expect(200);
     expect(again.body.tables).toHaveLength(8);
     expect(again.body.rules.revision).toBe(2);
-    expect(await asTenant(fx.restaurant.id, (tx) => tx.diningTable.count())).toBe(8);
+    expect(await asTenant(fx.tenant.id, (tx) => tx.diningTable.count())).toBe(8);
   });
 
   it('auto-populate refuses (422) when future active bookings exist; MANAGER cannot run it', async () => {
-    const fx = await createRestaurant();
+    const fx = await createRestaurantTenant();
     const owner = await login(fx.users.OWNER.email);
     const mgr = await login(fx.users.MANAGER.email);
     await http().post('/v1/admin/setup/auto-populate').set(auth(mgr)).send({ tableCount: 10 }).expect(403);
@@ -164,11 +164,11 @@ describe('admin: restaurant setup', () => {
       .expect(201);
     const r = await http().post('/v1/admin/setup/auto-populate').set(auth(owner)).send({ tableCount: 10 }).expect(422);
     expect(r.body.error.details.futureBookings).toBe(1);
-    expect(await asTenant(fx.restaurant.id, (tx) => tx.diningTable.count())).toBe(14);
+    expect(await asTenant(fx.tenant.id, (tx) => tx.diningTable.count())).toBe(14);
   });
 
   it('areas, tables, periods, closures CRUD with validation', async () => {
-    const fx = await emptyRestaurant();
+    const fx = await emptyTenant();
     const mgr = await login(fx.users.MANAGER.email);
     const area = await http().post('/v1/admin/areas').set(auth(mgr)).send({ name: 'Terrace' }).expect(201);
     await http().post('/v1/admin/areas').set(auth(mgr)).send({ name: 'Terrace' }).expect(422);
@@ -208,12 +208,12 @@ describe('admin: restaurant setup', () => {
   });
 
   it('widget: GET snippet, PUT validates and normalises origins (owner only)', async () => {
-    const fx = await createRestaurant();
+    const fx = await createRestaurantTenant();
     const owner = await login(fx.users.OWNER.email);
     const w = await http().get('/v1/admin/widget').set(auth(owner)).expect(200);
-    expect(w.body.publicKey).toBe(fx.restaurant.publicKey);
+    expect(w.body.publicKey).toBe(fx.tenant.publicKey);
     expect(w.body.snippet).toBe(
-      `<div id="tanco-reserve"></div>\n<script src="http://localhost:3000/widget/v1.js" data-tenant="${fx.restaurant.slug}" data-public-key="${fx.restaurant.publicKey}" async></script>`,
+      `<div id="tanco-reserve"></div>\n<script src="http://localhost:3000/widget/v1.js" data-tenant="${fx.tenant.slug}" data-public-key="${fx.tenant.publicKey}" async></script>`,
     );
     const bad1 = await http().put('/v1/admin/widget').set(auth(owner)).send({ allowedOrigins: ['not a url'], accentColor: '#112233' }).expect(400);
     expect(bad1.body.error.code).toBe('VALIDATION_ERROR');
@@ -229,7 +229,7 @@ describe('admin: restaurant setup', () => {
   });
 
   it('integrations status and simulated google connect', async () => {
-    const fx = await createRestaurant();
+    const fx = await createRestaurantTenant();
     const owner = await login(fx.users.OWNER.email);
     const s = await http().get('/v1/admin/integrations').set(auth(owner)).expect(200);
     expect(s.body).toMatchObject({ payment: { mode: 'simulated' }, email: { mode: 'simulated' }, sms: { mode: 'simulated' }, calendar: { mode: 'ics', connected: true } });

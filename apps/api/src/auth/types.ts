@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import type { Restaurant, Role } from '@prisma/client';
+import type { Tenant, Role } from '@prisma/client';
 
 /** The signed-in staff user (attached by AuthGuard). */
 export interface AuthUser {
@@ -8,11 +8,11 @@ export interface AuthUser {
   name: string;
 }
 
-/** The restaurant the request acts on (attached by TenantGuard). Never taken from the body. */
+/** The tenant the request acts on (attached by TenantGuard). Never taken from the body. */
 export interface TenantContext {
-  restaurantId: string;
+  tenantId: string;
   role: Role;
-  restaurant: Restaurant;
+  tenant: Tenant;
 }
 
 export interface AuthedRequest extends Request {
@@ -22,13 +22,13 @@ export interface AuthedRequest extends Request {
 }
 
 export interface MembershipView {
-  restaurantId: string;
-  restaurantName: string;
+  tenantId: string;
+  tenantName: string;
   slug: string;
   role: Role;
 }
 
-/** /v1/auth/me membership (tenant switcher). restaurantName kept for existing clients. */
+/** /v1/auth/me membership (tenant switcher). tenantName kept for existing clients. */
 export interface MembershipDetail extends MembershipView {
   name: string;
   industry: string;

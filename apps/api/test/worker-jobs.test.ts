@@ -2,7 +2,7 @@ import './helpers/env';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 import { PrismaService } from '../src/db/prisma.service';
 import { encrypt } from '../src/common/crypto';
 import { HoldExpiryService } from '../src/worker/hold-expiry.service';
@@ -31,21 +31,21 @@ describe('worker jobs', () => {
     const holds = new HoldExpiryService(prisma);
 
     it('expires past-due holds once, even with two concurrent runs, and frees their tables', async () => {
-      const { restaurant } = await createRestaurant();
+      const { tenant } = await createRestaurantTenant();
       const past = new Date(Date.now() - 60_000);
       const expiredIds: string[] = [];
       for (let i = 0; i < 6; i++) {
-        const { reservation } = await createReservation(restaurant.id, { status: i % 2 ? 'PENDING_PAYMENT' : 'HELD', holdExpiresAt: past, guest: null });
+        const { reservation } = await createReservation(tenant.id, { status: i % 2 ? 'PENDING_PAYMENT' : 'HELD', holdExpiresAt: past, guest: null });
         expiredIds.push(reservation.id);
       }
-      const live = await createReservation(restaurant.id, { status: 'HELD', holdExpiresAt: new Date(Date.now() + 5 * 60_000), guest: null });
-      const confirmed = await createReservation(restaurant.id, { status: 'CONFIRMED', holdExpiresAt: past, guest: null });
+      const live = await createReservation(tenant.id, { status: 'HELD', holdExpiresAt: new Date(Date.now() + 5 * 60_000), guest: null });
+      const confirmed = await createReservation(tenant.id, { status: 'CONFIRMED', holdExpiresAt: past, guest: null });
       // A deposit that was never paid.
-      await asTenant(restaurant.id, (tx) =>
-        tx.payment.create({ data: { restaurantId: restaurant.id, reservationId: expiredIds[1]!, provider: 'simulated', sessionId: 'cs_sim_exp', amountMinor: 6000, currency: 'USD' } }),
+      await asTenant(tenant.id, (tx) =>
+        tx.payment.create({ data: { tenantId: tenant.id, reservationId: expiredIds[1]!, provider: 'simulated', sessionId: 'cs_sim_exp', amountMinor: 6000, currency: 'USD' } }),
       );
       await ownerDb.simCheckoutSession.create({
-        data: { id: 'cs_sim_exp', restaurantId: restaurant.id, amountMinor: 6000, currency: 'USD', description: 'Deposit', successUrl: 'x', cancelUrl: 'y', metadata: {} },
+        data: { id: 'cs_sim_exp', tenantId: tenant.id, amountMinor: 6000, currency: 'USD', description: 'Deposit', successUrl: 'x', cancelUrl: 'y', metadata: {} },
       });
 
       const [a, b] = await Promise.all([holds.run(), holds.run()]);
@@ -72,8 +72,8 @@ describe('worker jobs', () => {
 
   describe('outbox relay', () => {
     it('two concurrent relays process each event exactly once (SKIP LOCKED)', async () => {
-      const { restaurant } = await createRestaurant();
-      for (let i = 0; i < 120; i++) await emitEvent(restaurant.id, 'reservation.status_changed.v1', { reservationId: `r${i}`, version: 1 });
+      const { tenant } = await createRestaurantTenant();
+      for (let i = 0; i < 120; i++) await emitEvent(tenant.id, 'reservation.status_changed.v1', { reservationId: `r${i}`, version: 1 });
       // A slow queue keeps each relay's transaction (and its row locks) open for a while.
       class SlowQueue extends MemoryQueue {
         async send(...args: Parameters<MemoryQueue['send']>) {
@@ -101,9 +101,9 @@ describe('worker jobs', () => {
 
   describe('cleanup-idempotency', () => {
     it('deletes keys older than 24 h only', async () => {
-      const { restaurant } = await createRestaurant();
-      await asTenant(restaurant.id, async (tx) => {
-        const base = { restaurantId: restaurant.id, scope: 'booking', requestHash: 'h', statusCode: 201, responseBody: {} };
+      const { tenant } = await createRestaurantTenant();
+      await asTenant(tenant.id, async (tx) => {
+        const base = { tenantId: tenant.id, scope: 'booking', requestHash: 'h', statusCode: 201, responseBody: {} };
         await tx.idempotencyKey.create({ data: { ...base, key: 'old', createdAt: new Date(Date.now() - 25 * 3600_000) } });
         await tx.idempotencyKey.create({ data: { ...base, key: 'new', createdAt: new Date(Date.now() - 3600_000) } });
       });
@@ -115,15 +115,15 @@ describe('worker jobs', () => {
   describe('calendar sync', () => {
     it('ics mode is a no-op', async () => {
       const sync = new CalendarSyncService(prisma, new IcsCalendarProvider());
-      expect(await sync.sync({ restaurantId: 'x', reservationId: 'y', action: 'push' })).toBe('noop');
+      expect(await sync.sync({ tenantId: 'x', reservationId: 'y', action: 'push' })).toBe('noop');
     });
 
     it('google: push stores a CalendarEventLink, retries never duplicate, update and delete use the link', async () => {
-      const { restaurant } = await createRestaurant();
-      const { reservation } = await createReservation(restaurant.id);
-      await asTenant(restaurant.id, (tx) =>
+      const { tenant } = await createRestaurantTenant();
+      const { reservation } = await createReservation(tenant.id);
+      await asTenant(tenant.id, (tx) =>
         tx.calendarConnection.create({
-          data: { restaurantId: restaurant.id, provider: 'google', calendarId: 'cal@example.com', encryptedToken: encrypt(JSON.stringify({ access_token: 'at', refresh_token: 'rt' })) },
+          data: { tenantId: tenant.id, provider: 'google', calendarId: 'cal@example.com', encryptedToken: encrypt(JSON.stringify({ access_token: 'at', refresh_token: 'rt' })) },
         }),
       );
       const created = new Set<string>();
@@ -141,7 +141,7 @@ describe('worker jobs', () => {
       };
       const factory = vi.fn((_t: object, _on: unknown) => api as any);
       const sync = new CalendarSyncService(prisma, new GoogleCalendarProvider(prisma, factory));
-      const job = { restaurantId: restaurant.id, reservationId: reservation.id, action: 'push' as const };
+      const job = { tenantId: tenant.id, reservationId: reservation.id, action: 'push' as const };
 
       // Two workers race on the same push.
       const out = await Promise.all([sync.sync(job), sync.sync(job)]);
@@ -163,11 +163,11 @@ describe('worker jobs', () => {
     });
 
     it('google without a connection: skipped, nothing stored', async () => {
-      const { restaurant } = await createRestaurant();
-      const { reservation } = await createReservation(restaurant.id);
+      const { tenant } = await createRestaurantTenant();
+      const { reservation } = await createReservation(tenant.id);
       const factory = vi.fn();
       const sync = new CalendarSyncService(prisma, new GoogleCalendarProvider(prisma, factory));
-      expect(await sync.sync({ restaurantId: restaurant.id, reservationId: reservation.id, action: 'push' })).toBe('skipped');
+      expect(await sync.sync({ tenantId: tenant.id, reservationId: reservation.id, action: 'push' })).toBe('skipped');
       expect(factory).not.toHaveBeenCalled();
     });
   });
@@ -199,9 +199,9 @@ describe('worker jobs', () => {
       await mod.init();
       try {
         await mod.get(WorkerRunner).start();
-        const { restaurant } = await createRestaurant();
-        const { reservation, guest } = await createReservation(restaurant.id);
-        await emitEvent(restaurant.id, 'reservation.confirmed.v1', { reservationId: reservation.id, version: reservation.version });
+        const { tenant } = await createRestaurantTenant();
+        const { reservation, guest } = await createReservation(tenant.id);
+        await emitEvent(tenant.id, 'reservation.confirmed.v1', { reservationId: reservation.id, version: reservation.version });
         let msgs: { to: string }[] = [];
         for (let i = 0; i < 60 && !msgs.length; i++) {
           await new Promise((r) => setTimeout(r, 250));

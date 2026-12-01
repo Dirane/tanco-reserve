@@ -1,6 +1,6 @@
-import type { BookingSource, ReservationStatus, RestaurantStatus, Role } from '@tanco/shared';
+import type { BookingSource, ReservationStatus, TenantStatus, Role } from '@tanco/shared';
 
-export type { BookingSource, ReservationStatus, RestaurantStatus, Role };
+export type { BookingSource, ReservationStatus, TenantStatus, Role };
 
 /* ---------- Public (snake_case) ---------- */
 
@@ -12,14 +12,14 @@ export interface OpeningHour {
 }
 
 export interface Catalog {
-  restaurant: {
+  tenant: {
     slug: string;
     name: string;
     description: string | null;
     address: string | null;
     phone: string | null;
     time_zone: string;
-    status: RestaurantStatus;
+    status: TenantStatus;
     accent_color: string | null;
     logo_url: string | null;
     industry?: string;
@@ -101,7 +101,7 @@ export interface PublicBooking {
   can_reschedule: boolean;
   cancel_cutoff_at: string | null;
   deposit: (Money & { status: string }) | null;
-  restaurant: { slug: string; name: string; address: string | null; phone: string | null; time_zone: string };
+  tenant: { slug: string; name: string; address: string | null; phone: string | null; time_zone: string };
 }
 
 export interface ConfirmBookingResponse {
@@ -118,7 +118,7 @@ export interface SimCheckoutSession {
   currency: string;
   description: string;
   status: string;
-  restaurant_name: string;
+  tenant_name: string;
   success_url: string;
   cancel_url: string;
 }
@@ -139,8 +139,8 @@ export interface InboxItem {
 /* ---------- Auth / admin (camelCase) ---------- */
 
 export interface Membership {
-  restaurantId: string;
-  restaurantName: string;
+  tenantId: string;
+  tenantName: string;
   slug: string;
   role: Role;
 }
@@ -161,7 +161,7 @@ export interface LoginResponse {
   platformAdmin?: boolean;
 }
 
-export interface Restaurant {
+export interface Tenant {
   id: string;
   slug: string;
   name: string;
@@ -170,7 +170,7 @@ export interface Restaurant {
   phone: string | null;
   email: string | null;
   timeZone: string;
-  status: RestaurantStatus;
+  status: TenantStatus;
   /** Why Tanco suspended the business; null unless SUSPENDED. */
   suspendedReason?: string | null;
   templateVersion: string | null;

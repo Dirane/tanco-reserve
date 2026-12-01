@@ -1017,7 +1017,7 @@
     },
     "draftBanner": "Your business is in draft and not taking online bookings yet.",
     "draftBannerStaff": "This business is in draft. The owner can make it live from the setup wizard.",
-    "switchRestaurant": "Switch business"
+    "switchTenant": "Switch business"
   },
   "login": {
     "lockedTitle": "Account temporarily locked",

@@ -7,7 +7,7 @@ import type { ReservationStatus, TimelineResponse } from '@/lib/types';
 import { EmptyState, ErrorState, LinkButton, Skeleton, cn } from '@/components/ui';
 import { BookingDrawer } from './BookingDrawer';
 import { DatePager } from './DatePager';
-import { useAdminQuery, useBookings, useRestaurant } from './hooks';
+import { useAdminQuery, useBookings, useTenantQuery } from './hooks';
 import { PageHeader } from './PageHeader';
 import { useDateParam } from './useDateParam';
 import { STATUS_BARS, useStatusLabel } from './universal/status';
@@ -17,10 +17,10 @@ const LABEL_PX = 136;
 const LEGEND: ReservationStatus[] = ['CONFIRMED', 'PENDING_PAYMENT', 'SEATED', 'COMPLETED', 'NO_SHOW', 'CANCELLED'];
 
 export function TimelineView() {
-  const restaurant = useRestaurant();
-  if (restaurant.isPending) return <Skeleton className="h-96" />;
-  if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
-  return <Timeline zone={restaurant.data.timeZone} />;
+  const tenant = useTenantQuery();
+  if (tenant.isPending) return <Skeleton className="h-96" />;
+  if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
+  return <Timeline zone={tenant.data.timeZone} />;
 }
 
 function Timeline({ zone }: { zone: string }) {

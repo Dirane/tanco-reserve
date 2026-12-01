@@ -6,7 +6,7 @@ import { AllocationService } from '../core/allocation.service';
 import { Errors } from '../common/errors';
 import { parse } from '../common/zod';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, Roles, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { applyIndustryTemplate } from './template-setup';
 
@@ -33,23 +33,23 @@ export class OnboardingController {
   @Post('setup/industry')
   @HttpCode(200)
   @Roles('OWNER', 'MANAGER')
-  setup(@Tenant() t: TenantContext, @CurrentUser() user: AuthUser, @Body() body: unknown) {
+  setup(@CurrentTenant() t: TenantContext, @CurrentUser() user: AuthUser, @Body() body: unknown) {
     const { template: key } = parse(industrySetupSchema, body);
     const tpl = industryTemplate(key);
-    const rid = t.restaurantId;
+    const rid = t.tenantId;
     return this.prisma.tenantTx(
       rid,
       async (tx) => {
         // Lock the tenant row so two concurrent setups cannot both pass the "no services" check.
-        await tx.$queryRaw`SELECT id FROM "Restaurant" WHERE id = ${rid} FOR UPDATE`;
-        const r = await tx.restaurant.findUniqueOrThrow({ where: { id: rid } });
+        await tx.$queryRaw`SELECT id FROM "Tenant" WHERE id = ${rid} FOR UPDATE`;
+        const r = await tx.tenant.findUniqueOrThrow({ where: { id: rid } });
         if (r.status !== 'DRAFT') throw Errors.policy('Templates can only be applied before the business goes live', { status: r.status });
-        const existing = await tx.service.count({ where: { restaurantId: rid } });
+        const existing = await tx.service.count({ where: { tenantId: rid } });
         if (existing > 0) throw Errors.policy('This business already has services; edit them instead of applying a template', { services: existing });
 
         if (tpl.tableTemplate) {
-          await tx.restaurant.update({ where: { id: rid }, data: { industry: tpl.industry } });
-          await this.audit.record(tx, rid, actorOf(user), 'setup.industry', 'Restaurant', rid, { industry: r.industry }, { industry: tpl.industry, template: tpl.tableTemplate });
+          await tx.tenant.update({ where: { id: rid }, data: { industry: tpl.industry } });
+          await this.audit.record(tx, rid, actorOf(user), 'setup.industry', 'Tenant', rid, { industry: r.industry }, { industry: tpl.industry, template: tpl.tableTemplate });
           return {
             industry: tpl.industry,
             templateVersion: r.templateVersion,
@@ -64,9 +64,9 @@ export class OnboardingController {
           };
         }
 
-        const rules = await tx.bookingRules.findUnique({ where: { restaurantId: rid }, select: { currency: true } });
-        const result = await applyIndustryTemplate(tx, this.allocations, { restaurantId: rid, timeZone: r.timeZone, currency: rules?.currency ?? 'USD', template: tpl });
-        await this.audit.record(tx, rid, actorOf(user), 'setup.industry', 'Restaurant', rid, { industry: r.industry, templateVersion: r.templateVersion }, {
+        const rules = await tx.bookingRules.findUnique({ where: { tenantId: rid }, select: { currency: true } });
+        const result = await applyIndustryTemplate(tx, this.allocations, { tenantId: rid, timeZone: r.timeZone, currency: rules?.currency ?? 'USD', template: tpl });
+        await this.audit.record(tx, rid, actorOf(user), 'setup.industry', 'Tenant', rid, { industry: r.industry, templateVersion: r.templateVersion }, {
           industry: result.industry,
           templateVersion: result.templateVersion,
           resources: result.resources.length,
@@ -74,7 +74,7 @@ export class OnboardingController {
           sessions: result.sessions,
           rateOverrides: result.rateOverrides,
         });
-        return { ...result, tableTemplate: null, next: 'POST /v1/admin/restaurant/go-live' };
+        return { ...result, tableTemplate: null, next: 'POST /v1/admin/tenant/go-live' };
       },
       { timeout: 60_000 },
     );

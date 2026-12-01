@@ -5,11 +5,11 @@ import type { INestApplication } from '@nestjs/common';
 import { SignJWT } from 'jose';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 
 describe('auth API (simulated mode)', () => {
   let app: INestApplication;
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   const http = () => request(app.getHttpServer());
 
   beforeAll(async () => (app = await bootApp()));
@@ -19,7 +19,7 @@ describe('auth API (simulated mode)', () => {
   });
   beforeEach(async () => {
     await resetDb();
-    fx = await createRestaurant();
+    fx = await createRestaurantTenant();
   });
 
   it('logs in with the right password and returns token, user and memberships', async () => {
@@ -27,7 +27,7 @@ describe('auth API (simulated mode)', () => {
     expect(r.body.accessToken).toMatch(/^ey/);
     expect(r.body.user).toMatchObject({ id: fx.users.MANAGER.id, email: fx.users.MANAGER.email });
     expect(r.body.memberships).toEqual([
-      { restaurantId: fx.restaurant.id, restaurantName: fx.restaurant.name, slug: fx.restaurant.slug, role: 'MANAGER' },
+      { tenantId: fx.tenant.id, tenantName: fx.tenant.name, slug: fx.tenant.slug, role: 'MANAGER' },
     ]);
     const me = await http().get('/v1/auth/me').set('Authorization', `Bearer ${r.body.accessToken}`).expect(200);
     expect(me.body.user.email).toBe(fx.users.MANAGER.email);
@@ -88,23 +88,23 @@ describe('auth API (simulated mode)', () => {
   });
 
   it('admin and /me require a valid bearer token', async () => {
-    const none = await http().get('/v1/admin/restaurant').expect(401);
+    const none = await http().get('/v1/admin/tenant').expect(401);
     expect(none.body.error.code).toBe('UNAUTHENTICATED');
     await http().get('/v1/auth/me').expect(401);
-    await http().get('/v1/admin/restaurant').set('Authorization', 'Bearer garbage').expect(401);
+    await http().get('/v1/admin/tenant').set('Authorization', 'Bearer garbage').expect(401);
     // Signed with another secret.
     const forged = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(fx.users.OWNER.id).setIssuer('tanco-sim').setExpirationTime('1h').sign(new TextEncoder().encode('x'.repeat(40)));
-    await http().get('/v1/admin/restaurant').set('Authorization', `Bearer ${forged}`).expect(401);
+    await http().get('/v1/admin/tenant').set('Authorization', `Bearer ${forged}`).expect(401);
     // Expired.
     const expired = await new SignJWT({}).setProtectedHeader({ alg: 'HS256' }).setSubject(fx.users.OWNER.id).setIssuer('tanco-sim').setExpirationTime(Math.floor(Date.now() / 1000) - 60).sign(new TextEncoder().encode(process.env.JWT_SECRET!));
-    await http().get('/v1/admin/restaurant').set('Authorization', `Bearer ${expired}`).expect(401);
+    await http().get('/v1/admin/tenant').set('Authorization', `Bearer ${expired}`).expect(401);
   });
 
   it('a user without any membership gets 403 on admin routes', async () => {
     const lonely = await ownerDb.user.create({ data: { email: 'lonely@x.test', name: 'Lonely', passwordHash: (await ownerDb.user.findUniqueOrThrow({ where: { id: fx.users.HOST.id } })).passwordHash } });
     const r = await http().post('/v1/auth/login').send({ email: lonely.email, password: 'password123' }).expect(200);
     expect(r.body.memberships).toEqual([]);
-    const f = await http().get('/v1/admin/restaurant').set('Authorization', `Bearer ${r.body.accessToken}`).expect(403);
+    const f = await http().get('/v1/admin/tenant').set('Authorization', `Bearer ${r.body.accessToken}`).expect(403);
     expect(f.body.error.code).toBe('FORBIDDEN');
   });
 });

@@ -4,18 +4,18 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant, localDate, localInstant } from './helpers/fixtures';
+import { createRestaurantTenant, localDate, localInstant } from './helpers/fixtures';
 
 type OwnerTx = Parameters<Parameters<typeof ownerDb.$transaction>[0]>[0];
 const asTenant = <T>(rid: string, fn: (tx: OwnerTx) => Promise<T>) =>
   ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     return fn(tx);
   });
 
 describe('platform: team roles, GDPR export/erase, reports by service', () => {
   let app: INestApplication;
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   let owner: string;
   const http = () => request(app.getHttpServer());
   const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -29,7 +29,7 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
   });
   beforeEach(async () => {
     await resetDb();
-    fx = await createRestaurant();
+    fx = await createRestaurantTenant();
     owner = await login(fx.users.OWNER.email);
   });
 
@@ -59,7 +59,7 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
       expect((await http().delete(`/v1/admin/members/${host.id}`).set(auth(second)).expect(422)).body.error.message).toMatch(/yourself/);
       await http().delete(`/v1/admin/members/${host.id}`).set(auth(owner)).expect(204);
 
-      const audit = await asTenant(fx.restaurant.id, (tx) => tx.auditLog.findMany({ where: { action: 'member.role_changed' }, orderBy: { at: 'asc' } }));
+      const audit = await asTenant(fx.tenant.id, (tx) => tx.auditLog.findMany({ where: { action: 'member.role_changed' }, orderBy: { at: 'asc' } }));
       expect(audit.map((a) => [(a.before as { role: string }).role, (a.after as { role: string }).role])).toEqual([
         ['HOST', 'MANAGER'],
         ['MANAGER', 'OWNER'],
@@ -67,7 +67,7 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
         ['MANAGER', 'OWNER'],
       ]);
       // Cross-tenant member id -> 404.
-      const other = await createRestaurant();
+      const other = await createRestaurantTenant();
       const otherOwner = await login(other.users.OWNER.email);
       await http().patch(`/v1/admin/members/${me.id}`).set(auth(otherOwner)).send({ role: 'HOST' }).expect(404);
       await http().delete(`/v1/admin/members/${me.id}`).set(auth(otherOwner)).expect(404);
@@ -88,7 +88,7 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
       const codes = [a.status, b.status].sort();
       expect(codes[0]).toBe(200);
       expect([403, 422]).toContain(codes[1]);
-      expect((await asTenant(fx.restaurant.id, (tx) => tx.membership.count({ where: { role: 'OWNER' } })))).toBe(1);
+      expect((await asTenant(fx.tenant.id, (tx) => tx.membership.count({ where: { role: 'OWNER' } })))).toBe(1);
     });
   });
 
@@ -99,15 +99,15 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
         .set(auth(owner))
         .send({ start: localInstant(localDate(3), '19:00'), partySize: 2, guest: { name: 'Maria Rossi', email: 'maria@example.com', phone: '+13125550199' }, note: 'Anniversary, nut allergy' })
         .expect(201);
-      const rid = fx.restaurant.id;
+      const rid = fx.tenant.id;
       const guestId = b.body.guest.id as string;
       await asTenant(rid, async (tx) => {
         await tx.reservation.update({ where: { id: b.body.id }, data: { customFields: { vehicle_plate: 'ABC123' } } });
         await tx.guest.update({ where: { id: guestId }, data: { notes: 'Prefers window', tags: ['vip'] } });
-        await tx.payment.create({ data: { restaurantId: rid, reservationId: b.body.id, provider: 'simulated', sessionId: `cs_${b.body.id}`, amountMinor: 4000, currency: 'USD', status: 'SUCCEEDED' } });
-        await tx.notification.create({ data: { restaurantId: rid, reservationId: b.body.id, type: 'confirmation', channel: 'email', version: 1, status: 'SENT' } });
-        await tx.waitlistEntry.create({ data: { restaurantId: rid, date: localDate(5), partySize: 2, name: 'Maria R.', email: 'MARIA@example.com', note: 'Any time', token: 'wl-token-1' } });
-        await tx.waitlistEntry.create({ data: { restaurantId: rid, date: localDate(5), partySize: 3, name: 'Someone else', email: 'other@example.com', token: 'wl-token-2' } });
+        await tx.payment.create({ data: { tenantId: rid, reservationId: b.body.id, provider: 'simulated', sessionId: `cs_${b.body.id}`, amountMinor: 4000, currency: 'USD', status: 'SUCCEEDED' } });
+        await tx.notification.create({ data: { tenantId: rid, reservationId: b.body.id, type: 'confirmation', channel: 'email', version: 1, status: 'SENT' } });
+        await tx.waitlistEntry.create({ data: { tenantId: rid, date: localDate(5), partySize: 2, name: 'Maria R.', email: 'MARIA@example.com', note: 'Any time', token: 'wl-token-1' } });
+        await tx.waitlistEntry.create({ data: { tenantId: rid, date: localDate(5), partySize: 3, name: 'Someone else', email: 'other@example.com', token: 'wl-token-2' } });
       });
       return { guestId, reservationId: b.body.id as string };
     }
@@ -118,13 +118,13 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
       expect(r.headers['content-disposition']).toMatch(/attachment/);
       expect(r.headers['cache-control']).toBe('no-store');
       expect(r.body.guest).toMatchObject({ id: guestId, name: 'Maria Rossi', email: 'maria@example.com', phone: '+13125550199', notes: 'Prefers window', tags: ['vip'] });
-      expect(r.body.business).toMatchObject({ id: fx.restaurant.id, slug: fx.restaurant.slug });
+      expect(r.body.business).toMatchObject({ id: fx.tenant.id, slug: fx.tenant.slug });
       expect(r.body.reservations).toEqual([expect.objectContaining({ id: reservationId, note: 'Anniversary, nut allergy', customFields: { vehicle_plate: 'ABC123' }, status: 'CONFIRMED' })]);
       expect(r.body.payments).toEqual([{ id: expect.any(String), reservationId, amountMinor: 4000, currency: 'USD', status: 'SUCCEEDED', refundedMinor: 0, createdAt: expect.any(String) }]);
       expect(r.body.notifications).toEqual([expect.objectContaining({ reservationId, type: 'confirmation', channel: 'email', status: 'SENT' })]);
       expect(r.body.waitlist).toHaveLength(1);
       expect(r.body.waitlist[0]).toMatchObject({ name: 'Maria R.', note: 'Any time' });
-      const audit = await asTenant(fx.restaurant.id, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'guest.exported' } }));
+      const audit = await asTenant(fx.tenant.id, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'guest.exported' } }));
       expect(audit.after).toEqual({ reservations: 1, payments: 1, notifications: 1, waitlist: 1 });
       await http().get(`/v1/admin/guests/${guestId}/export`).set(auth(await login(fx.users.HOST.email))).expect(403);
     });
@@ -134,7 +134,7 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
       await http().post(`/v1/admin/guests/${guestId}/erase`).set(auth(await login(fx.users.MANAGER.email))).expect(403);
       const e = await http().post(`/v1/admin/guests/${guestId}/erase`).set(auth(owner)).expect(200);
       expect(e.body).toMatchObject({ id: guestId, erased: true, alreadyErased: false, reservations: 1, waitlistEntries: 1 });
-      const after = await asTenant(fx.restaurant.id, async (tx) => ({
+      const after = await asTenant(fx.tenant.id, async (tx) => ({
         guest: await tx.guest.findUniqueOrThrow({ where: { id: guestId } }),
         res: await tx.reservation.findUniqueOrThrow({ where: { id: reservationId } }),
         payments: await tx.payment.findMany(),
@@ -152,7 +152,7 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
 
       const again = await http().post(`/v1/admin/guests/${guestId}/erase`).set(auth(owner)).expect(200);
       expect(again.body).toMatchObject({ erased: true, alreadyErased: true });
-      expect(await asTenant(fx.restaurant.id, (tx) => tx.auditLog.count({ where: { action: 'guest.erased' } }))).toBe(1);
+      expect(await asTenant(fx.tenant.id, (tx) => tx.auditLog.count({ where: { action: 'guest.erased' } }))).toBe(1);
       const ex = await http().get(`/v1/admin/guests/${guestId}/export`).set(auth(owner)).expect(200);
       expect(ex.body.guest).toMatchObject({ name: 'Erased guest', email: null });
       expect(ex.body.waitlist).toEqual([]);
@@ -160,29 +160,29 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
 
     it("another tenant's guest id is 404", async () => {
       const { guestId } = await guestWithHistory();
-      const other = await createRestaurant();
+      const other = await createRestaurantTenant();
       const tok = await login(other.users.OWNER.email);
       await http().get(`/v1/admin/guests/${guestId}/export`).set(auth(tok)).expect(404);
       await http().post(`/v1/admin/guests/${guestId}/erase`).set(auth(tok)).expect(404);
       await http().get('/v1/admin/guests/does-not-exist/export').set(auth(owner)).expect(404);
-      const g = await asTenant(fx.restaurant.id, (tx) => tx.guest.findUniqueOrThrow({ where: { id: guestId } }));
+      const g = await asTenant(fx.tenant.id, (tx) => tx.guest.findUniqueOrThrow({ where: { id: guestId } }));
       expect(g.name).toBe('Maria Rossi');
     });
   });
 
   describe('reports', () => {
     it('adds byService, bySource, cancellationRate, noShowRate and avgLeadTimeHours', async () => {
-      const rid = fx.restaurant.id;
+      const rid = fx.tenant.id;
       const d = localDate(2);
       const svc = await asTenant(rid, (tx) =>
-        tx.service.create({ data: { restaurantId: rid, name: 'Haircut', model: 'TIME_SLOT', durationMinutes: 60, priceMinor: 5000 } }),
+        tx.service.create({ data: { tenantId: rid, name: 'Haircut', model: 'TIME_SLOT', durationMinutes: 60, priceMinor: 5000 } }),
       );
       const mk = (o: { status: 'CONFIRMED' | 'CANCELLED' | 'NO_SHOW' | 'CHECKED_IN' | 'PENDING_APPROVAL'; serviceId?: string; party?: number; source?: 'WIDGET' | 'PHONE'; quote?: object; leadHours: number; time: string }) =>
         asTenant(rid, (tx) => {
           const start = new Date(localInstant(d, o.time));
           return tx.reservation.create({
             data: {
-              restaurantId: rid,
+              tenantId: rid,
               partySize: o.party ?? 1,
               startAt: start,
               endAt: new Date(start.getTime() + 3600_000),

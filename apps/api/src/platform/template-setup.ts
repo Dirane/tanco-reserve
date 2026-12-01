@@ -17,7 +17,7 @@ export interface TemplateSetupResult {
 }
 
 /**
- * Apply an industry template to a tenant inside the caller's transaction (RLS: app.restaurant_id must be set).
+ * Apply an industry template to a tenant inside the caller's transaction (RLS: app.tenant_id must be set).
  * Creates business hours (ServicePeriod "Open"), resources + own hours, services (tenant currency) + links,
  * sessions for the next 28 days (instructor allocated through AllocationService, so the exclusion
  * constraint guards them) and weekend RateOverride rows. Used by POST /v1/admin/setup/industry and the seed.
@@ -25,19 +25,19 @@ export interface TemplateSetupResult {
 export async function applyIndustryTemplate(
   tx: Tx,
   allocations: Pick<AllocationService, 'allocateResources'>,
-  args: { restaurantId: string; timeZone: string; currency: string; template: IndustryTemplate; now?: Date },
+  args: { tenantId: string; timeZone: string; currency: string; template: IndustryTemplate; now?: Date },
 ): Promise<TemplateSetupResult> {
-  const { restaurantId: rid, timeZone: zone, currency, template: t } = args;
+  const { tenantId: rid, timeZone: zone, currency, template: t } = args;
   const now = args.now ?? new Date();
 
-  const periods = t.businessHours.flatMap((h) => h.weekdays.map((weekday) => ({ restaurantId: rid, name: 'Open', weekday, startTime: h.startTime, endTime: h.endTime })));
+  const periods = t.businessHours.flatMap((h) => h.weekdays.map((weekday) => ({ tenantId: rid, name: 'Open', weekday, startTime: h.startTime, endTime: h.endTime })));
   if (periods.length) await tx.servicePeriod.createMany({ data: periods });
 
   const resources = await tx.resource.createManyAndReturn({
     data: t.resources.map((r, i) => {
       const p = createResourceSchema.parse(r.resource);
       return {
-        restaurantId: rid,
+        tenantId: rid,
         type: p.type,
         name: p.name,
         description: p.description ?? null,
@@ -55,7 +55,7 @@ export async function applyIndustryTemplate(
     return id;
   };
   const hours = t.resources.flatMap((r) =>
-    (r.hours ?? []).flatMap((h) => h.weekdays.map((weekday) => ({ restaurantId: rid, resourceId: idOf(r.resource.name), weekday, startTime: h.startTime, endTime: h.endTime }))),
+    (r.hours ?? []).flatMap((h) => h.weekdays.map((weekday) => ({ tenantId: rid, resourceId: idOf(r.resource.name), weekday, startTime: h.startTime, endTime: h.endTime }))),
   );
   if (hours.length) await tx.resourceHours.createMany({ data: hours });
 
@@ -69,7 +69,7 @@ export async function applyIndustryTemplate(
     const p = createServiceSchema.parse(s.service);
     const svc = await tx.service.create({
       data: {
-        restaurantId: rid,
+        tenantId: rid,
         ...p,
         currency,
         description: p.description ?? null,
@@ -85,7 +85,7 @@ export async function applyIndustryTemplate(
 
     if (s.links.length) {
       const r = await tx.serviceResource.createMany({
-        data: s.links.map((l) => ({ restaurantId: rid, serviceId: svc.id, resourceId: idOf(l.resource), role: l.role })),
+        data: s.links.map((l) => ({ tenantId: rid, serviceId: svc.id, resourceId: idOf(l.resource), role: l.role })),
         skipDuplicates: true,
       });
       links += r.count;
@@ -101,7 +101,7 @@ export async function applyIndustryTemplate(
           if (!start.isValid || start.toJSDate() <= now) continue;
           const end = start.plus({ minutes: svc.durationMinutes });
           const session = await tx.session.create({
-            data: { restaurantId: rid, serviceId: svc.id, resourceId: instructor, startAt: start.toJSDate(), endAt: end.toJSDate(), capacity: rule.capacity, seriesId: `tpl-${svc.id}` },
+            data: { tenantId: rid, serviceId: svc.id, resourceId: instructor, startAt: start.toJSDate(), endAt: end.toJSDate(), capacity: rule.capacity, seriesId: `tpl-${svc.id}` },
           });
           if (instructor) await allocations.allocateResources(tx, rid, { sessionId: session.id }, [instructor], start.toJSDate(), end.toJSDate());
           sessions++;
@@ -110,17 +110,17 @@ export async function applyIndustryTemplate(
     }
 
     for (const rule of s.rateRules ?? []) {
-      const rows: { restaurantId: string; serviceId: string; date: string; priceMinor: number }[] = [];
+      const rows: { tenantId: string; serviceId: string; date: string; priceMinor: number }[] = [];
       for (let d = 0; d < TEMPLATE_RATE_DAYS; d++) {
         const day = today.plus({ days: d });
-        if (rule.weekdays.includes(day.weekday)) rows.push({ restaurantId: rid, serviceId: svc.id, date: day.toISODate()!, priceMinor: rule.priceMinor });
+        if (rule.weekdays.includes(day.weekday)) rows.push({ tenantId: rid, serviceId: svc.id, date: day.toISODate()!, priceMinor: rule.priceMinor });
       }
       if (rows.length) rateOverrides += (await tx.rateOverride.createMany({ data: rows, skipDuplicates: true })).count;
     }
   }
 
   const templateVersion = `${t.industry}.${t.version}`;
-  await tx.restaurant.update({ where: { id: rid }, data: { industry: t.industry, templateVersion } });
+  await tx.tenant.update({ where: { id: rid }, data: { industry: t.industry, templateVersion } });
   return {
     industry: t.industry,
     templateVersion,

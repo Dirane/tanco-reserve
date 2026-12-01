@@ -170,13 +170,13 @@ function menuLabel(
 export function QuickLinks({
   catalog,
 }: {
-  catalog: Pick<Catalog, 'restaurant' | 'opening_hours'>;
+  catalog: Pick<Catalog, 'tenant' | 'opening_hours'>;
 }) {
   const t = useTranslations('bookingLinks');
   const { embed, href } = useEmbed();
   const [hoursOpen, setHoursOpen] = useState(false);
   const hoursId = useId();
-  const r = catalog.restaurant;
+  const r = catalog.tenant;
   const find = (
     <Pill href={href(`/${r.slug}/find`)} icon={Search}>
       {t('findBooking')}

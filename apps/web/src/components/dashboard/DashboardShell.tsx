@@ -7,7 +7,7 @@ import { ExternalLink, KeyRound, LogOut, Menu, ShieldOff, Sparkles } from 'lucid
 import { useAuth } from '@/lib/auth';
 import { Logo } from '@/components/Logo';
 import { Badge, Drawer, EmptyState, LinkButton, PageSpinner, cn } from '@/components/ui';
-import { useRestaurant } from './hooks';
+import { useTenantQuery } from './hooks';
 import { industryProgress, restaurantProgress, type SetupFacts } from './setup-progress';
 import { accessFor, hasAccess, navFor, type NavItem } from './nav';
 import { mustChangePassword, useIndustry, useMe } from './universal/hooks';
@@ -72,8 +72,8 @@ function SideNav() {
   const t = useDT('dashboard.nav');
   const { role } = useAuth();
   const pathname = usePathname();
-  const restaurant = useRestaurant();
-  const isDraft = restaurant.data?.status === 'DRAFT';
+  const tenant = useTenantQuery();
+  const isDraft = tenant.data?.status === 'DRAFT';
   const { ready, industry, models } = useIndustry();
 
   const item = (i: NavItem) => {
@@ -129,8 +129,8 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   const { session, membership, role, logout } = useAuth();
   const tu = useDT('dashboard.account');
   const router = useRouter();
-  const restaurant = useRestaurant();
-  const r = restaurant.data;
+  const tenant = useTenantQuery();
+  const r = tenant.data;
   const [userOpen, setUserOpen] = useState(false);
   const { isRestaurant } = useIndustry();
   const progress = r ? (isRestaurant ? restaurantProgress(r) : industryProgress(r as unknown as SetupFacts)) : null;
@@ -142,10 +142,10 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
           <Menu size={22} aria-hidden="true" />
         </button>
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          <TenantSwitcher fallbackName={r?.name ?? membership?.restaurantName} />
+          <TenantSwitcher fallbackName={r?.name ?? membership?.tenantName} />
           {r && (
             <Badge tone={r.status === 'LIVE' ? 'success' : r.status === 'DRAFT' ? 'warning' : 'danger'} dot>
-              {t(`restaurantStatus.${r.status}`)}
+              {t(`tenantStatus.${r.status}`)}
             </Badge>
           )}
           {r?.status === 'LIVE' && (

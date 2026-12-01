@@ -1,11 +1,11 @@
 import { getTranslations } from 'next-intl/server';
-import { RestaurantSettings } from '@/components/dashboard/settings/RestaurantSettings';
+import { TenantSettings } from '@/components/dashboard/settings/TenantSettings';
 
 export async function generateMetadata() {
   const t = await getTranslations('dashboard.nav');
-  return { title: t('restaurant') };
+  return { title: t('business') };
 }
 
 export default function Page() {
-  return <RestaurantSettings />;
+  return <TenantSettings />;
 }

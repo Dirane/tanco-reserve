@@ -3,7 +3,7 @@
 /*
  * Tanco Reserve design tokens.
  * Warm hospitality palette: cream canvas, warm ink, terracotta brand.
- * Restaurant pages override --accent / --accent-ink / --accent-soft at runtime.
+ * Booking pages override --accent / --accent-ink / --accent-soft at runtime.
  */
 :root {
   --canvas: #faf7f2;

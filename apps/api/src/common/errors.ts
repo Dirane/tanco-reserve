@@ -28,7 +28,7 @@ export const Errors = {
     new AppError('INVALID_TRANSITION', 409, `Cannot change status from ${from} to ${to}`, { from, to }),
   idempotencyConflict: () =>
     new AppError('IDEMPOTENCY_CONFLICT', 422, 'Idempotency-Key reused with a different request body'),
-  notLive: () => new AppError('RESTAURANT_NOT_LIVE', 403, 'This business is not taking online bookings yet'),
+  notLive: () => new AppError('TENANT_NOT_LIVE', 403, 'This business is not taking online bookings yet'),
   /** Spec §16: a tenant suspended by the platform (abuse, billing, compliance). Nothing public is served. */
   tenantDisabled: () => new AppError('TENANT_DISABLED', 403, 'This business is not available'),
   badSignature: () => new AppError('WEBHOOK_SIGNATURE_INVALID', 400, 'Invalid webhook signature'),

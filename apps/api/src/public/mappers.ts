@@ -1,4 +1,4 @@
-import type { BookingRules, Guest, Payment, Reservation, Restaurant, Service } from '@prisma/client';
+import type { BookingRules, Guest, Payment, Reservation, Tenant, Service } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { env } from '../config/env';
 
@@ -7,7 +7,7 @@ export const bookingReference = (reservationId: string) => `TR-${reservationId.s
 
 export const manageUrl = (manageToken: string) => `${env().PUBLIC_BOOKING_URL}/manage/${manageToken}`;
 
-/** "Thu 10 Jun 2027, 7:00 PM" in the restaurant zone. */
+/** "Thu 10 Jun 2027, 7:00 PM" in the tenant zone. */
 export const labelLocal = (d: Date, zone: string) => DateTime.fromJSDate(d).setZone(zone).toFormat('ccc d LLL yyyy, h:mm a');
 
 export const cancelCutoffAt = (startAt: Date, cutoffMinutes: number) => new Date(startAt.getTime() - cutoffMinutes * 60_000);
@@ -33,12 +33,12 @@ export interface PublicBookingExtras {
 /** PublicBooking (docs/api-contract.md). snake_case, no internal ids. */
 export function toPublicBooking(
   r: ReservationWithRelations,
-  restaurant: Pick<Restaurant, 'slug' | 'name' | 'address' | 'phone' | 'timeZone'>,
+  tenant: Pick<Tenant, 'slug' | 'name' | 'address' | 'phone' | 'timeZone'>,
   rules: Pick<BookingRules, 'cancelCutoffMinutes'> | null,
   now = new Date(),
   extras: PublicBookingExtras = {},
 ) {
-  const zone = restaurant.timeZone;
+  const zone = tenant.timeZone;
   const local = DateTime.fromJSDate(r.startAt).setZone(zone);
   const cutoff = extras.service?.cancelCutoffMinutes ?? rules?.cancelCutoffMinutes ?? 0;
   const s = selfService(r, cutoff, now);
@@ -59,11 +59,11 @@ export function toPublicBooking(
     can_reschedule: s.canReschedule,
     cancel_cutoff_at: cancelCutoffAt(r.startAt, cutoff).toISOString(),
     deposit: payment ? { amount_minor: payment.amountMinor, currency: payment.currency, status: payment.status } : null,
-    restaurant: {
-      slug: restaurant.slug,
-      name: restaurant.name,
-      address: restaurant.address,
-      phone: restaurant.phone,
+    tenant: {
+      slug: tenant.slug,
+      name: tenant.name,
+      address: tenant.address,
+      phone: tenant.phone,
       time_zone: zone,
     },
     model: r.model,

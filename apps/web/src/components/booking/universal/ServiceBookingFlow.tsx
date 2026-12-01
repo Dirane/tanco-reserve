@@ -64,9 +64,9 @@ function Flow({ catalog, service }: { catalog: UniversalCatalog; service: Public
   const labels = useServiceLabels();
   const queryClient = useQueryClient();
   const { href, embed } = useEmbed();
-  const slug = catalog.restaurant.slug;
-  const zone = catalog.restaurant.time_zone;
-  const live = catalog.restaurant.status === 'LIVE';
+  const slug = catalog.tenant.slug;
+  const zone = catalog.tenant.time_zone;
+  const live = catalog.tenant.status === 'LIVE';
   const [selection, setSelection] = useState<Selection | null>(null);
   const [hold, setHold] = useState<ServiceHold | null>(null);
   const [holding, setHolding] = useState(false);
@@ -199,7 +199,7 @@ function Flow({ catalog, service }: { catalog: UniversalCatalog; service: Public
       </div>
 
       {!live ? (
-        <NotLiveCard phone={catalog.restaurant.phone} />
+        <NotLiveCard phone={catalog.tenant.phone} />
       ) : (
         <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8">
           <div className="flex min-w-0 flex-col gap-6 pb-6">

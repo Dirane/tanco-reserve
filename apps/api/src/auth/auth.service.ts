@@ -39,7 +39,7 @@ export interface ResolvedUser extends AuthUser {
 
 /**
  * Login, MFA and "who am I". Uses prisma.system (BYPASSRLS) because the user is not yet
- * scoped to a restaurant and the Membership table is protected by RLS.
+ * scoped to a tenant and the Membership table is protected by RLS.
  */
 @Injectable()
 export class AuthService {
@@ -141,23 +141,23 @@ export class AuthService {
     const base = slugify(input.businessName);
     for (let attempt = 0; attempt < 6; attempt++) {
       const slug = attempt === 0 ? base : attempt < 4 ? `${base}-${attempt + 1}` : `${base}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`;
-      if (await db.restaurant.findUnique({ where: { slug }, select: { id: true } })) continue;
+      if (await db.tenant.findUnique({ where: { slug }, select: { id: true } })) continue;
       try {
         const user = await db.$transaction(async (tx) => {
           const u = await tx.user.create({ data: { email: input.email, name: input.ownerName, passwordHash, mfaEnabled: true } });
-          const r = await tx.restaurant.create({
+          const r = await tx.tenant.create({
             data: { slug, name: input.businessName, timeZone: input.timeZone, industry: input.industry, status: 'DRAFT', email: input.email, publicKey: `pk_${randomToken(18)}` },
           });
-          await tx.membership.create({ data: { restaurantId: r.id, userId: u.id, role: 'OWNER' } });
+          await tx.membership.create({ data: { tenantId: r.id, userId: u.id, role: 'OWNER' } });
           const rules = restaurantTemplateV1.rules;
-          await tx.bookingRules.create({ data: { restaurantId: r.id, currency: input.currency, turnTimes: rules.turnTimes } });
+          await tx.bookingRules.create({ data: { tenantId: r.id, currency: input.currency, turnTimes: rules.turnTimes } });
           await tx.auditLog.create({
             data: {
-              restaurantId: r.id,
+              tenantId: r.id,
               actorType: 'USER',
               actorId: u.id,
               action: 'tenant.signed_up',
-              entity: 'Restaurant',
+              entity: 'Tenant',
               entityId: r.id,
               before: Prisma.JsonNull,
               after: { slug, industry: input.industry, timeZone: input.timeZone, currency: input.currency, status: 'DRAFT' },
@@ -204,10 +204,10 @@ export class AuthService {
       // Revoke every token issued before this second; the caller gets a fresh session below.
       const tokensValidAfter = new Date(Math.floor(Date.now() / 1000) * 1000);
       await tx.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: false, failedLogins: 0, lockedUntil: null, tokensValidAfter } });
-      const ms = await tx.membership.findMany({ where: { userId }, select: { restaurantId: true } });
+      const ms = await tx.membership.findMany({ where: { userId }, select: { tenantId: true } });
       if (ms.length)
         await tx.auditLog.createMany({
-          data: ms.map((m) => ({ restaurantId: m.restaurantId, actorType: 'USER', actorId: userId, action: 'user.password_changed', entity: 'User', entityId: userId, before: Prisma.JsonNull, after: Prisma.JsonNull })),
+          data: ms.map((m) => ({ tenantId: m.tenantId, actorType: 'USER', actorId: userId, action: 'user.password_changed', entity: 'User', entityId: userId, before: Prisma.JsonNull, after: Prisma.JsonNull })),
         });
     });
     return this.session({ ...user, mustChangePassword: false });
@@ -240,27 +240,27 @@ export class AuthService {
   async memberships(userId: string): Promise<MembershipView[]> {
     const rows = await this.prisma.system.membership.findMany({
       where: { userId },
-      include: { restaurant: { select: { name: true, slug: true } } },
+      include: { tenant: { select: { name: true, slug: true } } },
       orderBy: { createdAt: 'asc' },
     });
-    return rows.map((m) => ({ restaurantId: m.restaurantId, restaurantName: m.restaurant.name, slug: m.restaurant.slug, role: m.role }));
+    return rows.map((m) => ({ tenantId: m.tenantId, tenantName: m.tenant.name, slug: m.tenant.slug, role: m.role }));
   }
 
   /** Tenant switcher data for /v1/auth/me (adds name, industry and status). */
   async membershipDetails(userId: string): Promise<MembershipDetail[]> {
     const rows = await this.prisma.system.membership.findMany({
       where: { userId },
-      include: { restaurant: { select: { name: true, slug: true, industry: true, status: true } } },
+      include: { tenant: { select: { name: true, slug: true, industry: true, status: true } } },
       orderBy: { createdAt: 'asc' },
     });
     return rows.map((m) => ({
-      restaurantId: m.restaurantId,
-      restaurantName: m.restaurant.name,
-      name: m.restaurant.name,
-      slug: m.restaurant.slug,
+      tenantId: m.tenantId,
+      tenantName: m.tenant.name,
+      name: m.tenant.name,
+      slug: m.tenant.slug,
       role: m.role,
-      industry: m.restaurant.industry,
-      status: m.restaurant.status,
+      industry: m.tenant.industry,
+      status: m.tenant.status,
     }));
   }
 

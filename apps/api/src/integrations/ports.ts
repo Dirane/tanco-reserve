@@ -10,7 +10,7 @@ export const SMS_PROVIDER = Symbol('SMS_PROVIDER');
 export const CALENDAR_PROVIDER = Symbol('CALENDAR_PROVIDER');
 
 export interface CheckoutRequest {
-  restaurantId: string;
+  tenantId: string;
   reservationId: string;
   paymentId: string;
   amountMinor: number;
@@ -46,7 +46,7 @@ export interface PaymentProvider {
 }
 
 export interface EmailMessage {
-  restaurantId?: string | null;
+  tenantId?: string | null;
   to: string;
   subject: string;
   html: string;
@@ -61,7 +61,7 @@ export interface EmailSender {
 }
 
 export interface SmsMessage {
-  restaurantId?: string | null;
+  tenantId?: string | null;
   to: string;
   body: string;
 }
@@ -90,8 +90,8 @@ export interface CalendarProvider {
   readonly name: 'ics' | 'google';
   /** Always available: an RFC 5545 .ics file (free, no account needed). */
   toIcs(ev: CalendarEvent): string;
-  pushEvent(restaurantId: string, ev: CalendarEvent): Promise<{ externalEventId: string } | null>;
-  updateEvent(restaurantId: string, externalEventId: string, ev: CalendarEvent): Promise<void>;
-  deleteEvent(restaurantId: string, externalEventId: string): Promise<void>;
-  listBusy(restaurantId: string, from: Date, to: Date): Promise<{ start: Date; end: Date }[]>;
+  pushEvent(tenantId: string, ev: CalendarEvent): Promise<{ externalEventId: string } | null>;
+  updateEvent(tenantId: string, externalEventId: string, ev: CalendarEvent): Promise<void>;
+  deleteEvent(tenantId: string, externalEventId: string): Promise<void>;
+  listBusy(tenantId: string, from: Date, to: Date): Promise<{ start: Date; end: Date }[]>;
 }

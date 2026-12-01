@@ -32,15 +32,15 @@ describe('SDK contract', () => {
 
   async function salon() {
     const t = await createTenant({ slug: 'sdk-salon' });
-    const alex = await addResource(t.restaurant.id, { name: 'Alex' });
-    const cut = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Cut', durationMinutes: 30, priceMinor: 4000, currency: 'USD' }, [{ resourceId: alex.id, role: 'provider' }]);
-    const color = await addService(t.restaurant.id, 'TIME_SLOT', { name: 'Colour', durationMinutes: 60, priceMinor: 10000, currency: 'USD', paymentMode: 'DEPOSIT', depositPercent: 20 }, [{ resourceId: alex.id, role: 'provider' }]);
+    const alex = await addResource(t.tenant.id, { name: 'Alex' });
+    const cut = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Cut', durationMinutes: 30, priceMinor: 4000, currency: 'USD' }, [{ resourceId: alex.id, role: 'provider' }]);
+    const color = await addService(t.tenant.id, 'TIME_SLOT', { name: 'Colour', durationMinutes: 60, priceMinor: 10000, currency: 'USD', paymentMode: 'DEPOSIT', depositPercent: 20 }, [{ resourceId: alex.id, role: 'provider' }]);
     return { ...t, alex, cut, color };
   }
 
   it('public flow: catalog → availability → idempotent hold → confirm (201 / 202) → manage → cancel', async () => {
     const s = await salon();
-    const tanco = new TancoClient({ baseUrl, publicKey: s.restaurant.publicKey });
+    const tanco = new TancoClient({ baseUrl, publicKey: s.tenant.publicKey });
     const catalog = await tanco.public.catalog(s.slug);
     expect(catalog.services.map((x) => x.name).sort()).toEqual(['Colour', 'Cut']);
     expect(catalog.services.find((x) => x.name === 'Cut')!.staff).toEqual([{ id: s.alex.id, name: 'Alex' }]);
@@ -79,7 +79,7 @@ describe('SDK contract', () => {
     expect(isTancoError(invalid, 'VALIDATION_ERROR')).toBe(true);
     expect(Object.keys(invalid.fieldErrors())).toContain('start');
 
-    await sys.restaurant.update({ where: { id: s.restaurant.id }, data: { status: 'SUSPENDED' } });
+    await sys.tenant.update({ where: { id: s.tenant.id }, data: { status: 'SUSPENDED' } });
     const disabled = await tanco.public.catalog(s.slug).catch((e) => e);
     expect(isTancoError(disabled, 'TENANT_DISABLED')).toBe(true);
     expect(disabled.status).toBe(403);
@@ -119,7 +119,7 @@ describe('SDK contract', () => {
   it('webhooks: what the API signs, the SDK verifies; event lists match', () => {
     const secret = 'whsec_contract';
     const body = JSON.stringify(
-      webhookBody({ id: 'evt_1', type: 'reservation.confirmed.v1', restaurantId: 'r1', payload: { reservationId: 'abcdef123456', status: 'CONFIRMED' }, createdAt: new Date('2027-01-10T12:01:00Z') }),
+      webhookBody({ id: 'evt_1', type: 'reservation.confirmed.v1', tenantId: 'r1', payload: { reservationId: 'abcdef123456', status: 'CONFIRMED' }, createdAt: new Date('2027-01-10T12:01:00Z') }),
     );
     const ts = Math.floor(Date.now() / 1000);
     const headers = { [SIGNATURE_HEADER]: signatureHeaderValue(secret, ts, body), [TIMESTAMP_HEADER]: String(ts), [EVENT_ID_HEADER]: 'evt_1' };

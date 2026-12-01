@@ -79,7 +79,7 @@ export async function workerTestModule() {
 /** Run fn as the owner with the tenant set (RLS is forced even for the owner). */
 export async function asTenant<T>(rid: string, fn: (tx: Prisma.TransactionClient) => Promise<T>) {
   return ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     return fn(tx);
   });
 }
@@ -102,7 +102,7 @@ export async function createReservation(
     const guest = g
       ? await tx.guest.create({
           data: {
-            restaurantId: rid,
+            tenantId: rid,
             name: g.name ?? 'Ana Diner',
             email: g.email === undefined ? `ana-${randomBytes(3).toString('hex')}@example.com` : g.email,
             phone: g.phone === undefined ? '+13125550100' : g.phone,
@@ -112,7 +112,7 @@ export async function createReservation(
       : null;
     const r = await tx.reservation.create({
       data: {
-        restaurantId: rid,
+        tenantId: rid,
         guestId: guest?.id,
         partySize: 4,
         startAt,
@@ -126,10 +126,10 @@ export async function createReservation(
     });
     if (opts.allocate !== false) {
       const [{ n }] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM "TableAllocation"`;
-      const tables = await tx.diningTable.findMany({ where: { restaurantId: rid }, orderBy: { name: 'asc' } });
+      const tables = await tx.diningTable.findMany({ where: { tenantId: rid }, orderBy: { name: 'asc' } });
       const t = tables[n % tables.length]!;
       await tx.$executeRaw`
-        INSERT INTO "TableAllocation" ("id","restaurantId","reservationId","tableId","period","active")
+        INSERT INTO "TableAllocation" ("id","tenantId","reservationId","tableId","period","active")
         VALUES (gen_random_uuid()::text, ${rid}, ${r.id}, ${t.id}, tstzrange(${startAt}::timestamptz, ${endAt}::timestamptz, '[)'), true)`;
     }
     return { reservation: r, guest };
@@ -137,7 +137,7 @@ export async function createReservation(
 }
 
 export async function emitEvent(rid: string, type: string, payload: Record<string, unknown>) {
-  return asTenant(rid, (tx) => tx.outboxEvent.create({ data: { restaurantId: rid, type, payload: payload as Prisma.InputJsonValue } }));
+  return asTenant(rid, (tx) => tx.outboxEvent.create({ data: { tenantId: rid, type, payload: payload as Prisma.InputJsonValue } }));
 }
 
 /** BYPASSRLS connection (tanco_worker) for assertions across tenants. */

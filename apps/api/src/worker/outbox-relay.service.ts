@@ -29,14 +29,14 @@ export class OutboxRelayService {
     return this.prisma.system.$transaction(
       async (tx) => {
         const rows = await tx.$queryRaw<(OutboxEventJob & { createdAt: Date })[]>`
-          SELECT id, "restaurantId", type, payload, "createdAt" FROM "OutboxEvent"
+          SELECT id, "tenantId", type, payload, "createdAt" FROM "OutboxEvent"
            WHERE "processedAt" IS NULL
            ORDER BY "createdAt"
            LIMIT ${batch}
            FOR UPDATE SKIP LOCKED`;
         if (!rows.length) return 0;
         for (const ev of rows) {
-          await this.queue.send(QUEUES.HANDLE_EVENT, { id: ev.id, restaurantId: ev.restaurantId, type: ev.type, payload: ev.payload }, { id: jobId('event', ev.id) });
+          await this.queue.send(QUEUES.HANDLE_EVENT, { id: ev.id, tenantId: ev.tenantId, type: ev.type, payload: ev.payload }, { id: jobId('event', ev.id) });
           for (const d of await this.webhooks.fanOut(tx, ev)) await this.webhooks.enqueue(d);
         }
         await tx.outboxEvent.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { processedAt: new Date() } });

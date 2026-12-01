@@ -45,7 +45,7 @@ interface Layout {
   details?: [string, string | null | undefined][];
   cta?: { label: string; url: string };
   paragraphs?: string[];
-  audience?: 'guest' | 'restaurant';
+  audience?: 'guest' | 'tenant';
 }
 
 const isTable = (c: NotificationContext) => (c.model ?? 'TABLE_PARTY') === 'TABLE_PARTY';
@@ -118,7 +118,7 @@ const whenOf = (c: NotificationContext) => (c.model === 'NIGHTLY_STAY' && c.chec
 
 function html(l: Layout): string {
   const { ctx } = l;
-  const { bg, fg } = accentColors(ctx.restaurant.accent_color);
+  const { bg, fg } = accentColors(ctx.tenant.accent_color);
   const font = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
   const rows = (l.details ?? [])
     .filter(([, v]) => v)
@@ -131,7 +131,7 @@ function html(l: Layout): string {
     ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 8px;"><tr><td style="border-radius:8px;background:${bg};"><a href="${escapeHtml(l.cta.url)}" style="display:inline-block;padding:12px 22px;font-family:${font};font-size:16px;font-weight:600;color:${fg};text-decoration:none;border-radius:8px;">${escapeHtml(l.cta.label)}</a></td></tr></table><p style="margin:0 0 16px;font-size:13px;color:#6b7280;">Or open this link: <a href="${escapeHtml(l.cta.url)}" style="color:#1f2937;word-break:break-all;">${escapeHtml(l.cta.url)}</a></p>`
     : '';
   const paras = (l.paragraphs ?? []).map((p) => `<p style="margin:0 0 14px;font-size:15px;line-height:1.55;color:#374151;">${escapeHtml(p)}</p>`).join('');
-  const contact = [ctx.restaurant.phone ? `Call ${ctx.restaurant.phone}` : null, ctx.restaurant.address].filter(Boolean).join(' · ');
+  const contact = [ctx.tenant.phone ? `Call ${ctx.tenant.phone}` : null, ctx.tenant.address].filter(Boolean).join(' · ');
   return `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(l.heading)}</title></head>
@@ -139,14 +139,14 @@ function html(l: Layout): string {
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(l.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f3f4f6;"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:${font};">
-<tr><td style="background:${bg};color:${fg};padding:20px 28px;font-size:18px;font-weight:700;">${escapeHtml(ctx.restaurant.name)}</td></tr>
+<tr><td style="background:${bg};color:${fg};padding:20px 28px;font-size:18px;font-weight:700;">${escapeHtml(ctx.tenant.name)}</td></tr>
 <tr><td style="padding:28px;">
 <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#111827;">${escapeHtml(l.heading)}</h1>
 <p style="margin:0 0 18px;font-size:15px;line-height:1.55;color:#374151;">${escapeHtml(l.intro)}</p>
 ${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-top:1px solid #e5e7eb;border-bottom:1px solid #e5e7eb;margin:0 0 8px;">${rows}</table>` : ''}
 ${cta}${paras}
 </td></tr>
-<tr><td style="padding:18px 28px;background:#f9fafb;font-size:13px;line-height:1.5;color:#6b7280;">${escapeHtml(ctx.restaurant.name)}${contact ? `<br>${escapeHtml(contact)}` : ''}<br>Sent by Tanco Reserve on behalf of ${isTable(ctx) ? 'the restaurant' : 'the business'}.</td></tr>
+<tr><td style="padding:18px 28px;background:#f9fafb;font-size:13px;line-height:1.5;color:#6b7280;">${escapeHtml(ctx.tenant.name)}${contact ? `<br>${escapeHtml(contact)}` : ''}<br>Sent by Tanco Reserve on behalf of ${isTable(ctx) ? 'the restaurant' : 'the business'}.</td></tr>
 </table></td></tr></table>
 </body></html>`;
 }
@@ -156,9 +156,9 @@ function text(l: Layout): string {
   for (const [k, v] of l.details ?? []) if (v) lines.push(`${k}: ${v}`);
   if (l.cta) lines.push('', `${l.cta.label}: ${l.cta.url}`);
   if (l.paragraphs?.length) lines.push('', ...l.paragraphs);
-  lines.push('', '--', l.ctx.restaurant.name);
-  if (l.ctx.restaurant.phone) lines.push(l.ctx.restaurant.phone);
-  if (l.ctx.restaurant.address) lines.push(l.ctx.restaurant.address);
+  lines.push('', '--', l.ctx.tenant.name);
+  if (l.ctx.tenant.phone) lines.push(l.ctx.tenant.phone);
+  if (l.ctx.tenant.address) lines.push(l.ctx.tenant.address);
   return lines.join('\n');
 }
 
@@ -169,13 +169,13 @@ function render(subject: string, l: Layout): RenderedEmail {
 const when = (c: NotificationContext) => `${c.local_date_short} at ${c.local_time_label}`;
 
 export function renderEmail(type: NotificationType, c: NotificationContext): RenderedEmail {
-  const name = c.restaurant.name;
+  const name = c.tenant.name;
   const t = isTable(c);
   const manage = { label: 'View or change your booking', url: c.manage_url };
-  const callUs = c.restaurant.phone
-    ? `Questions? Call ${name} on ${c.restaurant.phone}.`
+  const callUs = c.tenant.phone
+    ? `Questions? Call ${name} on ${c.tenant.phone}.`
     : t
-      ? `Questions? Reply to the restaurant directly.`
+      ? `Questions? Reply to the business directly.`
       : `Questions? Reply to ${name} directly.`;
   const w = whenOf(c);
   switch (type) {
@@ -226,10 +226,10 @@ export function renderEmail(type: NotificationType, c: NotificationContext): Ren
           callUs,
         ].filter(Boolean),
       });
-    case 'cancelled_restaurant':
+    case 'cancelled_by_tenant':
       return render(`Cancellation: ${c.guest_name}, ${t ? `${c.party_size} guests` : c.what}, ${w}`, {
         ctx: c,
-        audience: 'restaurant',
+        audience: 'tenant',
         preheader: `${c.guest_name} cancelled ${c.reference}.`,
         heading: 'A booking was cancelled',
         intro: t
@@ -335,19 +335,19 @@ export function renderSms(type: NotificationType, c: NotificationContext): strin
   switch (type) {
     case 'confirmed':
       return t
-        ? `${c.restaurant.name}: you're booked for ${c.party_size} on ${when(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`
-        : `${c.restaurant.name}: you're booked: ${c.what}, ${whenOf(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
+        ? `${c.tenant.name}: you're booked for ${c.party_size} on ${when(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`
+        : `${c.tenant.name}: you're booked: ${c.what}, ${whenOf(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
     case 'approved':
-      return `${c.restaurant.name}: your request is approved: ${c.what}, ${whenOf(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
+      return `${c.tenant.name}: your request is approved: ${c.what}, ${whenOf(c)}. Ref ${c.reference}. Manage: ${c.manage_url} Reply STOP to opt out.`;
     case 'reminder_24h':
       return t
-        ? `Reminder from ${c.restaurant.name}: table for ${c.party_size} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`
-        : `Reminder from ${c.restaurant.name}: ${c.what} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`;
+        ? `Reminder from ${c.tenant.name}: table for ${c.party_size} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`
+        : `Reminder from ${c.tenant.name}: ${c.what} tomorrow at ${c.local_time_label}. Change or cancel: ${c.manage_url} Reply STOP to opt out.`;
     case 'session_cancelled':
-      return `${c.restaurant.name}: sorry, ${c.what} on ${whenOf(c)} is cancelled. Ref ${c.reference}.${c.amount ? ` ${c.amount.formatted} will be refunded.` : ''} Reply STOP to opt out.`;
+      return `${c.tenant.name}: sorry, ${c.what} on ${whenOf(c)} is cancelled. Ref ${c.reference}.${c.amount ? ` ${c.amount.formatted} will be refunded.` : ''} Reply STOP to opt out.`;
     case 'waitlist_offer':
       return c.claim_url
-        ? `${c.restaurant.name}: a spot opened up (${c.what}, ${whenOf(c)}). Claim it${c.offer_expires_label ? ` by ${c.offer_expires_label}` : ''}: ${c.claim_url} Reply STOP to opt out.`
+        ? `${c.tenant.name}: a spot opened up (${c.what}, ${whenOf(c)}). Claim it${c.offer_expires_label ? ` by ${c.offer_expires_label}` : ''}: ${c.claim_url} Reply STOP to opt out.`
         : null;
     default:
       return null;

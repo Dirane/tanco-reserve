@@ -16,7 +16,7 @@ import { EmbedOriginCache, setEmbedOriginCache } from './platform/origin-cache';
 /** JSON / form bodies above this are refused with 413 (bookings and admin payloads are a few KB). */
 export const BODY_LIMIT = '100kb';
 
-const CORS_HEADERS = ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Tanco-Public-Key', 'X-Restaurant-Id', 'X-Request-Id'];
+const CORS_HEADERS = ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Tanco-Public-Key', 'X-Tenant-Id', 'X-Request-Id'];
 
 /**
  * Dynamic CORS (spec §10, §13 "Public widget -> API: CORS/origin validation"):

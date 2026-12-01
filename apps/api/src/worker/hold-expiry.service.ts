@@ -9,7 +9,7 @@ import { PaymentsService } from '../payments/payments.service';
 
 export interface ExpiredHold {
   id: string;
-  restaurantId: string;
+  tenantId: string;
   version: number;
   old_status: string;
 }
@@ -50,14 +50,14 @@ export class HoldExpiryService {
   async run(now = new Date(), limit = 1000): Promise<ExpiredHold[]> {
     const candidates = await this.prisma.system.reservation.findMany({
       where: due(now),
-      select: { id: true, restaurantId: true },
+      select: { id: true, tenantId: true },
       orderBy: { createdAt: 'asc' },
       take: limit,
     });
     const out: ExpiredHold[] = [];
     for (const c of candidates) {
       try {
-        const r = await this.prisma.tenantTx(c.restaurantId, (tx) => this.expireOne(tx, c.id, now));
+        const r = await this.prisma.tenantTx(c.tenantId, (tx) => this.expireOne(tx, c.id, now));
         if (r) out.push(r);
       } catch (e) {
         this.log.error(`expiring ${c.id} failed: ${String((e as Error)?.message ?? e)}`);
@@ -86,6 +86,6 @@ export class HoldExpiryService {
     }
     if (from === 'PENDING_APPROVAL' && this.payments) await this.payments.refundIfPaid(tx, id, 'approval request expired');
     await tx.waitlistEntry.updateMany({ where: { offerReservationId: id, status: 'OFFERED' }, data: { status: 'EXPIRED' } });
-    return { id, restaurantId: res.restaurantId, version: after.version, old_status: from };
+    return { id, tenantId: res.tenantId, version: after.version, old_status: from };
   }
 }

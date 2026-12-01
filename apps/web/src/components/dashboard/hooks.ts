@@ -2,11 +2,11 @@
 import { useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query';
 import { apiFetch, type RequestOptions } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import type { AdminBooking, BookingsResponse, Restaurant } from '@/lib/types';
+import type { AdminBooking, BookingsResponse, Tenant } from '@/lib/types';
 
 type Query = RequestOptions['query'];
 
-/** Admin GET scoped to the active restaurant: key = ['admin', restaurantId, ...key]. */
+/** Admin GET scoped to the active tenant: key = ['admin', tenantId, ...key]. */
 export function useAdminQuery<T>(
   key: readonly unknown[],
   path: string,
@@ -14,7 +14,7 @@ export function useAdminQuery<T>(
   options?: Omit<UseQueryOptions<T, Error, T, readonly unknown[]>, 'queryKey' | 'queryFn'>,
 ) {
   const { session } = useAuth();
-  const rid = session?.restaurantId ?? null;
+  const rid = session?.tenantId ?? null;
   return useQuery<T, Error, T, readonly unknown[]>({
     queryKey: ['admin', rid, ...key, query ?? null],
     queryFn: ({ signal }) => apiFetch<T>(path, { query, signal }),
@@ -23,14 +23,14 @@ export function useAdminQuery<T>(
   });
 }
 
-/** Admin write; invalidates every admin query of the active restaurant (or only `invalidate` keys). */
+/** Admin write; invalidates every admin query of the active tenant (or only `invalidate` keys). */
 export function useAdminMutation<TVars, TRes = unknown>(
   fn: (vars: TVars) => { path: string } & RequestOptions,
   opts: { invalidate?: readonly unknown[][]; onSuccess?: (res: TRes, vars: TVars) => void } = {},
 ) {
   const qc = useQueryClient();
   const { session } = useAuth();
-  const rid = session?.restaurantId ?? null;
+  const rid = session?.tenantId ?? null;
   return useMutation<TRes, Error, TVars>({
     mutationFn: (vars) => {
       const { path, ...rest } = fn(vars);
@@ -44,8 +44,8 @@ export function useAdminMutation<TVars, TRes = unknown>(
   });
 }
 
-export function useRestaurant() {
-  return useAdminQuery<Restaurant>(['restaurant'], '/v1/admin/restaurant', undefined, { staleTime: 30_000 });
+export function useTenantQuery() {
+  return useAdminQuery<Tenant>(['tenant'], '/v1/admin/tenant', undefined, { staleTime: 30_000 });
 }
 
 export function useBookings(date: string, opts: { live?: boolean } = {}) {

@@ -6,7 +6,7 @@ import { fetchCatalogForMetadata, titleFromSlug } from '@/components/booking/uni
 export async function generateMetadata({ params }: PageProps<'/[slug]'>): Promise<Metadata> {
   const { slug } = await params;
   const catalog = await fetchCatalogForMetadata(slug);
-  const name = catalog?.restaurant.name ?? titleFromSlug(slug);
+  const name = catalog?.tenant?.name ?? titleFromSlug(slug);
   const services = !!catalog?.booking_model && catalog.booking_model !== 'TABLE_PARTY';
   return { title: services ? `Book online with ${name}` : `Book a table at ${name}` };
 }

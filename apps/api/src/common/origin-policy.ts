@@ -1,4 +1,4 @@
-import type { Restaurant } from '@prisma/client';
+import type { Tenant } from '@prisma/client';
 import { env } from '../config/env';
 import { Errors } from './errors';
 
@@ -18,12 +18,12 @@ export function firstPartyOrigins(): string[] {
   });
 }
 
-export function isOriginAllowed(r: Pick<Restaurant, 'allowedOrigins'>, origin: string | undefined | null): boolean {
+export function isOriginAllowed(r: Pick<Tenant, 'allowedOrigins'>, origin: string | undefined | null): boolean {
   if (!origin || origin === 'null') return !origin; // literal "null" (sandboxed/file) origins are refused
   if (firstPartyOrigins().includes(origin)) return true;
   return r.allowedOrigins.includes(origin);
 }
 
-export function assertOriginAllowed(r: Pick<Restaurant, 'allowedOrigins'>, origin: string | undefined | null) {
+export function assertOriginAllowed(r: Pick<Tenant, 'allowedOrigins'>, origin: string | undefined | null) {
   if (!isOriginAllowed(r, origin)) throw Errors.originNotAllowed();
 }

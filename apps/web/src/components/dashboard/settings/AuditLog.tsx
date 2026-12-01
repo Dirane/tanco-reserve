@@ -5,13 +5,13 @@ import { ChevronDown, ScrollText } from 'lucide-react';
 import type { AuditEntry } from '@/lib/types';
 import { formatDateTime } from '@/lib/format';
 import { Card, EmptyState, ErrorState, Select, Skeleton } from '@/components/ui';
-import { useAdminQuery, useRestaurant } from '../hooks';
+import { useAdminQuery, useTenantQuery } from '../hooks';
 
 export function AuditLog() {
   const t = useTranslations('dashboard.settings.audit');
   const [limit, setLimit] = useState(50);
   const [open, setOpen] = useState<string | null>(null);
-  const zone = useRestaurant().data?.timeZone ?? 'UTC';
+  const zone = useTenantQuery().data?.timeZone ?? 'UTC';
   const q = useAdminQuery<{ items: AuditEntry[] }>(['audit'], '/v1/admin/audit', { limit });
 
   return (

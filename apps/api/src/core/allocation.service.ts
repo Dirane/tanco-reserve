@@ -9,10 +9,10 @@ import { Errors } from '../common/errors';
  */
 @Injectable()
 export class AllocationService {
-  async allocate(tx: Tx, restaurantId: string, reservationId: string, tableId: string, start: Date, end: Date) {
+  async allocate(tx: Tx, tenantId: string, reservationId: string, tableId: string, start: Date, end: Date) {
     await tx.$executeRaw`
-      INSERT INTO "TableAllocation" ("id","restaurantId","reservationId","tableId","period","active")
-      VALUES (gen_random_uuid()::text, ${restaurantId}, ${reservationId}, ${tableId},
+      INSERT INTO "TableAllocation" ("id","tenantId","reservationId","tableId","period","active")
+      VALUES (gen_random_uuid()::text, ${tenantId}, ${reservationId}, ${tableId},
               tstzrange(${start}::timestamptz, ${end}::timestamptz, '[)'), true)`;
   }
 
@@ -27,7 +27,7 @@ export class AllocationService {
   /** Occupy resources for a reservation or a session over [start, end) (buffers already applied). */
   async allocateResources(
     tx: Tx,
-    restaurantId: string,
+    tenantId: string,
     owner: { reservationId: string } | { sessionId: string },
     resourceIds: string[],
     start: Date,
@@ -37,8 +37,8 @@ export class AllocationService {
     const sessionId = 'sessionId' in owner ? owner.sessionId : null;
     for (const resourceId of resourceIds) {
       await tx.$executeRaw`
-        INSERT INTO "ResourceAllocation" ("id","restaurantId","reservationId","sessionId","resourceId","period","active")
-        VALUES (gen_random_uuid()::text, ${restaurantId}, ${reservationId}, ${sessionId}, ${resourceId},
+        INSERT INTO "ResourceAllocation" ("id","tenantId","reservationId","sessionId","resourceId","period","active")
+        VALUES (gen_random_uuid()::text, ${tenantId}, ${reservationId}, ${sessionId}, ${resourceId},
                 tstzrange(${start}::timestamptz, ${end}::timestamptz, '[)'), true)`;
     }
   }

@@ -74,7 +74,7 @@ describe('ICS (RFC 5545)', () => {
     version: 3,
     guestName: 'Ana, "the" diner; VIP',
     manageUrl: 'http://localhost:3000/manage/tok',
-    restaurant: { name: 'Bella Trattoria', address: '1 Main St, Chicago, IL', phone: '+1 312 555 0142', timeZone: 'America/Chicago' },
+    tenant: { name: 'Bella Trattoria', address: '1 Main St, Chicago, IL', phone: '+1 312 555 0142', timeZone: 'America/Chicago' },
   });
   const ics = new IcsCalendarProvider().toIcs(ev);
 
@@ -117,7 +117,7 @@ describe('ICS (RFC 5545)', () => {
 
 describe('Google Calendar adapter (mocked SDK)', () => {
   const tokens = { access_token: 'at', refresh_token: 'rt', expiry_date: 1 };
-  const conn = { restaurantId: 'r1', provider: 'google', status: 'CONNECTED', calendarId: 'primary', encryptedToken: encrypt(JSON.stringify(tokens)) };
+  const conn = { tenantId: 'r1', provider: 'google', status: 'CONNECTED', calendarId: 'primary', encryptedToken: encrypt(JSON.stringify(tokens)) };
   const update = vi.fn(async () => ({}));
   const fakePrisma = { system: { calendarConnection: { findUnique: vi.fn(async () => conn), update } } } as unknown as PrismaService;
 
@@ -180,7 +180,7 @@ describe('notification templates', () => {
     party_size: 2, start: new Date(), end: new Date(), local_date: '2027-06-10', local_date_label: 'Thursday 10 June 2027',
     local_date_short: 'Thu 10 Jun', local_time: '19:00', local_time_label: '7:00 PM', timezone: 'America/Chicago',
     location: '1 Main St', note: null, cancel_reason: null, manage_url: 'http://localhost:3000/manage/tok', ics_url: 'x',
-    restaurant: { id: 'x', name: 'Bella & Co', phone: '+1 312', email: 'r@b.co', accent_color: '#FDE68A', logo_url: null, address: '1 Main St', time_zone: 'America/Chicago' },
+    tenant: { id: 'x', name: 'Bella & Co', phone: '+1 312', email: 'r@b.co', accent_color: '#FDE68A', logo_url: null, address: '1 Main St', time_zone: 'America/Chicago' },
   };
 
   it('escapes variables and keeps accessible contrast on the accent colour', () => {
@@ -197,7 +197,7 @@ describe('notification templates', () => {
   });
 
   it('renders every email type with subject, html and text', () => {
-    for (const t of ['confirmed', 'pending_payment', 'rescheduled', 'cancelled', 'cancelled_restaurant', 'reminder_24h', 'payment_receipt', 'refund'] as const) {
+    for (const t of ['confirmed', 'pending_payment', 'rescheduled', 'cancelled', 'cancelled_by_tenant', 'reminder_24h', 'payment_receipt', 'refund'] as const) {
       const m = renderEmail(t, { ...ctx, amount: { minor: 6000, currency: 'USD', formatted: '$60.00' }, checkout_url: 'http://pay' });
       expect(m.subject.length).toBeGreaterThan(5);
       expect(m.html).toContain('<!doctype html>');

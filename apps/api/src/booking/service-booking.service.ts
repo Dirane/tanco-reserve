@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { BookingSource, Guest, Payment, Prisma, Reservation, Restaurant } from '@prisma/client';
+import type { BookingSource, Guest, Payment, Prisma, Reservation, Tenant } from '@prisma/client';
 import {
   APPROVAL_HOURS,
   HOLD_MINUTES,
@@ -74,8 +74,8 @@ export class ServiceBookingService {
   ) {}
 
   /** Drop cached service availability for a tenant (any booking change). */
-  invalidate(restaurantId: string) {
-    this.cache.invalidate(restaurantId);
+  invalidate(tenantId: string) {
+    this.cache.invalidate(tenantId);
   }
 
   /* ---------------- holds ---------------- */
@@ -92,7 +92,7 @@ export class ServiceBookingService {
     };
   }
 
-  async createHold(r: Restaurant, input: CreateServiceHoldInput, source: BookingSource) {
+  async createHold(r: Tenant, input: CreateServiceHoldInput, source: BookingSource) {
     const req = ServiceBookingService.requestOf(input);
     const place = (tx: Tx) => this.inventory.bookableService(tx, input.service_id).then((s) => this.inventory.place(tx, r, s, req).then((p) => ({ s, p })));
     const { reservation, service } = await withExclusionRetry(
@@ -134,8 +134,8 @@ export class ServiceBookingService {
     };
   }
 
-  /** GET /v1/public/booking-holds/{token}: summary of a live hold (restaurant or service), e.g. for the waitlist claim page. */
-  async holdSummary(r: Restaurant, token: string) {
+  /** GET /v1/public/booking-holds/{token}: summary of a live hold (tenant or service), e.g. for the waitlist claim page. */
+  async holdSummary(r: Tenant, token: string) {
     return this.prisma.tenantTx(r.id, async (tx) => {
       const res = await tx.reservation.findUnique({ where: { holdToken: token } });
       if (!res) throw Errors.notFound('Hold');
@@ -146,13 +146,13 @@ export class ServiceBookingService {
         label_local: labelLocal(res.startAt, r.timeZone),
         time_zone: r.timeZone,
         waitlist_offer: offer !== null,
-        restaurant: { slug: r.slug, name: r.name, time_zone: r.timeZone },
+        tenant: { slug: r.slug, name: r.name, time_zone: r.timeZone },
       };
       if (res.serviceId) {
         const service = await tx.service.findUniqueOrThrow({ where: { id: res.serviceId } });
         return { ...this.holdView(res, service), ...common, hold_token: token };
       }
-      const rules = await tx.bookingRules.findUnique({ where: { restaurantId: r.id } });
+      const rules = await tx.bookingRules.findUnique({ where: { tenantId: r.id } });
       const deposit = rules ? depositFor(rules, res.partySize) : null;
       return {
         hold_id: bookingReference(res.id),
@@ -236,18 +236,18 @@ export class ServiceBookingService {
     return res;
   }
 
-  async publicView(tx: Tx, r: Restaurant, res: BookingRow) {
+  async publicView(tx: Tx, r: Tenant, res: BookingRow) {
     const service = await tx.service.findUnique({ where: { id: res.serviceId! } });
     return toPublicBooking(res, r, null, new Date(), { service, resources: await this.resourcesFor(tx, res) });
   }
 
-  loadBooking(r: Restaurant, manageToken: string) {
+  loadBooking(r: Tenant, manageToken: string) {
     return this.prisma.tenantTx(r.id, async (tx) => this.publicView(tx, r, await this.findByManageToken(tx, manageToken)));
   }
 
   /* ---------------- manage by token ---------------- */
 
-  async reschedule(r: Restaurant, manageToken: string, input: ServiceMoveInput) {
+  async reschedule(r: Tenant, manageToken: string, input: ServiceMoveInput) {
     await withExclusionRetry(
       () =>
         this.prisma.tenantTx(r.id, async (tx) => {
@@ -266,7 +266,7 @@ export class ServiceBookingService {
     return this.loadBooking(r, manageToken);
   }
 
-  async cancel(r: Restaurant, manageToken: string, reason?: string) {
+  async cancel(r: Tenant, manageToken: string, reason?: string) {
     await this.prisma.tenantTx(r.id, async (tx) => {
       const res = await this.findByManageToken(tx, manageToken);
       if (res.status === 'CANCELLED') return; // idempotent
@@ -281,7 +281,7 @@ export class ServiceBookingService {
     return this.loadBooking(r, manageToken);
   }
 
-  async ics(r: Restaurant, manageToken: string) {
+  async ics(r: Tenant, manageToken: string) {
     return this.prisma.tenantTx(r.id, async (tx) => {
       const res = await this.findByManageToken(tx, manageToken);
       const service = await tx.service.findUnique({ where: { id: res.serviceId! } });
@@ -289,7 +289,7 @@ export class ServiceBookingService {
       const staffName = resources.find((x) => x.type === 'STAFF')?.name ?? null;
       const ref = bookingReference(res.id);
       const url = manageUrl(res.manageToken);
-      const summary = bookingSummary({ model: res.model, serviceName: service?.name, staffName, partySize: res.partySize, restaurantName: r.name });
+      const summary = bookingSummary({ model: res.model, serviceName: service?.name, staffName, partySize: res.partySize, tenantName: r.name });
       const status = res.status === 'CANCELLED' || res.status === 'REJECTED' || res.status === 'EXPIRED' ? 'CANCELLED' : ['CONFIRMED', 'CHECKED_IN', 'COMPLETED'].includes(res.status) ? 'CONFIRMED' : 'TENTATIVE';
       return {
         filename: `${ref}.ics`,
@@ -316,7 +316,7 @@ export class ServiceBookingService {
    * ones inserted. Any conflict (engine or exclusion constraint) rolls the whole tx back, so the
    * original booking stays exactly as it was.
    */
-  async moveTo(tx: Tx, r: Restaurant, res: BookingRow, service: LoadedService, input: ServiceMoveInput, actor: Actor, staff: boolean) {
+  async moveTo(tx: Tx, r: Tenant, res: BookingRow, service: LoadedService, input: ServiceMoveInput, actor: Actor, staff: boolean) {
     const quantity = input.quantity ?? res.partySize;
     const req: ServiceRequest = {
       quantity,
@@ -352,7 +352,7 @@ export class ServiceBookingService {
   }
 
   /** Prefer the booking's current staff member when moving an appointment; fall back to anyone free. */
-  private async placeKeepingStaff(tx: Tx, r: Restaurant, res: Reservation, service: LoadedService, req: ServiceRequest, staff: boolean): Promise<Placement> {
+  private async placeKeepingStaff(tx: Tx, r: Tenant, res: Reservation, service: LoadedService, req: ServiceRequest, staff: boolean): Promise<Placement> {
     const opts = { staff, excludeReservationId: res.id };
     if (req.resourceId || service.model !== 'TIME_SLOT') return this.inventory.place(tx, r, service, req, opts);
     const current = await this.allocations.resourcesOf(tx, res.id);
@@ -370,7 +370,7 @@ export class ServiceBookingService {
   /* ---------------- staff ---------------- */
 
   /** Staff-entered booking (phone, walk-in): skips notice, booking window and hours, never conflicts. Returns the id. */
-  async adminCreate(r: Restaurant, input: AdminServiceBookingInput, actor: Actor): Promise<string> {
+  async adminCreate(r: Tenant, input: AdminServiceBookingInput, actor: Actor): Promise<string> {
     const id = await withExclusionRetry(
       () =>
         this.prisma.tenantTx(r.id, async (tx) => {
@@ -399,7 +399,7 @@ export class ServiceBookingService {
   }
 
   /** Staff move / edit of a service booking (staff rules: no notice, window or hours, conflicts still enforced). */
-  async adminMove(r: Restaurant, id: string, input: ServiceMoveInput, actor: Actor) {
+  async adminMove(r: Tenant, id: string, input: ServiceMoveInput, actor: Actor) {
     await withExclusionRetry(
       () =>
         this.prisma.tenantTx(r.id, async (tx) => {

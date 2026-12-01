@@ -49,7 +49,7 @@ export type NavKey =
   | 'waitlist'
   | 'reports'
   | 'setup'
-  | 'restaurant'
+  | 'business'
   | 'business'
   | 'tables'
   | 'hours'
@@ -85,7 +85,7 @@ const DEVELOPERS: NavItem = { href: '/dashboard/settings/developers', key: 'deve
 
 export const NAV_SETTINGS: NavItem[] = [
   { href: '/dashboard/setup', key: 'setup', icon: Sparkles, access: 'owner' },
-  { href: '/dashboard/settings/restaurant', key: 'restaurant', icon: Store, access: 'manager' },
+  { href: '/dashboard/settings/business', key: 'business', icon: Store, access: 'manager' },
   { href: '/dashboard/settings/tables', key: 'tables', icon: Blocks, access: 'manager' },
   { href: '/dashboard/settings/hours', key: 'hours', icon: Clock3, access: 'manager' },
   { href: '/dashboard/settings/rules', key: 'rules', icon: SlidersHorizontal, access: 'manager' },
@@ -117,7 +117,7 @@ const SERVICE_MAIN: (NavItem & { needs?: 'CAPACITY_SESSION' | 'NIGHTLY_STAY' })[
 
 const SERVICE_SETTINGS: NavItem[] = [
   { href: '/dashboard/setup', key: 'setup', icon: Sparkles, access: 'owner' },
-  { href: '/dashboard/settings/restaurant', key: 'business', icon: Store, access: 'manager' },
+  { href: '/dashboard/settings/business', key: 'business', icon: Store, access: 'manager' },
   { href: '/dashboard/settings/hours', key: 'openingHours', icon: Clock3, access: 'manager' },
   { href: '/dashboard/settings/widget', key: 'widget', icon: Code2, access: 'owner' },
   { href: '/dashboard/settings/team', key: 'team', icon: Users, access: 'owner' },
@@ -141,9 +141,9 @@ export interface NavInput {
 
 /** Navigation for a tenant: restaurants keep the Phase 1 menu; service businesses get the universal one. */
 export function navFor({ industry, models, role }: NavInput): { main: NavItem[]; settings: NavItem[]; dev: NavItem[] } {
-  const restaurant = isRestaurantIndustry(industry);
-  const main = restaurant ? NAV_MAIN : SERVICE_MAIN.filter((i) => !i.needs || models.includes(i.needs)).map((i) => ({ href: i.href, key: i.key, icon: i.icon, access: i.access }));
-  const settings = restaurant ? NAV_SETTINGS : SERVICE_SETTINGS;
+  const isRestaurant = isRestaurantIndustry(industry);
+  const main = isRestaurant ? NAV_MAIN : SERVICE_MAIN.filter((i) => !i.needs || models.includes(i.needs)).map((i) => ({ href: i.href, key: i.key, icon: i.icon, access: i.access }));
+  const settings = isRestaurant ? NAV_SETTINGS : SERVICE_SETTINGS;
   return {
     main: main.filter((i) => hasAccess(role, i.access)),
     settings: settings.filter((i) => hasAccess(role, i.access)),

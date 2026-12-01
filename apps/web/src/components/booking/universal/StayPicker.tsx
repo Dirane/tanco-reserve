@@ -39,7 +39,7 @@ export function StayPicker({
 }) {
   const t = usePublicT('svc.stay');
   const labels = useServiceLabels();
-  const zone = catalog.restaurant.time_zone;
+  const zone = catalog.tenant.time_zone;
   const today = todayIn(zone);
   const lastDay = plusDays(today, service.max_days_ahead);
   const maxQty = Math.max(1, service.max_quantity);
@@ -50,18 +50,18 @@ export function StayPicker({
   const [quantity, setQuantity] = useState(() => clamp(initial?.quantity ?? 1, 1, maxQty));
 
   const win = calendarWindow(month, today, plusDays(lastDay, service.max_nights));
-  const cal = useStayCalendar({ tenant: catalog.restaurant.slug, serviceId: service.id, from: win.from, days: win.days, enabled: catalog.restaurant.status === 'LIVE' });
+  const cal = useStayCalendar({ tenant: catalog.tenant.slug, serviceId: service.id, from: win.from, days: win.days, enabled: catalog.tenant.status === 'LIVE' });
   const queryClient = useQueryClient();
   // Every calendar window fetched so far (from the query cache), so ranges spanning months can be checked.
   const known = useMemo(() => {
     const map = new Map<string, StayCalendarDay>();
-    const cached = queryClient.getQueriesData<StayCalendarResponse>({ queryKey: ['stay-calendar', catalog.restaurant.slug, service.id] });
+    const cached = queryClient.getQueriesData<StayCalendarResponse>({ queryKey: ['stay-calendar', catalog.tenant.slug, service.id] });
     for (const [, data] of cached) for (const d of data?.days ?? []) map.set(d.date, d);
     for (const d of cal.data?.days ?? []) map.set(d.date, d);
     return map;
-  }, [queryClient, catalog.restaurant.slug, service.id, cal.data]);
+  }, [queryClient, catalog.tenant.slug, service.id, cal.data]);
 
-  const stay = useStayQuote({ tenant: catalog.restaurant.slug, serviceId: service.id, checkIn: range.checkIn, checkOut: range.checkOut, quantity });
+  const stay = useStayQuote({ tenant: catalog.tenant.slug, serviceId: service.id, checkIn: range.checkIn, checkOut: range.checkOut, quantity });
   const nights = range.checkIn && range.checkOut ? daysBetween(range.checkIn, range.checkOut) : 0;
 
   const pickingDeparture = !!range.checkIn && !range.checkOut;

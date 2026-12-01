@@ -20,17 +20,17 @@ export class PrismaService implements OnModuleDestroy {
   }
 
   /**
-   * Run fn in one transaction scoped to a restaurant. Every query inside sees only that
-   * restaurant's rows, because RLS policies compare against app.restaurant_id.
+   * Run fn in one transaction scoped to a tenant. Every query inside sees only that
+   * tenant's rows, because RLS policies compare against app.tenant_id.
    */
   async tenantTx<T>(
-    restaurantId: string,
+    tenantId: string,
     fn: (tx: Tx) => Promise<T>,
     opts: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number } = {},
   ): Promise<T> {
     return this.app.$transaction(
       async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${restaurantId}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
         return fn(tx);
       },
       { timeout: opts.timeout ?? 15_000, maxWait: 10_000, isolationLevel: opts.isolationLevel },

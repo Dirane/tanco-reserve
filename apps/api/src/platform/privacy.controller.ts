@@ -5,7 +5,7 @@ import { PrismaService, type Tx } from '../db/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { Errors } from '../common/errors';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, Roles, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 
 export const ERASED_NAME = 'Erased guest';
@@ -15,7 +15,7 @@ function waitlistWhere(rid: string, g: Pick<Guest, 'email' | 'phone'>): Prisma.W
   const or: Prisma.WaitlistEntryWhereInput[] = [];
   if (g.email) or.push({ email: { equals: g.email, mode: 'insensitive' } });
   if (g.phone) or.push({ phone: g.phone });
-  return or.length ? { restaurantId: rid, OR: or } : null;
+  return or.length ? { tenantId: rid, OR: or } : null;
 }
 
 const reference = (id: string) => `TR-${id.slice(-6).toUpperCase()}`;
@@ -23,7 +23,7 @@ const reference = (id: string) => `TR-${id.slice(-6).toUpperCase()}`;
 /**
  * Data-subject rights (GDPR art. 15 / 17, spec §13). Export = everything held about one guest of this tenant.
  * Erase = anonymise PII in place, keep financial and audit rows (legal retention), idempotent.
- * Another tenant's guest id is 404 (RLS + explicit restaurantId filter).
+ * Another tenant's guest id is 404 (RLS + explicit tenantId filter).
  */
 @Controller('v1/admin/guests')
 @UseGuards(AuthGuard, TenantGuard, RolesGuard)
@@ -34,30 +34,30 @@ export class PrivacyController {
   ) {}
 
   private async guest(tx: Tx, rid: string, id: string) {
-    const g = await tx.guest.findFirst({ where: { id, restaurantId: rid } });
+    const g = await tx.guest.findFirst({ where: { id, tenantId: rid } });
     if (!g) throw Errors.notFound('Guest');
     return g;
   }
 
   @Get(':id/export')
   @Roles('OWNER', 'MANAGER')
-  exportGuest(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
-    const rid = t.restaurantId;
+  exportGuest(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Res({ passthrough: true }) res: Response) {
+    const rid = t.tenantId;
     return this.prisma.tenantTx(rid, async (tx) => {
       const g = await this.guest(tx, rid, id);
       const reservations = await tx.reservation.findMany({
-        where: { restaurantId: rid, guestId: id },
+        where: { tenantId: rid, guestId: id },
         include: { service: { select: { name: true } }, payments: true },
         orderBy: { startAt: 'asc' },
       });
       const ids = reservations.map((r) => r.id);
-      const notifications = ids.length ? await tx.notification.findMany({ where: { restaurantId: rid, reservationId: { in: ids } }, orderBy: { createdAt: 'asc' } }) : [];
+      const notifications = ids.length ? await tx.notification.findMany({ where: { tenantId: rid, reservationId: { in: ids } }, orderBy: { createdAt: 'asc' } }) : [];
       const ww = waitlistWhere(rid, g);
       const waitlist = ww ? await tx.waitlistEntry.findMany({ where: ww, orderBy: { createdAt: 'asc' } }) : [];
 
       const out = {
         exportedAt: new Date().toISOString(),
-        business: { id: t.restaurant.id, name: t.restaurant.name, slug: t.restaurant.slug },
+        business: { id: t.tenant.id, name: t.tenant.name, slug: t.tenant.slug },
         guest: {
           id: g.id,
           name: g.name,
@@ -130,18 +130,18 @@ export class PrivacyController {
   @Post(':id/erase')
   @HttpCode(200)
   @Roles('OWNER')
-  erase(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
-    const rid = t.restaurantId;
+  erase(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const rid = t.tenantId;
     return this.prisma.tenantTx(rid, async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Guest" WHERE id = ${id} AND "restaurantId" = ${rid} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM "Guest" WHERE id = ${id} AND "tenantId" = ${rid} FOR UPDATE`;
       const g = await this.guest(tx, rid, id);
-      const done = await tx.auditLog.findFirst({ where: { restaurantId: rid, action: 'guest.erased', entityId: id }, orderBy: { at: 'asc' } });
+      const done = await tx.auditLog.findFirst({ where: { tenantId: rid, action: 'guest.erased', entityId: id }, orderBy: { at: 'asc' } });
       if (done && g.name === ERASED_NAME && !g.email && !g.phone) return { id, erased: true, alreadyErased: true, erasedAt: done.at.toISOString() };
 
       const ww = waitlistWhere(rid, g);
       const waitlist = ww ? await tx.waitlistEntry.updateMany({ where: ww, data: { name: ERASED_NAME, email: null, phone: null, note: null } }) : { count: 0 };
       const reservations = await tx.reservation.updateMany({
-        where: { restaurantId: rid, guestId: id },
+        where: { tenantId: rid, guestId: id },
         data: { customFields: Prisma.DbNull, note: null },
       });
       await tx.guest.update({

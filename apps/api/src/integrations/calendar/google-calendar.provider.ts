@@ -46,8 +46,8 @@ export function googleEventId(uid: string): string {
 
 /**
  * Live calendar option (CALENDAR_MODE=google, free tier of the Google Calendar API). Each
- * restaurant connects its own Google account (OAuth); the token is stored encrypted in
- * CalendarConnection. Restaurants without a connection fall back to .ics only (no-op sync).
+ * tenant connects its own Google account (OAuth); the token is stored encrypted in
+ * CalendarConnection. Tenants without a connection fall back to .ics only (no-op sync).
  */
 export class GoogleCalendarProvider implements CalendarProvider {
   readonly name = 'google' as const;
@@ -62,13 +62,13 @@ export class GoogleCalendarProvider implements CalendarProvider {
     return buildIcs(ev);
   }
 
-  private async client(restaurantId: string): Promise<{ api: CalendarApi; calendarId: string } | null> {
-    const conn = await this.prisma.system.calendarConnection.findUnique({ where: { restaurantId } });
+  private async client(tenantId: string): Promise<{ api: CalendarApi; calendarId: string } | null> {
+    const conn = await this.prisma.system.calendarConnection.findUnique({ where: { tenantId } });
     if (!conn || conn.provider !== 'google' || conn.status !== 'CONNECTED' || !conn.encryptedToken) return null;
     const tokens = JSON.parse(decrypt(conn.encryptedToken)) as GoogleTokens;
     const api = this.clientFactory(tokens, (t) => {
       this.prisma.system.calendarConnection
-        .update({ where: { restaurantId }, data: { encryptedToken: encrypt(JSON.stringify(t)) } })
+        .update({ where: { tenantId }, data: { encryptedToken: encrypt(JSON.stringify(t)) } })
         .catch((e) => this.log.warn(`could not store refreshed token: ${String(e)}`));
     });
     return { api, calendarId: conn.calendarId ?? 'primary' };
@@ -86,38 +86,38 @@ export class GoogleCalendarProvider implements CalendarProvider {
     };
   }
 
-  private async touch(restaurantId: string) {
-    await this.prisma.system.calendarConnection.update({ where: { restaurantId }, data: { lastSyncAt: new Date() } });
+  private async touch(tenantId: string) {
+    await this.prisma.system.calendarConnection.update({ where: { tenantId }, data: { lastSyncAt: new Date() } });
   }
 
-  async pushEvent(restaurantId: string, ev: CalendarEvent) {
-    const c = await this.client(restaurantId);
+  async pushEvent(tenantId: string, ev: CalendarEvent) {
+    const c = await this.client(tenantId);
     if (!c) return null;
     const id = googleEventId(ev.uid);
     try {
       const res = await c.api.events.insert({ calendarId: c.calendarId, requestBody: { ...this.body(ev), id } });
-      await this.touch(restaurantId);
+      await this.touch(tenantId);
       return { externalEventId: res.data.id ?? id };
     } catch (e) {
       // Already created by an earlier attempt: make it match and reuse it.
       if ((e as { code?: number }).code === 409) {
         await c.api.events.update({ calendarId: c.calendarId, eventId: id, requestBody: this.body(ev) });
-        await this.touch(restaurantId);
+        await this.touch(tenantId);
         return { externalEventId: id };
       }
       throw e;
     }
   }
 
-  async updateEvent(restaurantId: string, externalEventId: string, ev: CalendarEvent) {
-    const c = await this.client(restaurantId);
+  async updateEvent(tenantId: string, externalEventId: string, ev: CalendarEvent) {
+    const c = await this.client(tenantId);
     if (!c) return;
     await c.api.events.update({ calendarId: c.calendarId, eventId: externalEventId, requestBody: this.body(ev) });
-    await this.touch(restaurantId);
+    await this.touch(tenantId);
   }
 
-  async deleteEvent(restaurantId: string, externalEventId: string) {
-    const c = await this.client(restaurantId);
+  async deleteEvent(tenantId: string, externalEventId: string) {
+    const c = await this.client(tenantId);
     if (!c) return;
     try {
       await c.api.events.delete({ calendarId: c.calendarId, eventId: externalEventId });
@@ -125,11 +125,11 @@ export class GoogleCalendarProvider implements CalendarProvider {
       const code = (e as { code?: number }).code;
       if (code !== 404 && code !== 410) throw e; // already gone: fine
     }
-    await this.touch(restaurantId);
+    await this.touch(tenantId);
   }
 
-  async listBusy(restaurantId: string, from: Date, to: Date) {
-    const c = await this.client(restaurantId);
+  async listBusy(tenantId: string, from: Date, to: Date) {
+    const c = await this.client(tenantId);
     if (!c) return [];
     const res = await c.api.freebusy.query({
       requestBody: { timeMin: from.toISOString(), timeMax: to.toISOString(), items: [{ id: c.calendarId }] },

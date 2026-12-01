@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Restaurant, WaitlistEntry, WaitlistStatus } from '@prisma/client';
+import type { Tenant, WaitlistEntry, WaitlistStatus } from '@prisma/client';
 import { DateTime } from 'luxon';
 import type { WaitlistJoinInput } from '@tanco/shared';
 import { env } from '../config/env';
@@ -33,7 +33,7 @@ export class WaitlistService {
     return ahead + 1;
   }
 
-  async join(r: Restaurant, input: WaitlistJoinInput) {
+  async join(r: Tenant, input: WaitlistJoinInput) {
     const today = DateTime.now().setZone(r.timeZone).toISODate()!;
     if (input.date < today) throw Errors.validation([{ path: 'date', message: 'Date is in the past' }]);
     return this.prisma.tenantTx(r.id, async (tx) => {
@@ -50,13 +50,13 @@ export class WaitlistService {
         if (!service || !service.active || !service.onlineBookable) throw Errors.notFound('Service');
         if (input.party_size > service.maxQuantity) throw Errors.policy('That quantity cannot be booked online', { reason: 'QUANTITY_TOO_LARGE' });
       } else {
-        const rules = await tx.bookingRules.findUnique({ where: { restaurantId: r.id } });
+        const rules = await tx.bookingRules.findUnique({ where: { tenantId: r.id } });
         if (!rules) throw Errors.validation([{ path: 'service_id', message: 'service_id is required for this business' }]);
         if (input.party_size > rules.maxParty) throw Errors.policy('Party too large to book online, please call', { reason: 'PARTY_TOO_LARGE', phone: r.phone });
       }
       const entry = await tx.waitlistEntry.create({
         data: {
-          restaurantId: r.id,
+          tenantId: r.id,
           serviceId,
           sessionId,
           date: input.date,
@@ -81,7 +81,7 @@ export class WaitlistService {
     });
   }
 
-  async publicView(r: Restaurant, token: string) {
+  async publicView(r: Tenant, token: string) {
     return this.prisma.tenantTx(r.id, async (tx) => {
       const e = await tx.waitlistEntry.findUnique({ where: { token } });
       if (!e) throw Errors.notFound('Waitlist entry');
@@ -100,13 +100,13 @@ export class WaitlistService {
           offer && offer.status === 'HELD' && offer.holdToken
             ? { expires_at: offer.holdExpiresAt?.toISOString() ?? null, start: offer.startAt.toISOString(), claim_url: claimUrl(r.slug, offer.holdToken) }
             : null,
-        restaurant: { slug: r.slug, name: r.name, time_zone: r.timeZone },
+        tenant: { slug: r.slug, name: r.name, time_zone: r.timeZone },
       };
     });
   }
 
   /** Leave the waitlist. An open offer is released (its hold is cancelled, which offers it onwards). */
-  private async cancelEntry(tx: Tx, r: Restaurant, e: WaitlistEntry, actor: Actor) {
+  private async cancelEntry(tx: Tx, r: Tenant, e: WaitlistEntry, actor: Actor) {
     if (e.status === 'CANCELLED') return e;
     if (e.status !== 'WAITING' && e.status !== 'OFFERED') throw Errors.policy(`A ${e.status.toLowerCase()} waitlist entry cannot be cancelled`);
     const updated = await tx.waitlistEntry.update({ where: { id: e.id }, data: { status: 'CANCELLED' } });
@@ -118,7 +118,7 @@ export class WaitlistService {
     return updated;
   }
 
-  async publicCancel(r: Restaurant, token: string) {
+  async publicCancel(r: Tenant, token: string) {
     await this.prisma.tenantTx(r.id, async (tx) => {
       const e = await tx.waitlistEntry.findUnique({ where: { token } });
       if (!e) throw Errors.notFound('Waitlist entry');
@@ -151,10 +151,10 @@ export class WaitlistService {
     };
   }
 
-  async list(r: Restaurant, q: { status?: WaitlistStatus }) {
+  async list(r: Tenant, q: { status?: WaitlistStatus }) {
     return this.prisma.tenantTx(r.id, async (tx) => {
       const rows = await tx.waitlistEntry.findMany({
-        where: { restaurantId: r.id, ...(q.status ? { status: q.status } : { status: { in: ['WAITING', 'OFFERED'] } }) },
+        where: { tenantId: r.id, ...(q.status ? { status: q.status } : { status: { in: ['WAITING', 'OFFERED'] } }) },
         orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
         take: 500,
       });
@@ -165,7 +165,7 @@ export class WaitlistService {
     });
   }
 
-  private async one(r: Restaurant, id: string) {
+  private async one(r: Tenant, id: string) {
     return this.prisma.tenantTx(r.id, async (tx) => {
       const e = await tx.waitlistEntry.findUnique({ where: { id } });
       if (!e) throw Errors.notFound('Waitlist entry');
@@ -174,7 +174,7 @@ export class WaitlistService {
     });
   }
 
-  async offer(r: Restaurant, id: string, actor: Actor) {
+  async offer(r: Tenant, id: string, actor: Actor) {
     const before = await this.one(r, id);
     if (before.status !== 'WAITING') throw Errors.policy(`A ${before.status.toLowerCase()} waitlist entry cannot be offered`);
     const offered = await this.offers.offerManually(r, id, actor);
@@ -182,7 +182,7 @@ export class WaitlistService {
     return this.one(r, id);
   }
 
-  async adminCancel(r: Restaurant, id: string, actor: Actor) {
+  async adminCancel(r: Tenant, id: string, actor: Actor) {
     await this.prisma.tenantTx(r.id, async (tx) => {
       const e = await tx.waitlistEntry.findUnique({ where: { id } });
       if (!e) throw Errors.notFound('Waitlist entry');

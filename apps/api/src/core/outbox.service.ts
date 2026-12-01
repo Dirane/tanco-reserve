@@ -9,9 +9,9 @@ import type { Tx } from '../db/prisma.service';
  */
 @Injectable()
 export class OutboxService {
-  async emit(tx: Tx, restaurantId: string, type: EventType, payload: Record<string, unknown>) {
+  async emit(tx: Tx, tenantId: string, type: EventType, payload: Record<string, unknown>) {
     await tx.outboxEvent.create({
-      data: { restaurantId, type, payload: payload as Prisma.InputJsonValue },
+      data: { tenantId, type, payload: payload as Prisma.InputJsonValue },
     });
   }
 }

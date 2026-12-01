@@ -3,30 +3,30 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import { isApiError } from '@/lib/api';
 import { canManage, useAuth } from '@/lib/auth';
-import type { Restaurant } from '@/lib/types';
+import type { Tenant } from '@/lib/types';
 import { Alert, Button, Input, Select, Textarea, useToast } from '@/components/ui';
 import { useAdminMutation } from '../hooks';
 
 const COMMON_ZONES = ['America/Chicago', 'America/New_York', 'America/Denver', 'America/Los_Angeles', 'America/Phoenix', 'Europe/London', 'Europe/Paris', 'Africa/Lagos', 'Asia/Tokyo', 'Australia/Sydney'];
 
-export function RestaurantForm({ restaurant, onSaved, submitLabel }: { restaurant: Restaurant; onSaved?: (r: Restaurant) => void; submitLabel?: string }) {
-  const t = useTranslations('dashboard.settings.restaurant');
+export function TenantForm({ tenant, onSaved, submitLabel }: { tenant: Tenant; onSaved?: (r: Tenant) => void; submitLabel?: string }) {
+  const t = useTranslations('dashboard.settings.tenant');
   const toast = useToast();
   const { role } = useAuth();
   const [v, setV] = useState({
-    name: restaurant.name ?? '',
-    description: restaurant.description ?? '',
-    address: restaurant.address ?? '',
-    phone: restaurant.phone ?? '',
-    email: restaurant.email ?? '',
-    timeZone: restaurant.timeZone ?? 'America/Chicago',
-    menuUrl: restaurant.menuUrl ?? '',
-    websiteUrl: restaurant.websiteUrl ?? '',
-    instagram: restaurant.instagram ? `@${restaurant.instagram}` : '',
+    name: tenant.name ?? '',
+    description: tenant.description ?? '',
+    address: tenant.address ?? '',
+    phone: tenant.phone ?? '',
+    email: tenant.email ?? '',
+    timeZone: tenant.timeZone ?? 'America/Chicago',
+    menuUrl: tenant.menuUrl ?? '',
+    websiteUrl: tenant.websiteUrl ?? '',
+    instagram: tenant.instagram ? `@${tenant.instagram}` : '',
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const save = useAdminMutation<Record<string, string | null>, Restaurant>((body) => ({ path: '/v1/admin/restaurant', method: 'PATCH', body }));
+  const save = useAdminMutation<Record<string, string | null>, Tenant>((body) => ({ path: '/v1/admin/tenant', method: 'PATCH', body }));
   const zones = useMemo(() => {
     let all: string[] = [];
     try {

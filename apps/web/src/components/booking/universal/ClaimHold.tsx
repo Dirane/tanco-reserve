@@ -54,8 +54,8 @@ export function ClaimHold({ slug, holdToken }: { slug: string; holdToken: string
 function Claim({ catalog, hold, holdToken, onExpired }: { catalog: UniversalCatalog; hold: HoldSummary; holdToken: string; onExpired: () => void }) {
   const t = usePublicT('svc.claim');
   const labels = useServiceLabels();
-  const slug = catalog.restaurant.slug;
-  const zone = catalog.restaurant.time_zone;
+  const slug = catalog.tenant.slug;
+  const zone = catalog.tenant.time_zone;
   const service = catalog.services?.find((s) => s.id === hold.service?.id);
   const [taken, setTaken] = useState(false);
   const confirm = useConfirm({ catalog, slug, onExpired, onTaken: () => setTaken(true) });

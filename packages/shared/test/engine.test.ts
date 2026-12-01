@@ -48,7 +48,7 @@ function input(over: Partial<AvailabilityInput> = {}): AvailabilityInput {
 }
 
 describe('availability engine', () => {
-  it('party of 4, empty restaurant: every 15 minutes 18:00-22:30', () => {
+  it('party of 4, empty tenant: every 15 minutes 18:00-22:30', () => {
     const r = computeAvailability(input());
     expect(r.slots.map((s) => s.local_time)).toHaveLength(19);
     expect(r.slots[0]!.local_time).toBe('18:00');

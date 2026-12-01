@@ -24,7 +24,7 @@ export function ServiceManage({ token, booking, paid }: { token: string; booking
   const t = usePublicT('svc.manage');
   const queryClient = useQueryClient();
   const { href } = useEmbed();
-  const catalog = useCatalog(booking.restaurant.slug);
+  const catalog = useCatalog(booking.tenant.slug);
   const uc = catalog.data as UniversalCatalog | undefined;
   const service = uc?.services?.find((s) => s.id === booking.service?.id);
   const [mode, setMode] = useState<Mode>('view');
@@ -33,7 +33,7 @@ export function ServiceManage({ token, booking, paid }: { token: string; booking
   const [reason, setReason] = useState('');
   const [selection, setSelection] = useState<Selection | null>(null);
   const zone = booking.time_zone;
-  const phone = booking.restaurant.phone;
+  const phone = booking.tenant.phone;
   const active = ACTIVE.includes(booking.status);
   const when = formatDateTime(booking.start, zone);
 
@@ -218,7 +218,7 @@ export function ServiceManage({ token, booking, paid }: { token: string; booking
       )}
 
       {!active && (
-        <LinkButton href={href(`/${booking.restaurant.slug}`)} variant="accent" size="lg">
+        <LinkButton href={href(`/${booking.tenant.slug}`)} variant="accent" size="lg">
           {t('bookAgain')}
         </LinkButton>
       )}

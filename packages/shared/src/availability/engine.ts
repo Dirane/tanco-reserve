@@ -2,7 +2,7 @@ import { DateTime, Interval } from 'luxon';
 
 /**
  * Availability engine (pure, no I/O). The API loads the data, this decides.
- * All instants are UTC; wall-clock times are interpreted in the restaurant's IANA zone.
+ * All instants are UTC; wall-clock times are interpreted in the tenant's IANA zone.
  */
 
 export interface EnginePeriod {
@@ -37,7 +37,7 @@ export interface EngineRules {
 }
 
 export interface AvailabilityInput {
-  date: string; // YYYY-MM-DD in restaurant local time
+  date: string; // YYYY-MM-DD in tenant local time
   zone: string;
   now: Date;
   partySize: number;

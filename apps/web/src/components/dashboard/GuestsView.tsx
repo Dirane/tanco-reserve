@@ -5,7 +5,7 @@ import { Search, UserRound, X } from 'lucide-react';
 import { formatDate } from '@/lib/format';
 import type { Guest } from '@/lib/types';
 import { Badge, Button, Drawer, EmptyState, ErrorState, Skeleton, Textarea, useToast } from '@/components/ui';
-import { useAdminMutation, useAdminQuery, useRestaurant } from './hooks';
+import { useAdminMutation, useAdminQuery, useTenantQuery } from './hooks';
 import { PageHeader } from './PageHeader';
 import { useIndustry } from './universal/hooks';
 import { useDT } from './universal/i18n';
@@ -16,8 +16,8 @@ export function GuestsView() {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
-  const restaurant = useRestaurant();
-  const zone = restaurant.data?.timeZone ?? 'UTC';
+  const tenant = useTenantQuery();
+  const zone = tenant.data?.timeZone ?? 'UTC';
   const { isRestaurant } = useIndustry();
   const tc = useDT('dashboard.customers');
 

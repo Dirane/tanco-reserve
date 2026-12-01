@@ -27,11 +27,11 @@ export interface SummaryInput {
   serviceName?: string | null;
   staffName?: string | null;
   partySize: number;
-  restaurantName: string;
+  tenantName: string;
 }
 
 /** What was booked, without the business name: "Haircut with Alex", "Stay (Deluxe King)". */
-export function bookedWhat(s: Omit<SummaryInput, 'restaurantName'>): string {
+export function bookedWhat(s: Omit<SummaryInput, 'tenantName'>): string {
   const name = s.serviceName ?? 'Booking';
   switch (s.model) {
     case 'TABLE_PARTY':
@@ -49,8 +49,8 @@ export function bookedWhat(s: Omit<SummaryInput, 'restaurantName'>): string {
 
 /** Calendar title: "Table for 4 at Bella", "Haircut with Alex at Luxe Hair Studio", "Stay at Harbor Hotel (Deluxe King)". */
 export function bookingSummary(s: SummaryInput): string {
-  if (s.model === 'NIGHTLY_STAY') return `Stay at ${s.restaurantName} (${s.serviceName ?? 'room'})`;
-  return `${bookedWhat(s)} at ${s.restaurantName}`;
+  if (s.model === 'NIGHTLY_STAY') return `Stay at ${s.tenantName} (${s.serviceName ?? 'room'})`;
+  return `${bookedWhat(s)} at ${s.tenantName}`;
 }
 
 /** "guests" / "seats" / "rooms" / "units" label for the party size. */

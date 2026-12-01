@@ -72,14 +72,14 @@ export function ServiceBookingCard({ booking }: { booking: PublicServiceBooking 
     ...(booking.deposit
       ? [{ icon: CreditCard, label: t('payment'), value: `${formatMoney(booking.deposit.amount_minor, booking.deposit.currency)} · ${t(`paymentStatus.${booking.deposit.status === 'SUCCEEDED' || booking.deposit.status === 'REFUNDED' ? booking.deposit.status : 'PENDING'}`)}`, wide: true }]
       : []),
-    ...(booking.restaurant.address ? [{ icon: MapPin, label: t('address'), value: booking.restaurant.address, wide: true }] : []),
+    ...(booking.tenant.address ? [{ icon: MapPin, label: t('address'), value: booking.tenant.address, wide: true }] : []),
   ];
   return (
     <div className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="font-display text-xl font-semibold">{booking.service?.name ?? booking.restaurant.name}</p>
-          {booking.service && <p className="text-sm text-ink-muted">{booking.restaurant.name}</p>}
+          <p className="font-display text-xl font-semibold">{booking.service?.name ?? booking.tenant.name}</p>
+          {booking.service && <p className="text-sm text-ink-muted">{booking.tenant.name}</p>}
         </div>
         <StatusChip status={booking.status} />
       </div>

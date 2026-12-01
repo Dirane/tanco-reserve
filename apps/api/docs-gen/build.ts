@@ -138,7 +138,7 @@ export function buildOpenApi(recs: Recording[], info: { version: string; generat
     tags: [...new Set(recs.map((r) => r.meta.tag))].map((name) => ({ name })),
     components: {
       securitySchemes: {
-        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Staff access token from POST /v1/auth/login (+ MFA). Send X-Restaurant-Id to pick a business.' },
+        bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Staff access token from POST /v1/auth/login (+ MFA). Send X-Tenant-Id to pick a business.' },
       },
       parameters: {
         IdempotencyKey: { name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', maxLength: 128 }, description: 'Unique per attempt; a retry with the same key and body returns the original response.' },
@@ -190,7 +190,7 @@ export function buildMarkdown(recs: Recording[], generatedAt: string) {
     '|---|---|',
     '| Base URL | `http://localhost:3001` (local) |',
     '| Public API | `/v1/public/*`, snake_case, no login. Optional `X-Tanco-Public-Key`; a browser `Origin` must be allowlisted by the business. |',
-    '| Admin API | `/v1/admin/*`, camelCase, `Authorization: Bearer <token>`; `X-Restaurant-Id` selects the business for multi-business users. |',
+    '| Admin API | `/v1/admin/*`, camelCase, `Authorization: Bearer <token>`; `X-Tenant-Id` selects the business for multi-business users. |',
     '| Errors | `{ "error": { "code", "message", "details", "request_id" } }` with stable codes (see below). |',
     '| Idempotency | `Idempotency-Key` on holds, bookings and payments: same key + body → same response; different body → 422 `IDEMPOTENCY_CONFLICT`. |',
     '| Time | Instants are ISO 8601 UTC; local dates `YYYY-MM-DD` and wall times `HH:mm` are in the business IANA time zone (`time_zone`). |',
@@ -200,7 +200,7 @@ export function buildMarkdown(recs: Recording[], generatedAt: string) {
     '|---|---|---|',
     '| VALIDATION_ERROR | 400 | Input failed validation; `details.issues[]` lists `path` + `message`. |',
     '| UNAUTHENTICATED | 401 | Missing/invalid/expired token. |',
-    '| FORBIDDEN / ORIGIN_NOT_ALLOWED / PASSWORD_CHANGE_REQUIRED / RESTAURANT_NOT_LIVE | 403 | Not allowed (role, embed origin, forced password change, business not live). |',
+    '| FORBIDDEN / ORIGIN_NOT_ALLOWED / PASSWORD_CHANGE_REQUIRED / TENANT_NOT_LIVE | 403 | Not allowed (role, embed origin, forced password change, business not live). |',
     '| NOT_FOUND | 404 | Unknown or other-tenant id/token (never 403, to avoid leaking existence). |',
     '| SLOT_UNAVAILABLE / INVALID_TRANSITION | 409 | Inventory taken (with `alternatives`) or illegal status change. |',
     '| HOLD_EXPIRED | 410 | The temporary hold ran out; start again. |',

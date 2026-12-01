@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { parse } from '../common/zod';
 import { IdempotencyService, idempotencyKeyFrom } from '../common/idempotency';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { ServiceBookingService } from '../booking/service-booking.service';
 import { AdminBookingsService } from './bookings.service';
@@ -25,24 +25,24 @@ export class BookingsController {
   ) {}
 
   @Get('bookings')
-  list(@Tenant() t: TenantContext, @Query() query: unknown) {
+  list(@CurrentTenant() t: TenantContext, @Query() query: unknown) {
     const q = parse(listQuerySchema, query);
-    return isSearchQuery(q) ? this.bookings.search(t.restaurant, q) : this.bookings.list(t.restaurant, q);
+    return isSearchQuery(q) ? this.bookings.search(t.tenant, q) : this.bookings.list(t.tenant, q);
   }
 
   @Get('approvals')
-  approvals(@Tenant() t: TenantContext) {
-    return this.bookings.approvals(t.restaurant);
+  approvals(@CurrentTenant() t: TenantContext) {
+    return this.bookings.approvals(t.tenant);
   }
 
   @Get('bookings/:id')
-  detail(@Tenant() t: TenantContext, @Param('id') id: string) {
-    return this.bookings.detail(t.restaurant, id);
+  detail(@CurrentTenant() t: TenantContext, @Param('id') id: string) {
+    return this.bookings.detail(t.tenant, id);
   }
 
   @Post('bookings')
   async create(
-    @Tenant() t: TenantContext,
+    @CurrentTenant() t: TenantContext,
     @CurrentUser() u: AuthUser,
     @Body() body: unknown,
     @Headers() headers: Record<string, string | string[] | undefined>,
@@ -52,13 +52,13 @@ export class BookingsController {
     const run = isServiceShaped(body)
       ? (() => {
           const input = parse(adminServiceBookingSchema, body);
-          return async () => this.bookings.detail(t.restaurant, await this.services.adminCreate(t.restaurant, input, actorOf(u)));
+          return async () => this.bookings.detail(t.tenant, await this.services.adminCreate(t.tenant, input, actorOf(u)));
         })()
       : (() => {
           const input = parse(adminBookingSchema, body);
-          return () => this.bookings.create(t.restaurant, input, actorOf(u));
+          return () => this.bookings.create(t.tenant, input, actorOf(u));
         })();
-    const r = await this.idem.run({ restaurantId: t.restaurantId, scope: 'POST /v1/admin/bookings', key, body }, async () => ({
+    const r = await this.idem.run({ tenantId: t.tenantId, scope: 'POST /v1/admin/bookings', key, body }, async () => ({
       status: 201,
       body: await run(),
     }));
@@ -67,22 +67,22 @@ export class BookingsController {
   }
 
   @Patch('bookings/:id')
-  async patch(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    if ((await this.bookings.modelOf(t.restaurant, id)) !== 'TABLE_PARTY') {
-      await this.services.adminMove(t.restaurant, id, parse(adminServiceReschedule, body), actorOf(u));
-      return this.bookings.detail(t.restaurant, id);
+  async patch(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    if ((await this.bookings.modelOf(t.tenant, id)) !== 'TABLE_PARTY') {
+      await this.services.adminMove(t.tenant, id, parse(adminServiceReschedule, body), actorOf(u));
+      return this.bookings.detail(t.tenant, id);
     }
-    return this.bookings.patch(t.restaurant, id, parse(adminPatchBookingSchema, body), actorOf(u));
+    return this.bookings.patch(t.tenant, id, parse(adminPatchBookingSchema, body), actorOf(u));
   }
 
   @Post('bookings/:id/status')
   @HttpCode(200)
-  status(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
-    return this.bookings.changeStatus(t.restaurant, id, parse(statusChangeSchema, body), actorOf(u));
+  status(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+    return this.bookings.changeStatus(t.tenant, id, parse(statusChangeSchema, body), actorOf(u));
   }
 
   @Get('tables/timeline')
-  timeline(@Tenant() t: TenantContext, @Query() query: unknown) {
-    return this.bookings.timeline(t.restaurant, parse(dateQuerySchema, query).date);
+  timeline(@CurrentTenant() t: TenantContext, @Query() query: unknown) {
+    return this.bookings.timeline(t.tenant, parse(dateQuerySchema, query).date);
   }
 }

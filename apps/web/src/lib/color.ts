@@ -1,4 +1,4 @@
-/** Colour helpers for restaurant accent theming with WCAG contrast guarantees. */
+/** Colour helpers for tenant accent theming with WCAG contrast guarantees. */
 
 function hexToRgb(hex: string): [number, number, number] | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());

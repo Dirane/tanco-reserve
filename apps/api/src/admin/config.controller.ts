@@ -6,7 +6,7 @@ import { AuditService } from '../core/audit.service';
 import { Errors } from '../common/errors';
 import { parse } from '../common/zod';
 import { AuthGuard, RolesGuard, TenantGuard } from '../auth/guards';
-import { actorOf, CurrentUser, Roles, Tenant } from '../auth/decorators';
+import { actorOf, CurrentUser, Roles, CurrentTenant } from '../auth/decorators';
 import type { AuthUser, TenantContext } from '../auth/types';
 import { rethrowUnique } from './admin.util';
 import { areaPatchSchema, tablePatchSchema } from './schemas';
@@ -52,38 +52,38 @@ export class ConfigController {
   ) {}
 
   private tx<T>(t: TenantContext, fn: (tx: Tx) => Promise<T>) {
-    return this.prisma.tenantTx(t.restaurantId, fn);
+    return this.prisma.tenantTx(t.tenantId, fn);
   }
 
   /* ---------- Areas ---------- */
 
   @Get('areas')
-  areas(@Tenant() t: TenantContext) {
+  areas(@CurrentTenant() t: TenantContext) {
     return this.tx(t, async (tx) => ({
-      items: await tx.area.findMany({ where: { restaurantId: t.restaurantId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
+      items: await tx.area.findMany({ where: { tenantId: t.tenantId }, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] }),
     }));
   }
 
   @Post('areas')
   @Roles('OWNER', 'MANAGER')
-  createArea(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  createArea(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(areaSchema, body);
     return this.tx(t, async (tx) => {
-      const area = await tx.area.create({ data: { restaurantId: t.restaurantId, ...input } }).catch((e) => rethrowUnique(e, 'An area with this name already exists'));
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'area.created', 'Area', area.id, undefined, area);
+      const area = await tx.area.create({ data: { tenantId: t.tenantId, ...input } }).catch((e) => rethrowUnique(e, 'An area with this name already exists'));
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'area.created', 'Area', area.id, undefined, area);
       return area;
     });
   }
 
   @Patch('areas/:id')
   @Roles('OWNER', 'MANAGER')
-  updateArea(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+  updateArea(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const input = parse(areaPatchSchema, body);
     return this.tx(t, async (tx) => {
-      const before = await tx.area.findFirst({ where: { id, restaurantId: t.restaurantId } });
+      const before = await tx.area.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!before) throw Errors.notFound('Area');
       const after = await tx.area.update({ where: { id }, data: input }).catch((e) => rethrowUnique(e, 'An area with this name already exists'));
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'area.updated', 'Area', id, before, after);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'area.updated', 'Area', id, before, after);
       return after;
     });
   }
@@ -91,24 +91,24 @@ export class ConfigController {
   @Delete('areas/:id')
   @HttpCode(204)
   @Roles('OWNER', 'MANAGER')
-  deleteArea(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+  deleteArea(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.tx(t, async (tx) => {
-      const area = await tx.area.findFirst({ where: { id, restaurantId: t.restaurantId } });
+      const area = await tx.area.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!area) throw Errors.notFound('Area');
       const activeTables = await tx.diningTable.count({ where: { areaId: id, active: true } });
       if (activeTables > 0) throw Errors.policy('Move or remove the tables in this area first', { activeTables });
       await tx.area.delete({ where: { id } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'area.deleted', 'Area', id, area, undefined);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'area.deleted', 'Area', id, area, undefined);
     });
   }
 
   /* ---------- Tables ---------- */
 
   @Get('tables')
-  tables(@Tenant() t: TenantContext) {
+  tables(@CurrentTenant() t: TenantContext) {
     return this.tx(t, async (tx) => {
       const rows = await tx.diningTable.findMany({
-        where: { restaurantId: t.restaurantId },
+        where: { tenantId: t.tenantId },
         include: { area: { select: { name: true, sortOrder: true } } },
       });
       rows.sort((a, b) => a.area.sortOrder - b.area.sortOrder || a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -118,33 +118,33 @@ export class ConfigController {
 
   @Post('tables')
   @Roles('OWNER', 'MANAGER')
-  createTable(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  createTable(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(tableSchema, body);
     return this.tx(t, async (tx) => {
-      const area = await tx.area.findFirst({ where: { id: input.areaId, restaurantId: t.restaurantId } });
+      const area = await tx.area.findFirst({ where: { id: input.areaId, tenantId: t.tenantId } });
       if (!area) throw Errors.notFound('Area');
       const table = await tx.diningTable
-        .create({ data: { restaurantId: t.restaurantId, ...input }, include: { area: { select: { name: true } } } })
+        .create({ data: { tenantId: t.tenantId, ...input }, include: { area: { select: { name: true } } } })
         .catch((e) => rethrowUnique(e, 'A table with this name already exists'));
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'table.created', 'DiningTable', table.id, undefined, tableView(table));
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'table.created', 'DiningTable', table.id, undefined, tableView(table));
       return tableView(table);
     });
   }
 
   @Patch('tables/:id')
   @Roles('OWNER', 'MANAGER')
-  updateTable(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+  updateTable(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const input = parse(tablePatchSchema, body);
     return this.tx(t, async (tx) => {
-      const before = await tx.diningTable.findFirst({ where: { id, restaurantId: t.restaurantId }, include: { area: { select: { name: true } } } });
+      const before = await tx.diningTable.findFirst({ where: { id, tenantId: t.tenantId }, include: { area: { select: { name: true } } } });
       if (!before) throw Errors.notFound('Table');
-      if (input.areaId && !(await tx.area.findFirst({ where: { id: input.areaId, restaurantId: t.restaurantId } }))) throw Errors.notFound('Area');
+      if (input.areaId && !(await tx.area.findFirst({ where: { id: input.areaId, tenantId: t.tenantId } }))) throw Errors.notFound('Area');
       if ((input.minSeats ?? before.minSeats) > (input.maxSeats ?? before.maxSeats))
         throw Errors.validation([{ path: 'minSeats', message: 'minSeats must be <= maxSeats' }]);
       const after = await tx.diningTable
         .update({ where: { id }, data: input, include: { area: { select: { name: true } } } })
         .catch((e) => rethrowUnique(e, 'A table with this name already exists'));
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'table.updated', 'DiningTable', id, tableView(before), tableView(after));
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'table.updated', 'DiningTable', id, tableView(before), tableView(after));
       return tableView(after);
     });
   }
@@ -152,12 +152,12 @@ export class ConfigController {
   /** Soft delete: the table stops being offered; history keeps its id. */
   @Delete('tables/:id')
   @Roles('OWNER', 'MANAGER')
-  deleteTable(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+  deleteTable(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.tx(t, async (tx) => {
-      const before = await tx.diningTable.findFirst({ where: { id, restaurantId: t.restaurantId } });
+      const before = await tx.diningTable.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!before) throw Errors.notFound('Table');
       const after = await tx.diningTable.update({ where: { id }, data: { active: false }, include: { area: { select: { name: true } } } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'table.deactivated', 'DiningTable', id, { active: before.active }, { active: false });
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'table.deactivated', 'DiningTable', id, { active: before.active }, { active: false });
       return tableView(after);
     });
   }
@@ -165,15 +165,15 @@ export class ConfigController {
   /* ---------- Availability rules ---------- */
 
   @Get('availability-rules')
-  availability(@Tenant() t: TenantContext) {
+  availability(@CurrentTenant() t: TenantContext) {
     return this.tx(t, async (tx) => ({
       servicePeriods: await tx.servicePeriod.findMany({
-        where: { restaurantId: t.restaurantId },
+        where: { tenantId: t.tenantId },
         orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }],
         select: { id: true, name: true, weekday: true, startTime: true, endTime: true },
       }),
       closures: await tx.closure.findMany({
-        where: { restaurantId: t.restaurantId },
+        where: { tenantId: t.tenantId },
         orderBy: { date: 'asc' },
         select: { id: true, date: true, reason: true },
       }),
@@ -182,26 +182,26 @@ export class ConfigController {
 
   @Post('availability-rules/periods')
   @Roles('OWNER', 'MANAGER')
-  createPeriod(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  createPeriod(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(servicePeriodSchema, body);
     checkPeriod(input);
     return this.tx(t, async (tx) => {
-      const p = await tx.servicePeriod.create({ data: { restaurantId: t.restaurantId, ...input } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'service_period.created', 'ServicePeriod', p.id, undefined, input);
+      const p = await tx.servicePeriod.create({ data: { tenantId: t.tenantId, ...input } });
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'service_period.created', 'ServicePeriod', p.id, undefined, input);
       return { id: p.id, ...input };
     });
   }
 
   @Put('availability-rules/periods/:id')
   @Roles('OWNER', 'MANAGER')
-  updatePeriod(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
+  updatePeriod(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const input = parse(servicePeriodSchema, body);
     checkPeriod(input);
     return this.tx(t, async (tx) => {
-      const before = await tx.servicePeriod.findFirst({ where: { id, restaurantId: t.restaurantId } });
+      const before = await tx.servicePeriod.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!before) throw Errors.notFound('Service period');
       await tx.servicePeriod.update({ where: { id }, data: input });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'service_period.updated', 'ServicePeriod', id, before, input);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'service_period.updated', 'ServicePeriod', id, before, input);
       return { id, ...input };
     });
   }
@@ -209,24 +209,24 @@ export class ConfigController {
   @Delete('availability-rules/periods/:id')
   @HttpCode(204)
   @Roles('OWNER', 'MANAGER')
-  deletePeriod(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+  deletePeriod(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.tx(t, async (tx) => {
-      const before = await tx.servicePeriod.findFirst({ where: { id, restaurantId: t.restaurantId } });
+      const before = await tx.servicePeriod.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!before) throw Errors.notFound('Service period');
       await tx.servicePeriod.delete({ where: { id } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'service_period.deleted', 'ServicePeriod', id, before, undefined);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'service_period.deleted', 'ServicePeriod', id, before, undefined);
     });
   }
 
   @Post('availability-rules/closures')
   @Roles('OWNER', 'MANAGER')
-  createClosure(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  createClosure(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(closureSchema, body);
     return this.tx(t, async (tx) => {
       const c = await tx.closure
-        .create({ data: { restaurantId: t.restaurantId, date: input.date, reason: input.reason ?? null } })
+        .create({ data: { tenantId: t.tenantId, date: input.date, reason: input.reason ?? null } })
         .catch((e) => rethrowUnique(e, 'That date is already marked closed'));
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'closure.created', 'Closure', c.id, undefined, input);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'closure.created', 'Closure', c.id, undefined, input);
       return { id: c.id, date: c.date, reason: c.reason };
     });
   }
@@ -234,21 +234,21 @@ export class ConfigController {
   @Delete('availability-rules/closures/:id')
   @HttpCode(204)
   @Roles('OWNER', 'MANAGER')
-  deleteClosure(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
+  deleteClosure(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.tx(t, async (tx) => {
-      const before = await tx.closure.findFirst({ where: { id, restaurantId: t.restaurantId } });
+      const before = await tx.closure.findFirst({ where: { id, tenantId: t.tenantId } });
       if (!before) throw Errors.notFound('Closure');
       await tx.closure.delete({ where: { id } });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'closure.deleted', 'Closure', id, before, undefined);
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'closure.deleted', 'Closure', id, before, undefined);
     });
   }
 
   /* ---------- Booking rules ---------- */
 
   @Get('booking-rules')
-  rules(@Tenant() t: TenantContext) {
+  rules(@CurrentTenant() t: TenantContext) {
     return this.tx(t, async (tx) => {
-      const r = await tx.bookingRules.findUnique({ where: { restaurantId: t.restaurantId } });
+      const r = await tx.bookingRules.findUnique({ where: { tenantId: t.tenantId } });
       if (!r) throw Errors.notFound('Booking rules');
       return rulesView(r);
     });
@@ -256,19 +256,19 @@ export class ConfigController {
 
   @Put('booking-rules')
   @Roles('OWNER', 'MANAGER')
-  putRules(@Tenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+  putRules(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(bookingRulesSchema, body);
     if (input.minParty > input.maxParty) throw Errors.validation([{ path: 'minParty', message: 'minParty must be <= maxParty' }]);
     const currency = input.currency.toUpperCase();
     return this.tx(t, async (tx) => {
-      const before = await tx.bookingRules.findUnique({ where: { restaurantId: t.restaurantId } });
+      const before = await tx.bookingRules.findUnique({ where: { tenantId: t.tenantId } });
       const data = { ...input, currency };
       const after = await tx.bookingRules.upsert({
-        where: { restaurantId: t.restaurantId },
-        create: { restaurantId: t.restaurantId, ...data },
+        where: { tenantId: t.tenantId },
+        create: { tenantId: t.tenantId, ...data },
         update: { ...data, revision: { increment: 1 } },
       });
-      await this.audit.record(tx, t.restaurantId, actorOf(u), 'booking_rules.updated', 'BookingRules', after.id, before ? rulesView(before) : undefined, rulesView(after));
+      await this.audit.record(tx, t.tenantId, actorOf(u), 'booking_rules.updated', 'BookingRules', after.id, before ? rulesView(before) : undefined, rulesView(after));
       return rulesView(after);
     });
   }

@@ -6,12 +6,12 @@ import { DateTime } from 'luxon';
 import { INDUSTRIES, INDUSTRY_TEMPLATES, TEMPLATE_SESSION_DAYS, type Industry } from '@tanco/shared';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 
 type OwnerTx = Parameters<Parameters<typeof ownerDb.$transaction>[0]>[0];
 const asTenant = <T>(rid: string, fn: (tx: OwnerTx) => Promise<T>) =>
   ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     return fn(tx);
   });
 
@@ -38,12 +38,12 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
     it('creates a DRAFT tenant with the owner and returns a session like login', async () => {
       const r = await signup({ currency: 'EUR', timeZone: 'Europe/Berlin' }).expect(201);
       expect(r.body).toMatchObject({ accessToken: expect.stringMatching(/^ey/), user: { email: `owner${n}@biz.test`, name: 'Lena Owner' }, mustChangePassword: false });
-      expect(r.body.memberships).toEqual([{ restaurantId: expect.any(String), restaurantName: 'Luxe Hair Studio', slug: 'luxe-hair-studio', role: 'OWNER' }]);
-      const rid = r.body.memberships[0].restaurantId;
-      const tenant = await ownerDb.restaurant.findUniqueOrThrow({ where: { id: rid } });
+      expect(r.body.memberships).toEqual([{ tenantId: expect.any(String), tenantName: 'Luxe Hair Studio', slug: 'luxe-hair-studio', role: 'OWNER' }]);
+      const rid = r.body.memberships[0].tenantId;
+      const tenant = await ownerDb.tenant.findUniqueOrThrow({ where: { id: rid } });
       expect(tenant).toMatchObject({ status: 'DRAFT', industry: 'salon', timeZone: 'Europe/Berlin', slug: 'luxe-hair-studio' });
       expect(tenant.publicKey).toMatch(/^pk_/);
-      const rules = await asTenant(rid, (tx) => tx.bookingRules.findUniqueOrThrow({ where: { restaurantId: rid } }));
+      const rules = await asTenant(rid, (tx) => tx.bookingRules.findUniqueOrThrow({ where: { tenantId: rid } }));
       expect(rules.currency).toBe('EUR');
       // Owner MFA is on for later sign-ins; the password is stored hashed.
       const user = await ownerDb.user.findUniqueOrThrow({ where: { email: `owner${n}@biz.test` } });
@@ -52,7 +52,7 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
       const audit = await asTenant(rid, (tx) => tx.auditLog.findMany({ where: { action: 'tenant.signed_up' } }));
       expect(audit).toHaveLength(1);
 
-      const view = await http().get('/v1/admin/restaurant').set(auth(r.body.accessToken)).expect(200);
+      const view = await http().get('/v1/admin/tenant').set(auth(r.body.accessToken)).expect(200);
       expect(view.body).toMatchObject({ status: 'DRAFT', industry: 'salon', setup: { hasServices: false, hasResources: false, hasBookableService: false } });
     });
 
@@ -82,13 +82,13 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
     it('duplicate email -> generic 422, nothing created', async () => {
       const a = await signup().expect(201);
       const email = a.body.user.email;
-      const before = await ownerDb.restaurant.count();
+      const before = await ownerDb.tenant.count();
       const dup = await signup({ email, businessName: 'Other' }).expect(422);
       expect(dup.body.error.code).toBe('POLICY_VIOLATION');
       expect(dup.body.error.message).not.toMatch(/exists|taken|registered/i);
       // Case-insensitive (citext).
       await signup({ email: email.toUpperCase(), businessName: 'Other' }).expect(422);
-      expect(await ownerDb.restaurant.count()).toBe(before);
+      expect(await ownerDb.tenant.count()).toBe(before);
     });
   });
 
@@ -108,14 +108,14 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
       it(`${industry}: applies the template, then go-live succeeds`, async () => {
         const s = await signup({ industry, businessName: `Biz ${industry}`, currency: 'CAD', timeZone: 'America/Toronto' }).expect(201);
         const tok = s.body.accessToken;
-        const rid = s.body.memberships[0].restaurantId;
+        const rid = s.body.memberships[0].tenantId;
         const tpl = INDUSTRY_TEMPLATES[industry];
 
-        const early = await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(422);
+        const early = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
         expect(early.body.error.details.missing).toEqual(['hasServices', 'hasResources', 'hasBookableService']);
 
         const r = await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: industry }).expect(200);
-        expect(r.body).toMatchObject({ industry, templateVersion: `${industry}.v1`, next: 'POST /v1/admin/restaurant/go-live' });
+        expect(r.body).toMatchObject({ industry, templateVersion: `${industry}.v1`, next: 'POST /v1/admin/tenant/go-live' });
         expect(r.body.services.map((x: { name: string }) => x.name)).toEqual(tpl.services.map((x) => x.service.name));
         expect(r.body.resources).toHaveLength(tpl.resources.length);
 
@@ -159,9 +159,9 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
           for (const rate of db.rates) expect([5, 6]).toContain(DateTime.fromISO(rate.date).weekday);
         } else expect(db.rates).toHaveLength(0);
 
-        const view = await http().get('/v1/admin/restaurant').set(auth(tok)).expect(200);
+        const view = await http().get('/v1/admin/tenant').set(auth(tok)).expect(200);
         expect(view.body.setup).toEqual({ hasServices: true, hasResources: true, hasBookableService: true });
-        const live = await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(200);
+        const live = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(200);
         expect(live.body).toMatchObject({ status: 'LIVE', industry });
 
         // Not DRAFT any more -> 422.
@@ -175,11 +175,11 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
       const tok = s.body.accessToken;
       const r = await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: 'restaurant' }).expect(200);
       expect(r.body).toMatchObject({ industry: 'restaurant', tableTemplate: 'restaurant.v1', next: 'POST /v1/admin/setup/auto-populate', services: [] });
-      const early = await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(422);
+      const early = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
       expect(early.body.error.details.missing).toEqual(['hasTables', 'hasPeriods']);
       const ap = await http().post('/v1/admin/setup/auto-populate').set(auth(tok)).send({ tableCount: 8 }).expect(200);
       expect(ap.body.rules.currency).toBe('EUR'); // currency chosen at signup is kept
-      await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(200);
+      await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(200);
     });
 
     it('refused when the tenant already has services, for HOST, and for unknown templates', async () => {
@@ -190,19 +190,19 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
       expect(twice.body.error.details).toMatchObject({ services: 4 });
       await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: 'casino' }).expect(400);
 
-      const fx = await createRestaurant({ status: 'DRAFT' });
+      const fx = await createRestaurantTenant({ status: 'DRAFT' });
       const login = async (email: string) => (await http().post('/v1/auth/login').send({ email, password: 'password123' }).expect(200)).body.accessToken as string;
       await http().post('/v1/admin/setup/industry').set(auth(await login(fx.users.HOST.email))).send({ template: 'fitness' }).expect(403);
       await http().post('/v1/admin/setup/industry').set(auth(await login(fx.users.MANAGER.email))).send({ template: 'fitness' }).expect(200);
       // LIVE fixture tenant -> 422.
-      const live = await createRestaurant();
+      const live = await createRestaurantTenant();
       await http().post('/v1/admin/setup/industry').set(auth(await login(live.users.OWNER.email))).send({ template: 'salon' }).expect(422);
     });
 
     it('go-live for a service business needs a bookable service (resources or upcoming sessions)', async () => {
       const s = await signup({ industry: 'fitness', businessName: 'Gym' }).expect(201);
       const tok = s.body.accessToken;
-      const rid = s.body.memberships[0].restaurantId;
+      const rid = s.body.memberships[0].tenantId;
       await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: 'fitness' }).expect(200);
       // Remove every session and every link: nothing is bookable any more.
       await asTenant(rid, async (tx) => {
@@ -210,16 +210,16 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
         await tx.session.deleteMany({});
         await tx.serviceResource.deleteMany({});
       });
-      const r = await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(422);
+      const r = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
       expect(r.body.error.details.missing).toEqual(['hasBookableService']);
       // Deactivated resources do not count either.
       const pt = await asTenant(rid, (tx) => tx.service.findFirstOrThrow({ where: { name: 'Personal training' } }));
       const res = await asTenant(rid, (tx) => tx.resource.findFirstOrThrow({ where: { name: 'Taylor Brooks' } }));
-      await asTenant(rid, (tx) => tx.serviceResource.create({ data: { restaurantId: rid, serviceId: pt.id, resourceId: res.id, role: 'trainer' } }));
+      await asTenant(rid, (tx) => tx.serviceResource.create({ data: { tenantId: rid, serviceId: pt.id, resourceId: res.id, role: 'trainer' } }));
       await asTenant(rid, (tx) => tx.resource.update({ where: { id: res.id }, data: { active: false } }));
-      await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(422);
+      await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
       await asTenant(rid, (tx) => tx.resource.update({ where: { id: res.id }, data: { active: true } }));
-      await http().post('/v1/admin/restaurant/go-live').set(auth(tok)).expect(200);
+      await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(200);
     });
   });
 });

@@ -3,19 +3,19 @@ import { useTranslations } from 'next-intl';
 import { CheckCircle2, Circle, Rocket } from 'lucide-react';
 import { BOOKING_URL } from '@/lib/api';
 import { isOwner, useAuth } from '@/lib/auth';
-import type { Restaurant } from '@/lib/types';
+import type { Tenant } from '@/lib/types';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, ErrorState, LinkButton, Skeleton, useToast } from '@/components/ui';
-import { useAdminMutation, useRestaurant } from '../hooks';
+import { useAdminMutation, useTenantQuery } from '../hooks';
 import { PageHeader } from '../PageHeader';
-import { RestaurantForm } from './RestaurantForm';
+import { TenantForm } from './TenantForm';
 
-export function RestaurantSettings() {
-  const t = useTranslations('dashboard.settings.restaurant');
-  const restaurant = useRestaurant();
+export function TenantSettings() {
+  const t = useTranslations('dashboard.settings.tenant');
+  const tenant = useTenantQuery();
   const { role } = useAuth();
-  if (restaurant.isPending) return <Skeleton className="h-96" />;
-  if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
-  const r = restaurant.data;
+  if (tenant.isPending) return <Skeleton className="h-96" />;
+  if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
+  const r = tenant.data;
   return (
     <>
       <PageHeader title={t('title')} description={t('subtitle')} />
@@ -23,7 +23,7 @@ export function RestaurantSettings() {
         <Card>
           <CardHeader title={t('detailsTitle')} description={t('detailsBody')} />
           <CardBody>
-            <RestaurantForm key={r.id} restaurant={r} />
+            <TenantForm key={r.id} tenant={r} />
           </CardBody>
         </Card>
         <div className="flex flex-col gap-6">
@@ -42,17 +42,17 @@ export function RestaurantSettings() {
               </div>
             </CardBody>
           </Card>
-          {isOwner(role) && <GoLiveCard restaurant={r} />}
+          {isOwner(role) && <GoLiveCard tenant={r} />}
         </div>
       </div>
     </>
   );
 }
 
-export function GoLiveCard({ restaurant: r, onLive }: { restaurant: Restaurant; onLive?: () => void }) {
+export function GoLiveCard({ tenant: r, onLive }: { tenant: Tenant; onLive?: () => void }) {
   const t = useTranslations('dashboard.settings.goLive');
   const toast = useToast();
-  const goLive = useAdminMutation<void, Restaurant>(() => ({ path: '/v1/admin/restaurant/go-live', method: 'POST' }));
+  const goLive = useAdminMutation<void, Tenant>(() => ({ path: '/v1/admin/tenant/go-live', method: 'POST' }));
   const checks = [
     { ok: r.setup?.hasTables, label: t('hasTables'), href: '/dashboard/settings/tables' },
     { ok: r.setup?.hasPeriods, label: t('hasPeriods'), href: '/dashboard/settings/hours' },

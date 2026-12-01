@@ -75,7 +75,7 @@ test('find my booking: validates the email, emails the manage link, reveals noth
 test('settings: manager edits booking page links with validation', async ({ page, request }) => {
   const { staffLogin } = await import('./helpers');
   await staffLogin(page, request, 'manager@salon.demo.tanco');
-  await page.goto('/dashboard/settings/restaurant');
+  await page.goto('/dashboard/settings/business');
   const ig = page.getByLabel(/^Instagram username/);
   await expect(ig).toHaveValue('@luxehairstudio');
   const site = page.getByLabel(/^Website/);

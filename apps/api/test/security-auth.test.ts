@@ -6,7 +6,7 @@ import { SignJWT, UnsecuredJWT } from 'jose';
 import bcrypt from 'bcryptjs';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 import { SIM_ISSUER } from '../src/auth/auth-provider';
 import { MFA_MAX_ATTEMPTS } from '../src/auth/auth.service';
 
@@ -14,7 +14,7 @@ const SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
 
 describe('security: authentication hardening', () => {
   let app: INestApplication;
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   const http = () => request(app.getHttpServer());
   const login = (email: string, password: string) => http().post('/v1/auth/login').send({ email, password });
 
@@ -25,7 +25,7 @@ describe('security: authentication hardening', () => {
   });
   beforeEach(async () => {
     await resetDb();
-    fx = await createRestaurant();
+    fx = await createRestaurantTenant();
   });
 
   describe('login lockout', () => {
@@ -80,7 +80,7 @@ describe('security: authentication hardening', () => {
   });
 
   describe('JWT pinning (HS256, issuer, expiry)', () => {
-    const get = (token: string) => http().get('/v1/admin/restaurant').set('Authorization', `Bearer ${token}`);
+    const get = (token: string) => http().get('/v1/admin/tenant').set('Authorization', `Bearer ${token}`);
 
     it('accepts a valid token', async () => {
       const t = await new SignJWT({ email: fx.users.OWNER.email }).setProtectedHeader({ alg: 'HS256' }).setSubject(fx.users.OWNER.id).setIssuer(SIM_ISSUER).setIssuedAt().setExpirationTime('5m').sign(SECRET);
@@ -115,7 +115,7 @@ describe('security: authentication hardening', () => {
       await get(hs512).expect(401);
       const unknownUser = await new SignJWT({}).setSubject('no-such-user').setIssuer(SIM_ISSUER).setProtectedHeader({ alg: 'HS256' }).setIssuedAt().setExpirationTime('5m').sign(SECRET);
       await get(unknownUser).expect(401);
-      await http().get('/v1/admin/restaurant').set('Authorization', 'Basic abc').expect(401);
+      await http().get('/v1/admin/tenant').set('Authorization', 'Basic abc').expect(401);
     });
   });
 
@@ -145,7 +145,7 @@ describe('security: authentication hardening', () => {
       const me = await http().get('/v1/auth/me').set(auth).expect(200);
       expect(me.body.mustChangePassword).toBe(true);
       expect(me.body.user.mustChangePassword).toBe(true);
-      for (const path of ['/v1/admin/restaurant', '/v1/admin/bookings', '/v1/admin/guests', '/v1/admin/industry-templates', '/v1/admin/webhook-endpoints']) {
+      for (const path of ['/v1/admin/tenant', '/v1/admin/bookings', '/v1/admin/guests', '/v1/admin/industry-templates', '/v1/admin/webhook-endpoints']) {
         const r = await http().get(path).set(auth).expect(403);
         expect(r.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
       }
@@ -158,12 +158,12 @@ describe('security: authentication hardening', () => {
       const ok = await http().post('/v1/auth/password').set(auth).send({ currentPassword: temp, newPassword: 'a-brand-new-password' }).expect(200);
       expect(ok.body).toMatchObject({ mustChangePassword: false, accessToken: expect.any(String) });
       const fresh = { Authorization: `Bearer ${ok.body.accessToken}` };
-      await http().get('/v1/admin/restaurant').set(fresh).expect(200);
+      await http().get('/v1/admin/tenant').set(fresh).expect(200);
       expect((await http().get('/v1/auth/me').set(fresh).expect(200)).body.mustChangePassword).toBe(false);
       await login('temp@example.com', temp).expect(401);
       await login('temp@example.com', 'a-brand-new-password').expect(200);
       const audit = await ownerDb.$transaction(async (tx) => {
-        await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${fx.restaurant.id}, true)`;
+        await tx.$executeRaw`SELECT set_config('app.tenant_id', ${fx.tenant.id}, true)`;
         return tx.auditLog.findMany({ where: { action: 'user.password_changed' } });
       });
       expect(audit).toHaveLength(1);
@@ -175,10 +175,10 @@ describe('security: authentication hardening', () => {
       const old = (await login(email, 'password123').expect(200)).body.accessToken as string;
       await new Promise((r) => setTimeout(r, 1100)); // tokens carry second-precision iat
       const changed = await http().post('/v1/auth/password').set({ Authorization: `Bearer ${old}` }).send({ currentPassword: 'password123', newPassword: 'quiet lantern harbor' }).expect(200);
-      await http().get('/v1/admin/restaurant').set({ Authorization: `Bearer ${old}` }).expect(401);
-      await http().get('/v1/admin/restaurant').set({ Authorization: `Bearer ${changed.body.accessToken}` }).expect(200);
+      await http().get('/v1/admin/tenant').set({ Authorization: `Bearer ${old}` }).expect(401);
+      await http().get('/v1/admin/tenant').set({ Authorization: `Bearer ${changed.body.accessToken}` }).expect(200);
       const relogin = (await login(email, 'quiet lantern harbor').expect(200)).body.accessToken as string;
-      await http().get('/v1/admin/restaurant').set({ Authorization: `Bearer ${relogin}` }).expect(200);
+      await http().get('/v1/admin/tenant').set({ Authorization: `Bearer ${relogin}` }).expect(200);
     });
 
     it('requires authentication', async () => {
@@ -187,22 +187,22 @@ describe('security: authentication hardening', () => {
   });
 
   it('/v1/auth/me lists every membership with name, slug, role and industry (tenant switcher)', async () => {
-    const other = await createRestaurant();
-    await ownerDb.restaurant.update({ where: { id: other.restaurant.id }, data: { industry: 'salon' } });
+    const other = await createRestaurantTenant();
+    await ownerDb.tenant.update({ where: { id: other.tenant.id }, data: { industry: 'salon' } });
     await ownerDb.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${other.restaurant.id}, true)`;
-      await tx.membership.create({ data: { restaurantId: other.restaurant.id, userId: fx.users.OWNER.id, role: 'MANAGER' } });
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${other.tenant.id}, true)`;
+      await tx.membership.create({ data: { tenantId: other.tenant.id, userId: fx.users.OWNER.id, role: 'MANAGER' } });
     });
     const tok = (await login(fx.users.OWNER.email, 'password123').expect(200)).body.accessToken;
     const me = await http().get('/v1/auth/me').set('Authorization', `Bearer ${tok}`).expect(200);
     expect(me.body.memberships).toEqual([
-      expect.objectContaining({ restaurantId: fx.restaurant.id, name: fx.restaurant.name, restaurantName: fx.restaurant.name, slug: fx.restaurant.slug, role: 'OWNER', industry: 'restaurant' }),
-      expect.objectContaining({ restaurantId: other.restaurant.id, name: other.restaurant.name, slug: other.restaurant.slug, role: 'MANAGER', industry: 'salon' }),
+      expect.objectContaining({ tenantId: fx.tenant.id, name: fx.tenant.name, tenantName: fx.tenant.name, slug: fx.tenant.slug, role: 'OWNER', industry: 'restaurant' }),
+      expect.objectContaining({ tenantId: other.tenant.id, name: other.tenant.name, slug: other.tenant.slug, role: 'MANAGER', industry: 'salon' }),
     ]);
-    // X-Restaurant-Id selects among them; a foreign id is refused.
-    const r = await http().get('/v1/admin/restaurant').set('Authorization', `Bearer ${tok}`).set('X-Restaurant-Id', other.restaurant.id).expect(200);
+    // X-Tenant-Id selects among them; a foreign id is refused.
+    const r = await http().get('/v1/admin/tenant').set('Authorization', `Bearer ${tok}`).set('X-Tenant-Id', other.tenant.id).expect(200);
     expect(r.body.industry).toBe('salon');
-    const third = await createRestaurant();
-    await http().get('/v1/admin/restaurant').set('Authorization', `Bearer ${tok}`).set('X-Restaurant-Id', third.restaurant.id).expect(403);
+    const third = await createRestaurantTenant();
+    await http().get('/v1/admin/tenant').set('Authorization', `Bearer ${tok}`).set('X-Tenant-Id', third.tenant.id).expect(403);
   });
 });

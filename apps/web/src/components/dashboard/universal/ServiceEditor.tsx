@@ -146,9 +146,9 @@ function EditorForm({
   const nextTab = SERVICE_TABS[idx + 1];
   const prevTab = SERVICE_TABS[idx - 1];
 
-  const create = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: '/v1/admin/services', method: 'POST', body }), { invalidate: [['services'], ['restaurant']] });
-  const patch = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: `/v1/admin/services/${service?.id}`, method: 'PATCH', body }), { invalidate: [['services'], ['restaurant']] });
-  const putLinks = useAdminMutation<{ id: string; links: ServiceLink[] }>(({ id, links }) => ({ path: `/v1/admin/services/${id}/resources`, method: 'PUT', body: { links } }), { invalidate: [['services'], ['restaurant']] });
+  const create = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: '/v1/admin/services', method: 'POST', body }), { invalidate: [['services'], ['tenant']] });
+  const patch = useAdminMutation<Record<string, unknown>, Service>((body) => ({ path: `/v1/admin/services/${service?.id}`, method: 'PATCH', body }), { invalidate: [['services'], ['tenant']] });
+  const putLinks = useAdminMutation<{ id: string; links: ServiceLink[] }>(({ id, links }) => ({ path: `/v1/admin/services/${id}/resources`, method: 'PUT', body: { links } }), { invalidate: [['services'], ['tenant']] });
 
   // Warn before leaving the page with unsaved edits (browser's own dialog).
   useEffect(() => {

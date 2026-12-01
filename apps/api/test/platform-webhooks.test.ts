@@ -6,7 +6,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 import { emitEvent, sysDb, workerTestModule } from './worker-helpers';
 import { resetEnvCache } from '../src/config/env';
 import { decrypt } from '../src/common/crypto';
@@ -55,7 +55,7 @@ describe('platform: outbound webhooks', () => {
   let worker: Awaited<ReturnType<typeof workerTestModule>>;
   let relay: OutboxRelayService;
   let webhooks: WebhookDeliveryService;
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   let owner: string;
   const rx = receiver();
   let url: string;
@@ -83,7 +83,7 @@ describe('platform: outbound webhooks', () => {
     rx.hits.length = 0;
     rx.set([200]);
     worker.queue.jobs = [];
-    fx = await createRestaurant();
+    fx = await createRestaurantTenant();
     owner = await login(fx.users.OWNER.email);
   });
   afterEach(() => {
@@ -115,7 +115,7 @@ describe('platform: outbound webhooks', () => {
       const p = await http().patch(`/v1/admin/webhook-endpoints/${c.body.id}`).set(auth(owner)).send({ events: ['*'], active: false, description: null }).expect(200);
       expect(p.body).toMatchObject({ events: ['*'], active: false, description: null });
 
-      const audits = await sysDb.auditLog.findMany({ where: { restaurantId: fx.restaurant.id, entity: 'WebhookEndpoint' } });
+      const audits = await sysDb.auditLog.findMany({ where: { tenantId: fx.tenant.id, entity: 'WebhookEndpoint' } });
       expect(audits.map((a) => a.action).sort()).toEqual(['webhook_endpoint.created', 'webhook_endpoint.secret_rotated', 'webhook_endpoint.updated']);
       expect(JSON.stringify(audits)).not.toContain('whsec_');
 
@@ -134,7 +134,7 @@ describe('platform: outbound webhooks', () => {
       await createEndpoint({ url: 'https://user:pw@example.com/x' }).expect(422);
 
       const mine = await createEndpoint({ url }).expect(201);
-      const other = await createRestaurant();
+      const other = await createRestaurantTenant();
       const otherOwner = await login(other.users.OWNER.email);
       await http().get(`/v1/admin/webhook-endpoints/${mine.body.id}`).set(auth(otherOwner)).expect(404);
       await http().patch(`/v1/admin/webhook-endpoints/${mine.body.id}`).set(auth(otherOwner)).send({ active: false }).expect(404);
@@ -155,15 +155,15 @@ describe('platform: outbound webhooks', () => {
       await createEndpoint({ url: `${url}?c`, events: ['reservation.cancelled.v1'] }).expect(201);
       const off = await createEndpoint({ url: `${url}?d` }).expect(201);
       await http().patch(`/v1/admin/webhook-endpoints/${off.body.id}`).set(auth(owner)).send({ active: false }).expect(200);
-      const other = await createRestaurant();
+      const other = await createRestaurantTenant();
       await createEndpoint({ url: `${url}?other` }, await login(other.users.OWNER.email)).expect(201);
 
-      const ev = await emitEvent(fx.restaurant.id, 'reservation.confirmed.v1', { reservationId: 'cres_abc123xyz', from: 'HELD', to: 'CONFIRMED', version: 2 });
-      await emitEvent(fx.restaurant.id, 'auth.mfa_code.v1', { userId: 'u1' }); // internal: never leaves
+      const ev = await emitEvent(fx.tenant.id, 'reservation.confirmed.v1', { reservationId: 'cres_abc123xyz', from: 'HELD', to: 'CONFIRMED', version: 2 });
+      await emitEvent(fx.tenant.id, 'auth.mfa_code.v1', { userId: 'u1' }); // internal: never leaves
       expect(await relay.drain()).toBe(2);
       const ds = await sysDb.webhookDelivery.findMany({ orderBy: { createdAt: 'asc' } });
       expect(ds.map((d) => d.endpointId).sort()).toEqual([all.body.id, confirmedOnly.body.id].sort());
-      expect(ds.every((d) => d.status === 'PENDING' && d.eventId === ev.id && d.restaurantId === fx.restaurant.id)).toBe(true);
+      expect(ds.every((d) => d.status === 'PENDING' && d.eventId === ev.id && d.tenantId === fx.tenant.id)).toBe(true);
       const jobs = worker.queue.jobs.filter((j) => j.name === QUEUES.WEBHOOK_DELIVER);
       expect(jobs.map((j) => j.data.deliveryId).sort()).toEqual(ds.map((d) => d.id).sort());
 
@@ -184,7 +184,7 @@ describe('platform: outbound webhooks', () => {
         id: ev.id,
         type: 'reservation.confirmed.v1',
         occurred_at: ev.createdAt.toISOString(),
-        tenant_id: fx.restaurant.id,
+        tenant_id: fx.tenant.id,
         data: { reservation_id: 'cres_abc123xyz', from: 'HELD', to: 'CONFIRMED', version: 2, reference: 'TR-123XYZ', status: 'CONFIRMED' },
       });
       expect(hit.headers['content-type']).toBe('application/json');
@@ -201,7 +201,7 @@ describe('platform: outbound webhooks', () => {
 
     it('retries with exponential backoff, then succeeds; after 8 failures the delivery is DEAD; replay sends it again', async () => {
       const e = await createEndpoint({ url }).expect(201);
-      await emitEvent(fx.restaurant.id, 'reservation.cancelled.v1', { reservationId: 'r1', version: 3 });
+      await emitEvent(fx.tenant.id, 'reservation.cancelled.v1', { reservationId: 'r1', version: 3 });
       await relay.drain();
       const d0 = await sysDb.webhookDelivery.findFirstOrThrow();
       rx.set([500, 503, 200]);
@@ -230,7 +230,7 @@ describe('platform: outbound webhooks', () => {
       expect(new Set(rx.hits.map((h) => h.body)).size).toBe(1);
 
       // Always failing -> DEAD after WEBHOOK_MAX_ATTEMPTS.
-      await emitEvent(fx.restaurant.id, 'reservation.cancelled.v1', { reservationId: 'r2', version: 3 });
+      await emitEvent(fx.tenant.id, 'reservation.cancelled.v1', { reservationId: 'r2', version: 3 });
       await relay.drain();
       const dead = await sysDb.webhookDelivery.findFirstOrThrow({ where: { status: 'PENDING' } });
       rx.set([500]);
@@ -253,13 +253,13 @@ describe('platform: outbound webhooks', () => {
       expect(await webhooks.deliver(dead.id)).toBe('succeeded');
       const detail = await http().get(`/v1/admin/webhook-deliveries/${dead.id}`).set(auth(owner)).expect(200);
       expect(detail.body).toMatchObject({ status: 'SUCCEEDED', attempts: 1, payload: { type: 'reservation.cancelled.v1' } });
-      const other = await createRestaurant();
+      const other = await createRestaurantTenant();
       await http().post(`/v1/admin/webhook-deliveries/${dead.id}/replay`).set(auth(await login(other.users.OWNER.email))).expect(404);
     });
 
     it('redirects are not followed, timeouts fail, disabled endpoints go DEAD', async () => {
       const e = await createEndpoint({ url }).expect(201);
-      await emitEvent(fx.restaurant.id, 'reservation.confirmed.v1', { reservationId: 'r1', version: 2 });
+      await emitEvent(fx.tenant.id, 'reservation.confirmed.v1', { reservationId: 'r1', version: 2 });
       await relay.drain();
       const d = await sysDb.webhookDelivery.findFirstOrThrow();
       rx.set(['redirect']);
@@ -279,7 +279,7 @@ describe('platform: outbound webhooks', () => {
     it('test event + cursor pagination of deliveries', async () => {
       const e = await createEndpoint({ url }).expect(201);
       const t = await http().post(`/v1/admin/webhook-endpoints/${e.body.id}/test`).set(auth(owner)).expect(202);
-      expect(t.body).toMatchObject({ eventType: 'webhook.test.v1', status: 'PENDING', payload: { type: 'webhook.test.v1', tenant_id: fx.restaurant.id, data: { endpoint_id: e.body.id } } });
+      expect(t.body).toMatchObject({ eventType: 'webhook.test.v1', status: 'PENDING', payload: { type: 'webhook.test.v1', tenant_id: fx.tenant.id, data: { endpoint_id: e.body.id } } });
       expect(await webhooks.enqueueDue()).toBe(1);
       const job = worker.queue.jobs.find((j) => j.name === QUEUES.WEBHOOK_DELIVER)!;
       expect(await webhooks.deliver(job.data.deliveryId)).toBe('succeeded');
@@ -355,7 +355,7 @@ describe('platform: outbound webhooks', () => {
 
     it('re-checks at delivery time (an endpoint created while allowed is refused later, nothing is sent)', async () => {
       const e = await createEndpoint({ url }).expect(201);
-      await emitEvent(fx.restaurant.id, 'reservation.confirmed.v1', { reservationId: 'r1', version: 2 });
+      await emitEvent(fx.tenant.id, 'reservation.confirmed.v1', { reservationId: 'r1', version: 2 });
       await relay.drain();
       process.env.WEBHOOK_ALLOW_PRIVATE = 'false';
       resetEnvCache();

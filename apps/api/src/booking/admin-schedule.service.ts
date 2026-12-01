@@ -55,7 +55,7 @@ export class AdminScheduleService {
     const today = DateTime.now().setZone(zone).toISODate()!;
     const { start, end } = rangeBounds(q.from ?? today, q.to ?? DateTime.fromISO(q.from ?? today).plus({ days: 90 }).toISODate()!, zone);
     return this.tx(rid, async (tx) => {
-      const rows = await tx.blackout.findMany({ where: { restaurantId: rid, startAt: { lt: end }, endAt: { gt: start } }, orderBy: { startAt: 'asc' } });
+      const rows = await tx.blackout.findMany({ where: { tenantId: rid, startAt: { lt: end }, endAt: { gt: start } }, orderBy: { startAt: 'asc' } });
       const names = await this.resourceNames(tx, rows.map((b) => b.resourceId));
       return { items: rows.map((b) => this.blackoutView(b, names)) };
     });
@@ -117,7 +117,7 @@ export class AdminScheduleService {
       const resourceId = input.resourceId ?? null;
       if (resourceId && !(await tx.resource.findUnique({ where: { id: resourceId }, select: { id: true } }))) throw Errors.notFound('Resource');
       const b = await tx.blackout.create({
-        data: { restaurantId: rid, resourceId, startAt: new Date(input.startAt), endAt: new Date(input.endAt), reason: input.reason ?? null, createdById: actor.id ?? null },
+        data: { tenantId: rid, resourceId, startAt: new Date(input.startAt), endAt: new Date(input.endAt), reason: input.reason ?? null, createdById: actor.id ?? null },
       });
       await this.audit.record(tx, rid, actor, 'blackout.created', 'Blackout', b.id, undefined, b);
       this.cache.invalidate(rid);
@@ -171,7 +171,7 @@ export class AdminScheduleService {
     const { start, end } = rangeBounds(from, q.to ?? DateTime.fromISO(from).plus({ days: 30 }).toISODate()!, zone);
     return this.tx(rid, async (tx) => {
       const rows = await tx.session.findMany({
-        where: { restaurantId: rid, startAt: { gte: start, lt: end }, ...(q.serviceId ? { serviceId: q.serviceId } : {}) },
+        where: { tenantId: rid, startAt: { gte: start, lt: end }, ...(q.serviceId ? { serviceId: q.serviceId } : {}) },
         orderBy: { startAt: 'asc' },
         take: 2000,
       });
@@ -213,7 +213,7 @@ export class AdminScheduleService {
         const startAt = new Date(input.startAt);
         const s = await tx.session.create({
           data: {
-            restaurantId: rid,
+            tenantId: rid,
             serviceId: service.id,
             resourceId: resource?.id ?? null,
             startAt,
@@ -245,7 +245,7 @@ export class AdminScheduleService {
         const resource = await this.instructor(tx, input.resourceId);
         const capacity = this.capacityFor(input, resource);
         const closures = new Set(
-          (await tx.closure.findMany({ where: { restaurantId: rid, date: { gte: input.from, lte: input.to } }, select: { date: true } })).map((c) => c.date),
+          (await tx.closure.findMany({ where: { tenantId: rid, date: { gte: input.from, lte: input.to } }, select: { date: true } })).map((c) => c.date),
         );
         const skipped: { date: string; reason: 'DST_GAP' | 'CLOSED' }[] = [];
         const planned: { date: string; startAt: Date; endAt: Date }[] = [];
@@ -285,7 +285,7 @@ export class AdminScheduleService {
         const created: Session[] = [];
         for (const p of planned) {
           const s = await tx.session.create({
-            data: { restaurantId: rid, serviceId: service.id, resourceId: resource?.id ?? null, startAt: p.startAt, endAt: p.endAt, capacity, note: input.note ?? null, seriesId },
+            data: { tenantId: rid, serviceId: service.id, resourceId: resource?.id ?? null, startAt: p.startAt, endAt: p.endAt, capacity, note: input.note ?? null, seriesId },
           });
           await this.occupyInstructor(tx, rid, s, service);
           created.push(s);
@@ -379,7 +379,7 @@ export class AdminScheduleService {
         else
           await tx.rateOverride.upsert({
             where: { serviceId_date: { serviceId, date: r.date } },
-            create: { restaurantId: rid, serviceId, date: r.date, priceMinor: r.priceMinor },
+            create: { tenantId: rid, serviceId, date: r.date, priceMinor: r.priceMinor },
             update: { priceMinor: r.priceMinor },
           });
       }

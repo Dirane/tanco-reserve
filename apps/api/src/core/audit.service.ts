@@ -15,7 +15,7 @@ export const GUEST_ACTOR: Actor = { type: 'GUEST' };
 export class AuditService {
   async record(
     tx: Tx,
-    restaurantId: string,
+    tenantId: string,
     actor: Actor,
     action: string,
     entity: string,
@@ -25,7 +25,7 @@ export class AuditService {
   ) {
     await tx.auditLog.create({
       data: {
-        restaurantId,
+        tenantId,
         actorType: actor.type,
         actorId: actor.id ?? null,
         action,

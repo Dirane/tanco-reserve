@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant, localDate, localInstant } from './helpers/fixtures';
+import { createRestaurantTenant, localDate, localInstant } from './helpers/fixtures';
 
 let app: INestApplication;
 const http = () => request(app.getHttpServer());
@@ -16,13 +16,13 @@ const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 type OwnerTx = Parameters<Parameters<typeof ownerDb.$transaction>[0]>[0];
 const asTenant = <T>(rid: string, fn: (tx: OwnerTx) => Promise<T>) =>
   ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     return fn(tx);
   });
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
 describe('admin: staff bookings', () => {
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   let host: string;
   let small: { id: string; name: string }[];
 
@@ -33,7 +33,7 @@ describe('admin: staff bookings', () => {
   });
   beforeEach(async () => {
     await resetDb();
-    fx = await createRestaurant();
+    fx = await createRestaurantTenant();
     host = await login(fx.users.HOST.email);
     const tables = await http().get('/v1/admin/tables').set(auth(host)).expect(200);
     small = tables.body.items.filter((t: { maxSeats: number }) => t.maxSeats === 2);
@@ -54,7 +54,7 @@ describe('admin: staff bookings', () => {
     const again = await book({ start: localInstant(date, '20:00'), partySize: 2, guest: { name: 'Ana B', email: 'ana@example.com' } }).expect(201);
     expect(again.body.guest.id).toBe(r.body.guest.id);
 
-    const rid = fx.restaurant.id;
+    const rid = fx.tenant.id;
     const events = await asTenant(rid, (tx) => tx.outboxEvent.findMany({ where: { type: 'reservation.confirmed.v1' } }));
     expect(events).toHaveLength(2);
     expect(events[0]!.payload).toMatchObject({ reservationId: expect.any(String), version: 2 });
@@ -77,7 +77,7 @@ describe('admin: staff bookings', () => {
   });
 
   it('staff may exceed online party limits (but not table capacity)', async () => {
-    await asTenant(fx.restaurant.id, (tx) => tx.bookingRules.updateMany({ data: { maxParty: 2 } }));
+    await asTenant(fx.tenant.id, (tx) => tx.bookingRules.updateMany({ data: { maxParty: 2 } }));
     const r = await book({ start: localInstant(localDate(2), '19:00'), partySize: 6, guest: { name: 'Big' } }).expect(201);
     expect(r.body.partySize).toBe(6);
     const tooBig = await book({ start: localInstant(localDate(2), '19:00'), partySize: 30, guest: { name: 'Huge' } }).expect(422);
@@ -90,7 +90,7 @@ describe('admin: staff bookings', () => {
     expect(w.body).toMatchObject({ status: 'SEATED', source: 'WALK_IN', tableId: t.id });
     expect(Math.abs(new Date(w.body.start).getTime() - Date.now())).toBeLessThan(10_000);
     // Walk-ins get no confirmation message event.
-    expect(await asTenant(fx.restaurant.id, (tx) => tx.outboxEvent.count({ where: { type: 'reservation.confirmed.v1' } }))).toBe(0);
+    expect(await asTenant(fx.tenant.id, (tx) => tx.outboxEvent.count({ where: { type: 'reservation.confirmed.v1' } }))).toBe(0);
     const clash = await book({ source: 'WALK_IN', partySize: 2, tableId: t.id, guest: { name: 'Clash' } }).expect(409);
     expect(clash.body.error.code).toBe('SLOT_UNAVAILABLE');
   });
@@ -108,21 +108,21 @@ describe('admin: staff bookings', () => {
     const o = unchanged.body.items.find((x: { id: string }) => x.id === one.body.id);
     expect(o).toMatchObject({ tableId: a.id, version: one.body.version, start });
     // The original allocation is still active (one row, on table a).
-    const allocs = await asTenant(fx.restaurant.id, (tx) => tx.tableAllocation.findMany({ where: { reservationId: one.body.id, active: true } }));
+    const allocs = await asTenant(fx.tenant.id, (tx) => tx.tableAllocation.findMany({ where: { reservationId: one.body.id, active: true } }));
     expect(allocs.map((x) => x.tableId)).toEqual([a.id]);
 
     const later = localInstant(localDate(4), '21:30');
     const moved = await http().patch(`/v1/admin/bookings/${one.body.id}`).set(auth(host)).send({ start: later, tableId: b.id }).expect(200);
     expect(moved.body).toMatchObject({ start: later, tableId: b.id, version: one.body.version + 1, localTime: '21:30' });
-    const ev = await asTenant(fx.restaurant.id, (tx) => tx.outboxEvent.findFirstOrThrow({ where: { type: 'reservation.rescheduled.v1' } }));
+    const ev = await asTenant(fx.tenant.id, (tx) => tx.outboxEvent.findFirstOrThrow({ where: { type: 'reservation.rescheduled.v1' } }));
     expect(ev.payload).toMatchObject({ reservationId: one.body.id, version: one.body.version + 1, tableId: b.id });
-    expect(await asTenant(fx.restaurant.id, (tx) => tx.auditLog.count({ where: { action: 'reservation.moved', entityId: one.body.id } }))).toBe(1);
+    expect(await asTenant(fx.tenant.id, (tx) => tx.auditLog.count({ where: { action: 'reservation.moved', entityId: one.body.id } }))).toBe(1);
 
     // Note-only edit.
     const noted = await http().patch(`/v1/admin/bookings/${one.body.id}`).set(auth(host)).send({ note: 'Birthday' }).expect(200);
     expect(noted.body).toMatchObject({ note: 'Birthday', version: one.body.version + 2 });
-    // Another restaurant's booking id is 404.
-    const other = await createRestaurant();
+    // Another tenant's booking id is 404.
+    const other = await createRestaurantTenant();
     const otherTok = await login(other.users.HOST.email);
     await http().patch(`/v1/admin/bookings/${one.body.id}`).set(auth(otherTok)).send({ note: 'x' }).expect(404);
     await http().post(`/v1/admin/bookings/${one.body.id}/status`).set(auth(otherTok)).send({ status: 'CANCELLED' }).expect(404);
@@ -140,7 +140,7 @@ describe('admin: staff bookings', () => {
     expect(late.body.status).toBe('CONFIRMED');
     const ns = await http().post(`/v1/admin/bookings/${late.body.id}/status`).set(auth(host)).send({ status: 'NO_SHOW' }).expect(200);
     expect(ns.body.status).toBe('NO_SHOW');
-    const g = await asTenant(fx.restaurant.id, (tx) => tx.guest.findFirstOrThrow({ where: { email: 'late@example.com' } }));
+    const g = await asTenant(fx.tenant.id, (tx) => tx.guest.findFirstOrThrow({ where: { email: 'late@example.com' } }));
     expect(g.noShowCount).toBe(1);
 
     const c = await http().post(`/v1/admin/bookings/${future.body.id}/status`).set(auth(host)).send({ status: 'CANCELLED', reason: 'Called' }).expect(200);
@@ -171,7 +171,7 @@ describe('admin: staff bookings', () => {
     const b = await http().post('/v1/admin/bookings').set(auth(host)).set('Idempotency-Key', 'k-123').send(body).expect(201);
     expect(b.body.id).toBe(a.body.id);
     await http().post('/v1/admin/bookings').set(auth(host)).set('Idempotency-Key', 'k-123').send({ ...body, partySize: 3 }).expect(422);
-    expect(await asTenant(fx.restaurant.id, (tx) => tx.reservation.count())).toBe(1);
+    expect(await asTenant(fx.tenant.id, (tx) => tx.reservation.count())).toBe(1);
   });
 
   it('search mode (spec §16): date range, text search, cursor pagination with no gaps or repeats', async () => {

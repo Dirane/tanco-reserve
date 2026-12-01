@@ -19,7 +19,7 @@ export function BookingSummaryCard({ booking }: { booking: PublicBooking }) {
   return (
     <div className="rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)]">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <p className="font-display text-xl font-semibold">{booking.restaurant.name}</p>
+        <p className="font-display text-xl font-semibold">{booking.tenant.name}</p>
         <StatusChip status={booking.status} />
       </div>
       <SummaryList
@@ -31,7 +31,7 @@ export function BookingSummaryCard({ booking }: { booking: PublicBooking }) {
           ...(booking.deposit
             ? [{ icon: CreditCard, label: t('deposit'), value: `${formatMoney(booking.deposit.amount_minor, booking.deposit.currency)} · ${t(`depositStatus.${booking.deposit.status === 'SUCCEEDED' || booking.deposit.status === 'REFUNDED' ? booking.deposit.status : 'PENDING'}`)}`, wide: true }]
             : []),
-          ...(booking.restaurant.address ? [{ icon: MapPin, label: t('address'), value: booking.restaurant.address, wide: true }] : []),
+          ...(booking.tenant.address ? [{ icon: MapPin, label: t('address'), value: booking.tenant.address, wide: true }] : []),
         ]}
       />
       {booking.note && (

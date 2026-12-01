@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Restaurant } from '@prisma/client';
+import type { Tenant } from '@prisma/client';
 import type { BookingLookupInput } from '@tanco/shared';
 import { PrismaService } from '../db/prisma.service';
 import { OutboxService } from '../core/outbox.service';
@@ -23,9 +23,9 @@ export class BookingLookupService {
     private readonly outbox: OutboxService,
   ) {}
 
-  async request(r: Restaurant, input: BookingLookupInput, now = new Date()) {
+  async request(r: Tenant, input: BookingLookupInput, now = new Date()) {
     await this.prisma.tenantTx(r.id, async (tx) => {
-      const guest = await tx.guest.findUnique({ where: { restaurantId_email: { restaurantId: r.id, email: input.email } }, select: { id: true } });
+      const guest = await tx.guest.findUnique({ where: { tenantId_email: { tenantId: r.id, email: input.email } }, select: { id: true } });
       if (!guest) return;
       const bookings = await tx.reservation.findMany({
         where: { guestId: guest.id, status: { in: [...UPCOMING] }, endAt: { gt: now } },

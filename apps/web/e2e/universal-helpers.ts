@@ -28,7 +28,7 @@ export interface E2EService {
 export async function getCatalog(request: APIRequestContext, slug: string) {
   const res = await request.get(`${API_URL}/v1/public/tenants/${slug}/catalog`);
   expect(res.ok(), `catalog for ${slug} — is the demo seeded?`).toBeTruthy();
-  return (await res.json()) as { restaurant: { name: string; time_zone: string }; booking_model: string; services: E2EService[] };
+  return (await res.json()) as { tenant: { name: string; time_zone: string }; booking_model: string; services: E2EService[] };
 }
 
 export async function findService(request: APIRequestContext, slug: string, pick: (s: E2EService) => boolean, what: string) {

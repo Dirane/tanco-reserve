@@ -1,7 +1,7 @@
 /**
  * Typed fetch client for the Tanco Reserve API (docs/api-contract.md).
  * - Converts the error envelope into ApiError (with a stable `code`).
- * - Admin calls carry `Authorization` and (when chosen) `X-Restaurant-Id`.
+ * - Admin calls carry `Authorization` and (when chosen) `X-Tenant-Id`.
  * - Widget calls carry `X-Tanco-Public-Key` when the page was opened with `?pk=`.
  */
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001').replace(/\/$/, '');
@@ -16,7 +16,7 @@ export type ApiErrorCode =
   | 'POLICY_VIOLATION'
   | 'INVALID_TRANSITION'
   | 'IDEMPOTENCY_CONFLICT'
-  | 'RESTAURANT_NOT_LIVE'
+  | 'TENANT_NOT_LIVE'
   | 'TENANT_DISABLED'
   | 'RATE_LIMITED'
   | 'WEBHOOK_SIGNATURE_INVALID'
@@ -55,15 +55,15 @@ export function isApiError(e: unknown, code?: ApiErrorCode): e is ApiError {
 }
 
 /* ---- Request context set by the auth provider / embed shell ---- */
-const ctx: { token: string | null; restaurantId: string | null; publicKey: string | null; onUnauthorized?: () => void } = {
+const ctx: { token: string | null; tenantId: string | null; publicKey: string | null; onUnauthorized?: () => void } = {
   token: null,
-  restaurantId: null,
+  tenantId: null,
   publicKey: null,
 };
 
-export function setAuthContext(token: string | null, restaurantId: string | null) {
+export function setAuthContext(token: string | null, tenantId: string | null) {
   ctx.token = token;
-  ctx.restaurantId = restaurantId;
+  ctx.tenantId = tenantId;
 }
 export function setUnauthorizedHandler(fn: (() => void) | undefined) {
   ctx.onUnauthorized = fn;
@@ -74,7 +74,7 @@ export function setPublicKey(pk: string | null) {
 export function getAuthHeaders(): Record<string, string> {
   const h: Record<string, string> = {};
   if (ctx.token) h.Authorization = `Bearer ${ctx.token}`;
-  if (ctx.restaurantId) h['X-Restaurant-Id'] = ctx.restaurantId;
+  if (ctx.tenantId) h['X-Tenant-Id'] = ctx.tenantId;
   return h;
 }
 

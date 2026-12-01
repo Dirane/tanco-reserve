@@ -4,7 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant } from './helpers/fixtures';
+import { createRestaurantTenant } from './helpers/fixtures';
 import { registeredRoutes } from '../docs-gen/routes';
 
 /**
@@ -34,7 +34,7 @@ const IDS = ['x', "1' OR 1=1--", '../../etc/passwd', '%00', 'a'.repeat(300)];
 beforeAll(async () => {
   await resetDb();
   app = await bootApp();
-  const fx = await createRestaurant({ slug: 'fuzz' });
+  const fx = await createRestaurantTenant({ slug: 'fuzz' });
   token = (await http().post('/v1/auth/login').send({ email: fx.users.OWNER.email, password: 'password123' }).expect(200)).body.accessToken;
 });
 

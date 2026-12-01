@@ -34,16 +34,16 @@ export class WebhookDeliveryService {
   ) {}
 
   /** Create deliveries for one outbox event inside the relay transaction. Returns the newly created ones. */
-  async fanOut(tx: SystemTx, ev: { id: string; restaurantId: string; type: string; payload: unknown; createdAt: Date }, now = new Date()): Promise<WebhookDelivery[]> {
+  async fanOut(tx: SystemTx, ev: { id: string; tenantId: string; type: string; payload: unknown; createdAt: Date }, now = new Date()): Promise<WebhookDelivery[]> {
     if (!isFanOutEvent(ev.type)) return [];
     const endpoints = await tx.webhookEndpoint.findMany({
-      where: { restaurantId: ev.restaurantId, active: true, OR: [{ events: { has: '*' } }, { events: { has: ev.type } }] },
+      where: { tenantId: ev.tenantId, active: true, OR: [{ events: { has: '*' } }, { events: { has: ev.type } }] },
       select: { id: true },
     });
     if (!endpoints.length) return [];
     const body = webhookBody(ev) as unknown as Prisma.InputJsonValue;
     return tx.webhookDelivery.createManyAndReturn({
-      data: endpoints.map((e) => ({ restaurantId: ev.restaurantId, endpointId: e.id, eventId: ev.id, eventType: ev.type, payload: body, status: 'PENDING' as const, nextAttemptAt: now })),
+      data: endpoints.map((e) => ({ tenantId: ev.tenantId, endpointId: e.id, eventId: ev.id, eventType: ev.type, payload: body, status: 'PENDING' as const, nextAttemptAt: now })),
       skipDuplicates: true,
     });
   }

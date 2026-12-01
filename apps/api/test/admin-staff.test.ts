@@ -4,7 +4,7 @@ import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurant, localDate, localInstant } from './helpers/fixtures';
+import { createRestaurantTenant, localDate, localInstant } from './helpers/fixtures';
 
 let app: INestApplication;
 const http = () => request(app.getHttpServer());
@@ -16,12 +16,12 @@ const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 type OwnerTx = Parameters<Parameters<typeof ownerDb.$transaction>[0]>[0];
 const asTenant = <T>(rid: string, fn: (tx: OwnerTx) => Promise<T>) =>
   ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     return fn(tx);
   });
 
 describe('admin: reports, guests, members, audit, payments', () => {
-  let fx: Awaited<ReturnType<typeof createRestaurant>>;
+  let fx: Awaited<ReturnType<typeof createRestaurantTenant>>;
   let owner: string;
 
   beforeAll(async () => (app = await bootApp()));
@@ -31,7 +31,7 @@ describe('admin: reports, guests, members, audit, payments', () => {
   });
   beforeEach(async () => {
     await resetDb();
-    fx = await createRestaurant();
+    fx = await createRestaurantTenant();
     owner = await login(fx.users.OWNER.email);
   });
 
@@ -48,9 +48,9 @@ describe('admin: reports, guests, members, audit, payments', () => {
     // 23:30 local is the next UTC day: must still count on d2 (local).
     await book(d2, '22:30', 3, 'D');
     // An online booking (widget) inserted directly.
-    await asTenant(fx.restaurant.id, (tx) =>
+    await asTenant(fx.tenant.id, (tx) =>
       tx.reservation.create({
-        data: { restaurantId: fx.restaurant.id, partySize: 2, startAt: new Date(localInstant(d2, '12:00')), endAt: new Date(localInstant(d2, '13:15')), status: 'CONFIRMED', source: 'WIDGET', manageToken: 'mt-online' },
+        data: { tenantId: fx.tenant.id, partySize: 2, startAt: new Date(localInstant(d2, '12:00')), endAt: new Date(localInstant(d2, '13:15')), status: 'CONFIRMED', source: 'WIDGET', manageToken: 'mt-online' },
       }),
     );
 
@@ -67,8 +67,8 @@ describe('admin: reports, guests, members, audit, payments', () => {
     expect(csv.text.trim().split('\n')).toEqual(['day,bookings,covers,cancellations,noShows,online', `${d1},3,6,1,0,0`, `${d2},2,5,0,0,1`]);
 
     await http().get(`/v1/admin/reports/bookings?from=${d2}&to=${d1}`).set(auth(mgr)).expect(400);
-    // Another restaurant sees nothing.
-    const other = await createRestaurant();
+    // Another tenant sees nothing.
+    const other = await createRestaurantTenant();
     const o = await http().get(`/v1/admin/reports/bookings?from=${d1}&to=${d2}`).set(auth(await login(other.users.OWNER.email))).expect(200);
     expect(o.body.totals.bookings).toBe(0);
   });
@@ -94,10 +94,10 @@ describe('admin: reports, guests, members, audit, payments', () => {
     const pw = /Temporary password: (\S+)/.exec(mail.body)![1]!;
     const tok = await login('newhost@example.com', pw);
     // Temporary password: admin routes are blocked until the invitee sets their own (Phase 2, module 12).
-    expect((await http().get('/v1/admin/restaurant').set(auth(tok)).expect(403)).body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect((await http().get('/v1/admin/tenant').set(auth(tok)).expect(403)).body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
     // The change returns a fresh session; older tokens are revoked (see security-auth.test.ts).
     const changed = await http().post('/v1/auth/password').set(auth(tok)).send({ currentPassword: pw, newPassword: 'my-own-password-1' }).expect(200);
-    expect((await http().get('/v1/admin/restaurant').set(auth(changed.body.accessToken)).expect(200)).body.id).toBe(fx.restaurant.id);
+    expect((await http().get('/v1/admin/tenant').set(auth(changed.body.accessToken)).expect(200)).body.id).toBe(fx.tenant.id);
 
     await http().post('/v1/admin/members').set(auth(owner)).send({ email: 'newhost@example.com', name: 'Again', role: 'HOST' }).expect(422);
     await http().post('/v1/admin/members').set(auth(owner)).send({ email: 'bad', name: 'X', role: 'HOST' }).expect(400);
@@ -109,26 +109,26 @@ describe('admin: reports, guests, members, audit, payments', () => {
     const last = await http().delete(`/v1/admin/members/${ownerMember.id}`).set(auth(owner)).expect(422);
     expect(last.body.error.code).toBe('POLICY_VIOLATION');
     await http().delete(`/v1/admin/members/${inv.body.id}`).set(auth(owner)).expect(204);
-    await http().get('/v1/admin/restaurant').set(auth(tok)).expect(403);
+    await http().get('/v1/admin/tenant').set(auth(tok)).expect(403);
   });
 
   it('audit lists recent admin changes with actor names (owner only)', async () => {
-    await http().patch('/v1/admin/restaurant').set(auth(owner)).send({ name: 'Audited' }).expect(200);
+    await http().patch('/v1/admin/tenant').set(auth(owner)).send({ name: 'Audited' }).expect(200);
     await book(localDate(2), '19:00', 2, 'Aud');
     const r = await http().get('/v1/admin/audit?limit=10').set(auth(owner)).expect(200);
     const actions = r.body.items.map((i: { action: string }) => i.action);
-    expect(actions).toEqual(expect.arrayContaining(['restaurant.updated', 'reservation.created', 'reservation.confirmed']));
-    expect(r.body.items[0]).toMatchObject({ actorType: 'USER', actorName: `OWNER ${fx.restaurant.slug}` });
-    const upd = r.body.items.find((i: { action: string }) => i.action === 'restaurant.updated');
-    expect(upd.before.name).toBe(fx.restaurant.name);
+    expect(actions).toEqual(expect.arrayContaining(['tenant.updated', 'reservation.created', 'reservation.confirmed']));
+    expect(r.body.items[0]).toMatchObject({ actorType: 'USER', actorName: `OWNER ${fx.tenant.slug}` });
+    const upd = r.body.items.find((i: { action: string }) => i.action === 'tenant.updated');
+    expect(upd.before.name).toBe(fx.tenant.name);
     expect(upd.after.name).toBe('Audited');
     await http().get('/v1/admin/audit?limit=1000').set(auth(owner)).expect(400);
   });
 
   it('payments lists deposits with booking reference', async () => {
     const b = await book(localDate(2), '19:00', 6, 'Dep');
-    await asTenant(fx.restaurant.id, (tx) =>
-      tx.payment.create({ data: { restaurantId: fx.restaurant.id, reservationId: b.body.id, provider: 'simulated', sessionId: 'cs_sim_1', amountMinor: 6000, currency: 'USD', status: 'SUCCEEDED' } }),
+    await asTenant(fx.tenant.id, (tx) =>
+      tx.payment.create({ data: { tenantId: fx.tenant.id, reservationId: b.body.id, provider: 'simulated', sessionId: 'cs_sim_1', amountMinor: 6000, currency: 'USD', status: 'SUCCEEDED' } }),
     );
     const r = await http().get('/v1/admin/payments').set(auth(owner)).expect(200);
     expect(r.body.items).toEqual([

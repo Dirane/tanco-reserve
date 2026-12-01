@@ -16,12 +16,12 @@ import type {
   ServiceModel,
   WaitlistStatus,
 } from '@tanco/shared';
-import type { AdminBooking, Membership, Restaurant } from './types';
+import type { AdminBooking, Membership, Tenant } from './types';
 
 export type { BookingModel, Industry, IntakeField, PaymentMode, PriceUnit, Quote, ResourceType, ServiceModel, WaitlistStatus };
 
-/** Restaurant (tenant) row with the Phase 2 `industry` column. */
-export type Tenant = Omit<Restaurant, 'setup'> & {
+/** Tenant (tenant) row with the Phase 2 `industry` column. */
+export type UniversalTenant = Omit<Tenant, 'setup'> & {
   industry?: Industry | string | null;
   currency?: string | null;
   /** Restaurants: hasTables/hasPeriods/hasRules. Service businesses: hasServices/hasResources/hasBookableService. */

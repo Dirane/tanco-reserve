@@ -41,7 +41,7 @@ export function DetailsForm({
   onExpire: () => void;
 }) {
   const t = useTranslations('booking.details');
-  const zone = catalog.restaurant.time_zone;
+  const zone = catalog.tenant.time_zone;
   const [values, setValues] = useState<GuestDetails>({ name: '', email: '', phone: '', note: '', policy: false, sms: false });
   const [errors, setErrors] = useState<Partial<Record<keyof GuestDetails, string>>>({});
   const nameRef = useRef<HTMLInputElement>(null);

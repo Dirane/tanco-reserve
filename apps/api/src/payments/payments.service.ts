@@ -45,7 +45,7 @@ export class PaymentsService {
   async createPendingPayment(tx: Tx, reservation: Reservation, amountMinor: number, currency: string) {
     return tx.payment.create({
       data: {
-        restaurantId: reservation.restaurantId,
+        tenantId: reservation.tenantId,
         reservationId: reservation.id,
         provider: this.provider.name,
         sessionId: `pending_${randomToken(12)}`,
@@ -58,7 +58,7 @@ export class PaymentsService {
   /** Create the hosted checkout session for a pending payment (called after the booking tx commits). */
   async startCheckout(args: {
     payment: Payment;
-    restaurant: { id: string; slug: string; name: string };
+    tenant: { id: string; slug: string; name: string };
     manageToken: string;
     partySize: number;
     customerEmail?: string | null;
@@ -67,17 +67,17 @@ export class PaymentsService {
   }) {
     const base = env().PUBLIC_BOOKING_URL;
     const session = await this.provider.createCheckout({
-      restaurantId: args.restaurant.id,
+      tenantId: args.tenant.id,
       reservationId: args.payment.reservationId,
       paymentId: args.payment.id,
       amountMinor: args.payment.amountMinor,
       currency: args.payment.currency,
-      description: args.description ?? `Deposit for ${args.partySize} guests at ${args.restaurant.name}`,
+      description: args.description ?? `Deposit for ${args.partySize} guests at ${args.tenant.name}`,
       customerEmail: args.customerEmail,
       successUrl: `${base}/manage/${args.manageToken}?paid=1`,
-      cancelUrl: `${base}/${args.restaurant.slug}?payment=cancelled`,
+      cancelUrl: `${base}/${args.tenant.slug}?payment=cancelled`,
     });
-    await this.prisma.tenantTx(args.restaurant.id, (tx) =>
+    await this.prisma.tenantTx(args.tenant.id, (tx) =>
       tx.payment.update({ where: { id: args.payment.id }, data: { sessionId: session.sessionId } }),
     );
     return session;
@@ -98,8 +98,8 @@ export class PaymentsService {
     if (claimed.count !== 1) return null;
     await this.provider.refund({ sessionId: paid.sessionId, amountMinor: paid.amountMinor, reason });
     const reservation = await tx.reservation.findUniqueOrThrow({ where: { id: reservationId } });
-    await this.audit.record(tx, paid.restaurantId, SYSTEM_ACTOR, 'payment.refunded', 'Payment', paid.id, { status: 'SUCCEEDED' }, { status: 'REFUNDED', refundedMinor: paid.amountMinor, reason });
-    await this.outbox.emit(tx, paid.restaurantId, 'payment.refunded.v1', {
+    await this.audit.record(tx, paid.tenantId, SYSTEM_ACTOR, 'payment.refunded', 'Payment', paid.id, { status: 'SUCCEEDED' }, { status: 'REFUNDED', refundedMinor: paid.amountMinor, reason });
+    await this.outbox.emit(tx, paid.tenantId, 'payment.refunded.v1', {
       reservationId,
       paymentId: paid.id,
       amountMinor: paid.amountMinor,
@@ -131,14 +131,14 @@ export class PaymentsService {
   async applyEvent(event: PaymentWebhookEvent): Promise<WebhookOutcome> {
     const found = await this.prisma.system.payment.findUnique({
       where: { sessionId: event.sessionId },
-      select: { id: true, restaurantId: true },
+      select: { id: true, tenantId: true },
     });
     if (!found) {
       this.log.warn(`Webhook ${event.id} for unknown session ${event.sessionId}`);
       return 'ignored_unknown_session';
     }
 
-    return this.prisma.tenantTx(found.restaurantId, async (tx) => {
+    return this.prisma.tenantTx(found.tenantId, async (tx) => {
       // Serialise concurrent deliveries of events for the same payment.
       await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${found.id} FOR UPDATE`;
       const payment = await tx.payment.findUniqueOrThrow({ where: { id: found.id } });
@@ -156,7 +156,7 @@ export class PaymentsService {
           // Only an unpaid payment can fail/expire; a late failure after success is ignored.
           if (payment.status === 'REQUIRES_PAYMENT') {
             await tx.payment.update({ where: { id: payment.id }, data: { status: to } });
-            await this.audit.record(tx, payment.restaurantId, SYSTEM_ACTOR, `payment.${to.toLowerCase()}`, 'Payment', payment.id, { status: payment.status }, { status: to });
+            await this.audit.record(tx, payment.tenantId, SYSTEM_ACTOR, `payment.${to.toLowerCase()}`, 'Payment', payment.id, { status: payment.status }, { status: to });
           }
           // The booking is left alone: it expires with its hold (the diner may retry payment).
           return to === 'FAILED' ? 'payment_failed' : 'payment_expired';
@@ -172,7 +172,7 @@ export class PaymentsService {
       return reservation.status === 'CONFIRMED' ? 'already_confirmed' : 'recorded';
     }
     await tx.payment.update({ where: { id: payment.id }, data: { status: 'SUCCEEDED' } });
-    await this.audit.record(tx, payment.restaurantId, SYSTEM_ACTOR, 'payment.succeeded', 'Payment', payment.id, { status: payment.status }, { status: 'SUCCEEDED' });
+    await this.audit.record(tx, payment.tenantId, SYSTEM_ACTOR, 'payment.succeeded', 'Payment', payment.id, { status: payment.status }, { status: 'SUCCEEDED' });
 
     if (reservation.status === 'PENDING_PAYMENT' || reservation.status === 'HELD') {
       // Even if the hold time has passed, the inventory is still allocated until the reservation
@@ -192,7 +192,7 @@ export class PaymentsService {
             now,
             extra: { holdExpiresAt: null },
           });
-      await this.outbox.emit(tx, payment.restaurantId, 'payment.succeeded.v1', {
+      await this.outbox.emit(tx, payment.tenantId, 'payment.succeeded.v1', {
         reservationId: reservation.id,
         paymentId: payment.id,
         amountMinor: payment.amountMinor,
@@ -201,7 +201,7 @@ export class PaymentsService {
       return after.status === 'CONFIRMED' ? 'confirmed' : 'awaiting_approval';
     }
     if (['CONFIRMED', 'SEATED', 'CHECKED_IN', 'COMPLETED', 'PENDING_APPROVAL'].includes(reservation.status)) {
-      await this.outbox.emit(tx, payment.restaurantId, 'payment.succeeded.v1', {
+      await this.outbox.emit(tx, payment.tenantId, 'payment.succeeded.v1', {
         reservationId: reservation.id,
         paymentId: payment.id,
         amountMinor: payment.amountMinor,

@@ -24,7 +24,7 @@ export class SimulatedPaymentProvider implements PaymentProvider {
     await this.prisma.system.simCheckoutSession.create({
       data: {
         id: sessionId,
-        restaurantId: req.restaurantId,
+        tenantId: req.tenantId,
         amountMinor: req.amountMinor,
         currency: req.currency,
         description: req.description,

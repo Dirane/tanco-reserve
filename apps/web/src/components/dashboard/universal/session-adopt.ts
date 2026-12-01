@@ -12,7 +12,7 @@ export function adoptSession(res: LoginResponse): boolean {
   try {
     window.sessionStorage.setItem(
       'tanco.session.v1',
-      JSON.stringify({ accessToken: res.accessToken, user: res.user, memberships, restaurantId: memberships[0]?.restaurantId ?? null }),
+      JSON.stringify({ accessToken: res.accessToken, user: res.user, memberships, tenantId: memberships[0]?.tenantId ?? null }),
     );
     return true;
   } catch {

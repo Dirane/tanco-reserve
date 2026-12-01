@@ -37,7 +37,7 @@ export function SessionPicker({
 }) {
   const t = usePublicT('svc.sessions');
   const labels = useServiceLabels();
-  const zone = catalog.restaurant.time_zone;
+  const zone = catalog.tenant.time_zone;
   const today = todayIn(zone);
   const lastDay = plusDays(today, service.max_days_ahead);
   const maxQty = Math.max(1, service.max_quantity);
@@ -45,7 +45,7 @@ export function SessionPicker({
   const [anchor, setAnchor] = useState(() => (initial?.date && initial.date >= today ? initial.date : today));
   const [quantity, setQuantity] = useState(() => clamp(initial?.quantity ?? 1, 1, maxQty));
   const win = weekWindow(anchor, today, service.max_days_ahead);
-  const q = useSessions({ tenant: catalog.restaurant.slug, serviceId: service.id, from: win.from, to: win.to, quantity, enabled: catalog.restaurant.status === 'LIVE' });
+  const q = useSessions({ tenant: catalog.tenant.slug, serviceId: service.id, from: win.from, to: win.to, quantity, enabled: catalog.tenant.status === 'LIVE' });
   const sessions = useMemo(() => [...(q.data?.sessions ?? [])].sort((a, b) => a.start.localeCompare(b.start)), [q.data]);
   const groups = useMemo(() => groupByLocalDate(sessions, zone), [sessions, zone]);
   const canPrev = win.weekOf > weekStart(today);

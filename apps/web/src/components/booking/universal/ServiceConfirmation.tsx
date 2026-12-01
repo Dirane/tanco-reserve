@@ -12,7 +12,7 @@ import { usePublicT } from './lib/i18n';
 export function ServiceConfirmation({ token, booking }: { token: string; booking: PublicServiceBooking & { model: ServiceModel } }) {
   const t = usePublicT('svc.confirmed');
   const { href } = useEmbed();
-  const catalog = useCatalog(booking.restaurant.slug);
+  const catalog = useCatalog(booking.tenant.slug);
   const service = (catalog.data as UniversalCatalog | undefined)?.services?.find((s) => s.id === booking.service?.id);
   const approval = !!service?.requires_approval || booking.status === 'PENDING_APPROVAL';
   const first = booking.guest_name?.split(' ')[0] ?? booking.guest_name;

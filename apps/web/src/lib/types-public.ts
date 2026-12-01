@@ -39,8 +39,8 @@ export interface PublicService {
 }
 
 /** Catalog for any tenant. Restaurants keep `areas`/`rules`; service tenants add `services`. */
-export interface UniversalCatalog extends Omit<Catalog, 'areas' | 'rules' | 'restaurant'> {
-  restaurant: Catalog['restaurant'] & { industry?: Industry | string };
+export interface UniversalCatalog extends Omit<Catalog, 'areas' | 'rules' | 'tenant'> {
+  tenant: Catalog['tenant'] & { industry?: Industry | string };
   booking_model?: 'TABLE_PARTY' | 'SERVICES';
   services?: PublicService[];
   areas?: Catalog['areas'];
@@ -139,7 +139,7 @@ export interface HoldSummary extends ServiceHold {
   waitlist_offer?: boolean;
   session_id?: string | null;
   duration_minutes?: number | null;
-  restaurant?: { slug: string; name: string; time_zone: string };
+  tenant?: { slug: string; name: string; time_zone: string };
   resources?: { name: string; type: string }[];
 }
 
@@ -187,7 +187,7 @@ export interface WaitlistEntryPublic {
   /** Present while an offer is open (status OFFERED and the offered hold is still HELD). */
   offer?: { expires_at: string | null; start: string; claim_url: string } | null;
   created_at?: string;
-  restaurant?: { slug: string; name: string; time_zone: string; phone?: string | null };
+  tenant?: { slug: string; name: string; time_zone: string; phone?: string | null };
 }
 
 export function isServiceCatalog(c: UniversalCatalog | Catalog): c is UniversalCatalog & { services: PublicService[] } {

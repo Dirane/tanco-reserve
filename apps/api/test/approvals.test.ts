@@ -35,9 +35,9 @@ describe('approval workflow', () => {
   /** Consultation that needs approval; optional deposit. Returns a confirmed-by-customer request. */
   async function request_(opts: { deposit?: boolean } = {}) {
     const t = await createTenant({ industry: 'consulting' });
-    const adv = await addResource(t.restaurant.id, { name: 'Advisor' });
+    const adv = await addResource(t.tenant.id, { name: 'Advisor' });
     const svc = await addService(
-      t.restaurant.id,
+      t.tenant.id,
       'TIME_SLOT',
       { name: 'Consultation', durationMinutes: 60, priceMinor: 10000, requiresApproval: true, ...(opts.deposit ? { paymentMode: 'DEPOSIT', depositMinor: 2500 } : {}) },
       [{ resourceId: adv.id }],
@@ -113,9 +113,9 @@ describe('approval workflow', () => {
     const holds = w.mod.get(HoldExpiryService);
     expect(await holds.run()).toEqual([]); // not due yet
     // A plain hold of another service that ran out.
-    const quick = await addService(r.t.restaurant.id, 'TIME_SLOT', { name: 'Quick', durationMinutes: 30 }, [{ resourceId: (await addResource(r.t.restaurant.id, { name: 'B' })).id }]);
+    const quick = await addService(r.t.tenant.id, 'TIME_SLOT', { name: 'Quick', durationMinutes: 30 }, [{ resourceId: (await addResource(r.t.tenant.id, { name: 'B' })).id }]);
     const hold = await http.post('/v1/public/booking-holds').send({ tenant: r.t.slug, service_id: quick.id, start: at(date, '12:00') }).expect(201);
-    await asTenant(r.t.restaurant.id, (tx) => tx.reservation.updateMany({ where: { holdToken: hold.body.hold_token }, data: { holdExpiresAt: new Date(Date.now() - 1000) } }));
+    await asTenant(r.t.tenant.id, (tx) => tx.reservation.updateMany({ where: { holdToken: hold.body.hold_token }, data: { holdExpiresAt: new Date(Date.now() - 1000) } }));
 
     const later = new Date(Date.now() + 49 * 3_600_000);
     const [a, b] = await Promise.all([holds.run(later), holds.run(later)]);

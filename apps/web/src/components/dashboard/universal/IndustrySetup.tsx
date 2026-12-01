@@ -6,13 +6,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, CheckCircle2, Circle, PartyPopper, Rocket } from 'lucide-react';
 import { isApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
-import type { Restaurant } from '@/lib/types';
-import type { IndustrySetupResult, IndustryTemplate, Tenant } from '@/lib/types-admin';
+import type { Tenant } from '@/lib/types';
+import type { IndustrySetupResult, IndustryTemplate, UniversalTenant } from '@/lib/types-admin';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, ErrorState, LinkButton, Skeleton, StepProgress, cn, useToast } from '@/components/ui';
 import { asItems, useAdminMutation, useAdminQuery, type ListResponse } from '../hooks';
 import { PageHeader } from '../PageHeader';
 import { INDUSTRY_STEPS, industryProgress, type IndustryStep, type SetupFacts } from '../setup-progress';
-import { RestaurantForm } from '../settings/RestaurantForm';
+import { TenantForm } from '../settings/TenantForm';
 import { useResources, useServices, useTenant } from './hooks';
 import { useDT } from './i18n';
 import { INDUSTRY_ICONS } from './industries';
@@ -74,7 +74,7 @@ export function IndustrySetup({ onRestaurant }: { onRestaurant: () => void }) {
             <Card>
               <CardHeader title={t('detailsTitle')} description={t('detailsBody')} />
               <CardBody>
-                <RestaurantForm restaurant={r as unknown as Restaurant} onSaved={() => advance('details')} submitLabel={t('saveContinue')} />
+                <TenantForm tenant={r as unknown as Tenant} onSaved={() => advance('details')} submitLabel={t('saveContinue')} />
               </CardBody>
             </Card>
           )}
@@ -86,7 +86,7 @@ export function IndustrySetup({ onRestaurant }: { onRestaurant: () => void }) {
   );
 }
 
-function TemplateStep({ tenant, onApplied, onSkip }: { tenant: Tenant; onApplied: (r: IndustrySetupResult) => void; onSkip: () => void }) {
+function TemplateStep({ tenant, onApplied, onSkip }: { tenant: UniversalTenant; onApplied: (r: IndustrySetupResult) => void; onSkip: () => void }) {
   const t = useDT('dashboard.industrySetup');
   const ti = useDT('dashboard.industries');
   const tm = useDT('dashboard.models');
@@ -264,11 +264,11 @@ function ReviewStep({ onBack, onNext }: { onBack: () => void; onNext: () => void
   );
 }
 
-function LiveStep({ tenant: r }: { tenant: Tenant }) {
+function LiveStep({ tenant: r }: { tenant: UniversalTenant }) {
   const t = useDT('dashboard.industrySetup');
   const toast = useToast();
   const router = useRouter();
-  const goLive = useAdminMutation<void, Tenant>(() => ({ path: '/v1/admin/restaurant/go-live', method: 'POST' }));
+  const goLive = useAdminMutation<void, UniversalTenant>(() => ({ path: '/v1/admin/tenant/go-live', method: 'POST' }));
   const checks = [
     { ok: r.setup?.hasServices, label: t('checkServices'), href: '/dashboard/services' },
     { ok: r.setup?.hasResources, label: t('checkResources'), href: '/dashboard/resources' },

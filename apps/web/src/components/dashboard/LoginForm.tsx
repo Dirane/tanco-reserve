@@ -12,7 +12,7 @@ import { DEMO_ACCOUNTS, DEMO_MODE } from '@/components/marketing/demo-data';
 import { useDT } from './universal/i18n';
 import { lockedUntilFrom, useCountdown } from './universal/lockout';
 
-type Step = 'credentials' | 'mfa' | 'restaurant' | 'done';
+type Step = 'credentials' | 'mfa' | 'tenant' | 'done';
 
 function formatCountdown(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -23,7 +23,7 @@ function formatCountdown(sec: number): string {
 export function LoginForm({ next }: { next: string }) {
   const t = useTranslations('login');
   const router = useRouter();
-  const { ready, session, login, verifyMfa, switchRestaurant } = useAuth();
+  const { ready, session, login, verifyMfa, switchTenant } = useAuth();
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,7 +50,7 @@ export function LoginForm({ next }: { next: string }) {
 
   const afterLogin = (memberships: unknown[]) => {
     setLockedUntil(null);
-    setStep(memberships.length > 1 ? 'restaurant' : 'done');
+    setStep(memberships.length > 1 ? 'tenant' : 'done');
   };
 
   const describe = (e: unknown) => {
@@ -272,7 +272,7 @@ export function LoginForm({ next }: { next: string }) {
         </form>
       )}
 
-      {step === 'restaurant' && session && (
+      {step === 'tenant' && session && (
         <div className="flex flex-col gap-5">
           <div>
             <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">{tl('pickTitle')}</h1>
@@ -280,14 +280,14 @@ export function LoginForm({ next }: { next: string }) {
           </div>
           <ul className="flex flex-col gap-2">
             {session.memberships.map((m) => (
-              <li key={m.restaurantId}>
+              <li key={m.tenantId}>
                 <button
                   type="button"
-                  onClick={() => { switchRestaurant(m.restaurantId); router.replace(next); }}
+                  onClick={() => { switchTenant(m.tenantId); router.replace(next); }}
                   className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line-strong bg-surface px-4 text-left hover:border-brand hover:bg-brand-soft focus-visible:outline-3"
                 >
                   <Building2 size={18} aria-hidden="true" className="text-brand" />
-                  <span className="flex-1 font-medium">{m.restaurantName}</span>
+                  <span className="flex-1 font-medium">{m.tenantName}</span>
                   <span className="text-sm font-medium capitalize text-ink-muted">{m.role.toLowerCase()}</span>
                 </button>
               </li>

@@ -5,13 +5,13 @@ import { generateTables, restaurantTemplateV1 } from '@tanco/shared';
 import { ownerDb } from './db';
 
 /**
- * Creates a LIVE restaurant with the v1 template (areas, tables, dinner + lunch, rules)
+ * Creates a LIVE restaurant tenant with the v1 template (areas, tables, dinner + lunch, rules)
  * plus owner / manager / host users (password: "password123"). Uses the owner connection
  * with RLS bypassed via set_config per row-insert transaction.
  */
-export async function createRestaurant(opts: { slug?: string; tableCount?: number; timeZone?: string; status?: 'DRAFT' | 'LIVE'; deposit?: number | null } = {}) {
+export async function createRestaurantTenant(opts: { slug?: string; tableCount?: number; timeZone?: string; status?: 'DRAFT' | 'LIVE'; deposit?: number | null } = {}) {
   const slug = opts.slug ?? `r-${Math.random().toString(36).slice(2, 8)}`;
-  const restaurant = await ownerDb.restaurant.create({
+  const tenant = await ownerDb.tenant.create({
     data: {
       slug,
       name: `Test ${slug}`,
@@ -25,26 +25,26 @@ export async function createRestaurant(opts: { slug?: string; tableCount?: numbe
       allowedOrigins: ['http://localhost:5555'],
     },
   });
-  const rid = restaurant.id;
+  const rid = tenant.id;
   const hash = await bcrypt.hash('password123', 4);
   const users = await ownerDb.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT set_config('app.restaurant_id', ${rid}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${rid}, true)`;
     const areas: Record<string, string> = {};
     for (const [i, name] of restaurantTemplateV1.areas.entries()) {
-      areas[name] = (await tx.area.create({ data: { restaurantId: rid, name, sortOrder: i } })).id;
+      areas[name] = (await tx.area.create({ data: { tenantId: rid, name, sortOrder: i } })).id;
     }
     for (const t of generateTables(opts.tableCount ?? 14)) {
       await tx.diningTable.create({
-        data: { restaurantId: rid, areaId: areas[t.area]!, name: t.name, minSeats: t.minSeats, maxSeats: t.maxSeats },
+        data: { tenantId: rid, areaId: areas[t.area]!, name: t.name, minSeats: t.minSeats, maxSeats: t.maxSeats },
       });
     }
     for (const p of restaurantTemplateV1.servicePeriods)
       for (const weekday of p.weekdays)
-        await tx.servicePeriod.create({ data: { restaurantId: rid, name: p.name, weekday, startTime: p.start, endTime: p.end } });
+        await tx.servicePeriod.create({ data: { tenantId: rid, name: p.name, weekday, startTime: p.start, endTime: p.end } });
     const r = restaurantTemplateV1.rules;
     await tx.bookingRules.create({
       data: {
-        restaurantId: rid,
+        tenantId: rid,
         slotMinutes: r.slotMinutes,
         maxDaysAhead: r.maxDaysAhead,
         minNoticeMinutes: r.minNoticeMinutes,
@@ -61,15 +61,15 @@ export async function createRestaurant(opts: { slug?: string; tableCount?: numbe
     for (const role of ['OWNER', 'MANAGER', 'HOST'] as const) {
       const email = `${role.toLowerCase()}@${slug}.test`;
       const u = await tx.user.create({ data: { email, name: `${role} ${slug}`, passwordHash: hash } });
-      await tx.membership.create({ data: { restaurantId: rid, userId: u.id, role } });
+      await tx.membership.create({ data: { tenantId: rid, userId: u.id, role } });
       out[role] = { id: u.id, email };
     }
     return out;
   });
-  return { restaurant, users };
+  return { tenant, users };
 }
 
-/** A date N days from today in the restaurant's zone (YYYY-MM-DD). */
+/** A date N days from today in the tenant's zone (YYYY-MM-DD). */
 export const localDate = (days: number, zone = 'America/Chicago') => DateTime.now().setZone(zone).plus({ days }).toISODate()!;
 
 export const localInstant = (date: string, hhmm: string, zone = 'America/Chicago') =>

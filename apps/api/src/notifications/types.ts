@@ -5,7 +5,7 @@ export const NOTIFICATION_TYPES = [
   'pending_payment',
   'rescheduled',
   'cancelled',
-  'cancelled_restaurant',
+  'cancelled_by_tenant',
   'reminder_24h',
   'payment_receipt',
   'refund',
@@ -21,7 +21,7 @@ export type NotificationChannel = 'email' | 'sms';
 
 /** Payload of a send-notification / send-reminder job. (reservationId, type, channel, version) is the dedupe key. */
 export interface NotificationJob {
-  restaurantId: string;
+  tenantId: string;
   reservationId: string;
   type: NotificationType;
   channel: NotificationChannel;
@@ -55,7 +55,7 @@ export interface NotificationContext {
   cancel_reason: string | null;
   manage_url: string;
   ics_url: string;
-  restaurant: { id: string; name: string; phone: string | null; email: string | null; accent_color: string; logo_url: string | null; address: string | null; time_zone: string };
+  tenant: { id: string; name: string; phone: string | null; email: string | null; accent_color: string; logo_url: string | null; address: string | null; time_zone: string };
   /** Booking model and universal details; absent = TABLE_PARTY (restaurant table, the original wording). */
   model?: BookingModel;
   service_name?: string | null;

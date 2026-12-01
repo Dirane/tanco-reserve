@@ -32,14 +32,14 @@ export class DevCheckoutController {
   @Get(':id')
   async get(@Param('id') id: string) {
     const s = await this.session(id);
-    const restaurant = await this.prisma.system.restaurant.findUnique({ where: { id: s.restaurantId }, select: { name: true } });
+    const tenant = await this.prisma.system.tenant.findUnique({ where: { id: s.tenantId }, select: { name: true } });
     return {
       id: s.id,
       amount_minor: s.amountMinor,
       currency: s.currency,
       description: s.description,
       status: s.status,
-      restaurant_name: restaurant?.name ?? null,
+      tenant_name: tenant?.name ?? null,
       success_url: s.successUrl,
       cancel_url: s.cancelUrl,
     };

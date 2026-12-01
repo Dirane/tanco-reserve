@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Restaurant } from '@prisma/client';
+import type { Tenant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import {
   computeSlots,
@@ -33,7 +33,7 @@ export class ServiceAvailabilityService {
     return s;
   }
 
-  private cached<T>(r: Restaurant, key: string, date: string, fn: () => Promise<T>): Promise<T> {
+  private cached<T>(r: Tenant, key: string, date: string, fn: () => Promise<T>): Promise<T> {
     const hit = this.cache.get<T>(r.id, date, 0, key);
     if (hit) return Promise.resolve(hit);
     return fn().then((v) => {
@@ -42,7 +42,7 @@ export class ServiceAvailabilityService {
     });
   }
 
-  availability(r: Restaurant, serviceId: string, q: ServiceAvailabilityQuery) {
+  availability(r: Tenant, serviceId: string, q: ServiceAvailabilityQuery) {
     const key = `slots|${serviceId}|${q.quantity}|${q.resource_id ?? ''}|${q.duration_minutes ?? ''}`;
     return this.cached(r, key, q.date, () =>
       this.prisma.tenantTx(r.id, async (tx) => {
@@ -64,7 +64,7 @@ export class ServiceAvailabilityService {
     );
   }
 
-  sessions(r: Restaurant, serviceId: string, q: { from: string; to: string; quantity: number }) {
+  sessions(r: Tenant, serviceId: string, q: { from: string; to: string; quantity: number }) {
     return this.cached(r, `sessions|${serviceId}|${q.to}|${q.quantity}`, q.from, () =>
       this.prisma.tenantTx(r.id, async (tx) => {
         const s = await this.service(tx, serviceId, ['CAPACITY_SESSION']);
@@ -102,7 +102,7 @@ export class ServiceAvailabilityService {
     );
   }
 
-  stay(r: Restaurant, serviceId: string, q: { check_in: string; check_out: string; quantity: number }) {
+  stay(r: Tenant, serviceId: string, q: { check_in: string; check_out: string; quantity: number }) {
     return this.cached(r, `stay|${serviceId}|${q.check_out}|${q.quantity}`, q.check_in, () =>
       this.prisma.tenantTx(r.id, async (tx) => {
         const s = await this.service(tx, serviceId, ['NIGHTLY_STAY']);
@@ -123,7 +123,7 @@ export class ServiceAvailabilityService {
     );
   }
 
-  stayCalendar(r: Restaurant, serviceId: string, q: { from: string; days: number }) {
+  stayCalendar(r: Tenant, serviceId: string, q: { from: string; days: number }) {
     return this.cached(r, `stay-calendar|${serviceId}|${q.days}`, q.from, () =>
       this.prisma.tenantTx(r.id, async (tx) => {
         const s = await this.service(tx, serviceId, ['NIGHTLY_STAY']);

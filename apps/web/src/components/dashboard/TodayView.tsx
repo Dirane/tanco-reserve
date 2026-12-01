@@ -9,7 +9,7 @@ import { Button, EmptyState, ErrorState, LinkButton, Skeleton, StatusChip, cn } 
 import { BookingActions } from './BookingActions';
 import { BookingDrawer } from './BookingDrawer';
 import { DatePager } from './DatePager';
-import { useAdminQuery, useBookings, useRestaurant } from './hooks';
+import { useAdminQuery, useBookings, useTenantQuery } from './hooks';
 import { PageHeader, StatCard } from './PageHeader';
 import { useDateParam } from './useDateParam';
 import { useIndustry } from './universal/hooks';
@@ -18,12 +18,12 @@ import { ServiceToday } from './universal/ServiceToday';
 const FILTERS = ['ALL', 'UPCOMING', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 
 export function TodayView() {
-  const restaurant = useRestaurant();
+  const tenant = useTenantQuery();
   const { isRestaurant } = useIndustry();
-  if (restaurant.isPending) return <TodaySkeleton />;
-  if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
-  if (!isRestaurant) return <ServiceToday zone={restaurant.data.timeZone} />;
-  return <Today zone={restaurant.data.timeZone} />;
+  if (tenant.isPending) return <TodaySkeleton />;
+  if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
+  if (!isRestaurant) return <ServiceToday zone={tenant.data.timeZone} />;
+  return <Today zone={tenant.data.timeZone} />;
 }
 
 function Today({ zone }: { zone: string }) {

@@ -6,7 +6,7 @@ import { BOOKING_URL } from '@/lib/api';
 import { contrastRatio, ensureContrastOnWhite, isHexColor } from '@/lib/color';
 import type { WidgetSettings as Widget } from '@/lib/types';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, ErrorState, Input, Skeleton, useToast } from '@/components/ui';
-import { useAdminMutation, useAdminQuery, useRestaurant } from '../hooks';
+import { useAdminMutation, useAdminQuery, useTenantQuery } from '../hooks';
 
 export function buildSnippet(slug: string, pk: string) {
   return `<div id="tanco-reserve"></div>\n<script src="${BOOKING_URL}/widget/v1.js" data-tenant="${slug}" data-pk="${pk}" data-target="#tanco-reserve" async></script>`;
@@ -14,11 +14,11 @@ export function buildSnippet(slug: string, pk: string) {
 
 export function WidgetSettings({ onSaved, compact }: { onSaved?: () => void; compact?: boolean }) {
   const q = useAdminQuery<Widget>(['widget'], '/v1/admin/widget');
-  const restaurant = useRestaurant();
-  if (q.isPending || restaurant.isPending) return <Skeleton className="h-96" />;
+  const tenant = useTenantQuery();
+  if (q.isPending || tenant.isPending) return <Skeleton className="h-96" />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
-  if (restaurant.isError) return <ErrorState error={restaurant.error} onRetry={() => restaurant.refetch()} />;
-  return <WidgetEditor widget={q.data} slug={restaurant.data.slug} onSaved={onSaved} compact={compact} />;
+  if (tenant.isError) return <ErrorState error={tenant.error} onRetry={() => tenant.refetch()} />;
+  return <WidgetEditor widget={q.data} slug={tenant.data.slug} onSaved={onSaved} compact={compact} />;
 }
 
 function WidgetEditor({ widget, slug, onSaved, compact }: { widget: Widget; slug: string; onSaved?: () => void; compact?: boolean }) {
