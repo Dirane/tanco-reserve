@@ -156,6 +156,82 @@ export function addMonth(d: Date, months = 1): Date {
   return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), lastDay), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()));
 }
 
+/* ---------- Billing periods (prepaid terms) ---------- */
+
+/** How long a business pays for at once, with a discount for longer periods (managed by Tanco staff). */
+export interface BillingTerm {
+  months: number;
+  discountPercent: number;
+  active: boolean;
+}
+
+export const DEFAULT_BILLING_TERMS: BillingTerm[] = [
+  { months: 1, discountPercent: 0, active: true },
+  { months: 3, discountPercent: 5, active: true },
+  { months: 6, discountPercent: 10, active: true },
+  { months: 12, discountPercent: 15, active: true },
+];
+
+export interface TermQuoteInput {
+  /** Monthly plan price. */
+  priceMinor: number;
+  months: number;
+  termDiscountPercent: number;
+  promo?: (PromotionLike & { durationMonths: number | null }) | null;
+  /** Discounted months the promotion still has (renewals); defaults to its duration. */
+  promoMonthsLeft?: number | null;
+  /** Free days added to the first paid period (the plan's trial), 0 otherwise. */
+  bonusDays?: number;
+}
+
+export interface TermQuote {
+  months: number;
+  priceMinor: number;
+  /** price × months */
+  subtotalMinor: number;
+  termDiscountMinor: number;
+  promoDiscountMinor: number;
+  /** Months the promotion discount covers in this period. */
+  promoMonths: number;
+  /** What is paid: subtotal − discounts. Nothing else is ever added. */
+  totalMinor: number;
+  /** total ÷ months, for "$42.50 / month" displays. */
+  perMonthMinor: number;
+  bonusDays: number;
+}
+
+/**
+ * The price of one billing period. Used by the API to charge and by the web app to show the same numbers.
+ * The period discount applies to the monthly price; a promotion then applies to each covered month.
+ */
+export function quoteTerm(q: TermQuoteInput): TermQuote {
+  const months = Math.max(1, Math.trunc(q.months));
+  const pct = Math.min(100, Math.max(0, q.termDiscountPercent));
+  const subtotalMinor = q.priceMinor * months;
+  const termDiscountMinor = Math.round((subtotalMinor * pct) / 100);
+  const monthlyAfterTerm = Math.round((q.priceMinor * (100 - pct)) / 100);
+  const promoLeft = q.promo ? (q.promoMonthsLeft !== undefined && q.promoMonthsLeft !== null ? q.promoMonthsLeft : (q.promo.durationMonths ?? months)) : 0;
+  const promoMonths = q.promo ? Math.max(0, Math.min(months, promoLeft)) : 0;
+  const promoDiscountMinor = Math.min(subtotalMinor - termDiscountMinor, discountFor(monthlyAfterTerm, q.promo) * promoMonths);
+  const totalMinor = Math.max(0, subtotalMinor - termDiscountMinor - promoDiscountMinor);
+  return {
+    months,
+    priceMinor: q.priceMinor,
+    subtotalMinor,
+    termDiscountMinor,
+    promoDiscountMinor,
+    promoMonths,
+    totalMinor,
+    perMonthMinor: Math.round(totalMinor / months),
+    bonusDays: q.bonusDays ?? 0,
+  };
+}
+
+/** End of a period that starts now: N months on, plus any free days. */
+export function termEnd(start: Date, months: number, bonusDays = 0): Date {
+  return new Date(addMonth(start, months).getTime() + bonusDays * 86_400_000);
+}
+
 /* ---------- Schemas ---------- */
 
 const promoCode = z
@@ -256,6 +332,28 @@ export type ChoosePlanInput = z.infer<typeof choosePlanSchema>;
 
 /** POST /v1/admin/billing/promo-preview and /promo */
 export const promoCodeSchema = z.object({ code: promoCode, planId: z.string().min(1).max(64) });
+
+/** PUT /v1/platform/billing/terms — the full list of billing periods. */
+export const billingTermsSchema = z
+  .object({
+    terms: z
+      .array(z.object({ months: z.number().int().min(1).max(36), discountPercent: z.number().int().min(0).max(50), active: z.boolean() }))
+      .min(1)
+      .max(8),
+  })
+  .superRefine((v, ctx) => {
+    if (new Set(v.terms.map((t) => t.months)).size !== v.terms.length) ctx.addIssue({ code: 'custom', path: ['terms'], message: 'Each period can be listed once' });
+    if (!v.terms.some((t) => t.active)) ctx.addIssue({ code: 'custom', path: ['terms'], message: 'Offer at least one period' });
+  })
+  .transform((v) => ({ terms: [...v.terms].sort((a, b) => a.months - b.months) }));
+
+/** POST /v1/admin/billing/checkout and /quote — the server works out every amount. */
+export const checkoutSchema = z.object({
+  planId: z.string().min(1).max(64),
+  months: z.number().int().min(1).max(36),
+  promoCode: promoCode.optional(),
+});
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
 
 /** GET /v1/billing/plans (public price list) */
 export const publicPlansQuerySchema = z.object({ industry: z.enum(INDUSTRIES).optional() });

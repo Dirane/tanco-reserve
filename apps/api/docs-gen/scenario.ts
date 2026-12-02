@@ -496,6 +496,14 @@ async function onboarding() {
   await call({ ...a, method: 'GET', route: '/v1/admin/industry-templates', summary: 'Industry templates (services, resources, hours, rules)' }, { url: '/v1/admin/industry-templates', token: tok }, 200);
   await call({ ...a, method: 'POST', route: '/v1/admin/setup/industry', summary: 'Apply an industry template to a new (DRAFT) business', body: Sx.industrySetupSchema }, { url: '/v1/admin/setup/industry', token: tok, body: { template: 'medical' } }, 201);
   await call({ ...a, method: 'POST', route: '/v1/admin/setup/industry', summary: 'Apply an industry template to a new (DRAFT) business', body: Sx.industrySetupSchema }, { url: '/v1/admin/setup/industry', token: tok, body: { template: 'medical' }, example: 'Already set up' }, 422);
+  // Going live needs a paid plan: price check, hosted checkout, signed provider webhook (simulated Pay button here).
+  await call({ tag: 'Admin · Business', roles: ['OWNER'], method: 'POST', route: '/v1/admin/tenant/go-live', summary: 'Open online booking once the setup checklist is complete' }, { url: '/v1/admin/tenant/go-live', token: tok, example: 'No paid plan yet' }, 422);
+  const physioPlans = (await raw('GET', '/v1/billing/plans', { industry: 'medical' })).plans as { id: string; name: string }[];
+  const physioPlan = physioPlans.find((p) => p.name === 'Core') ?? physioPlans[0]!;
+  await call(quoteOp(), { url: '/v1/admin/billing/quote', token: tok, body: { planId: physioPlan.id, months: 12 }, example: '12 months (first subscription: free days on top)' }, 200);
+  const co = await call(checkoutOp(), { url: '/v1/admin/billing/checkout', token: tok, body: { planId: physioPlan.id, months: 12, returnTo: 'setup' }, example: 'Pay for 12 months' }, 201);
+  await raw('POST', `/v1/dev/sim/checkout/${String(co.checkoutUrl).split('/').pop()}/pay`);
+  await call(checkoutGetOp(), { url: `/v1/admin/billing/checkouts/${co.id}`, token: tok, example: 'Paid (the plan has started)' }, 200);
   await call({ tag: 'Admin · Business', roles: ['OWNER', 'MANAGER'], method: 'POST', route: '/v1/admin/tenant/go-live', summary: 'Open online booking once the setup checklist is complete' }, { url: '/v1/admin/tenant/go-live', token: tok, example: 'Service business goes live' }, 200);
   const pw: OpMeta = { tag: 'Auth', method: 'POST', route: '/v1/auth/password', summary: 'Change your password (revokes older sessions, returns a fresh one)', body: Sx.passwordChangeSchema };
   await call(pw, { url: '/v1/auth/password', token: tok, body: { currentPassword: 'wrong', newPassword: 'another-long-pass-7' }, example: 'Wrong current password' }, 422);
@@ -536,15 +544,57 @@ async function controlPlane() {
   const sup = await raw('POST', '/v1/auth/login', undefined, { email: 'support@tanco.demo', password: 'demo1234' });
   const supTok = (await raw('POST', '/v1/auth/mfa/verify', undefined, { challengeId: sup.challengeId, code: await mfaCode('support@tanco.demo') })).accessToken as string;
   await call(suspend, { url: `/v1/platform/tenants/${sushi.id}/suspend`, token: supTok, body: { reason: 'Payment dispute under review' }, example: 'Support level lacks tenants.suspend' }, 403);
+  await administration(tok, supTok);
   await billing(tok, supTok);
+}
+
+/** Helping businesses, payment reminders, plan actions, reports and exports (platform console). */
+async function administration(admin: string, support: string) {
+  const t = { tag: 'Platform (Tanco operators)', roles: ['PLATFORM_ADMIN'] };
+  const priv = (p: string) => `Tanco staff with MFA and the \`${p}\` privilege. Recorded in the business's audit log and the platform activity log.`;
+  const bella = await DB.tenant.findUniqueOrThrow({ where: { slug: 'bella-trattoria' } });
+  const sushi = await DB.tenant.findUniqueOrThrow({ where: { slug: 'sushi-kaze' } });
+  await call({ ...t, method: 'GET', route: '/v1/platform/tenants', summary: 'All businesses (search, status filter, cursor pagination)' } as OpMeta, { url: '/v1/platform/tenants', token: admin, query: { plan: 'none', industry: 'restaurant' }, example: 'Restaurants without a plan' }, 200);
+  const manager = await DB.user.findUniqueOrThrow({ where: { email: 'manager@demo.tanco' } });
+  const reset: OpMeta = { ...t, method: 'POST', route: '/v1/platform/tenants/{id}/members/{userId}/reset-password', summary: "Reset a business admin's password (owner or manager)", description: `${priv('tenants.support')} A temporary password is emailed to that person only (never returned); their sessions are signed out and they choose a new password at the next sign-in. Hosts and Tanco staff accounts are refused.` } as OpMeta;
+  await call(reset, { url: `/v1/platform/tenants/${bella.id}/members/${manager.id}/reset-password`, token: support }, 200);
+  const host = await DB.user.findUniqueOrThrow({ where: { email: 'host@demo.tanco' } });
+  await call(reset, { url: `/v1/platform/tenants/${bella.id}/members/${host.id}/reset-password`, token: support, example: 'Hosts are refused' }, 422);
+  await call({ ...t, method: 'POST', route: '/v1/platform/tenants/{id}/notes', summary: 'Internal note about a business (never shown to the business)', description: 'Tanco staff with MFA and the `tenants.support` privilege.', body: Sx.platformNoteSchema } as OpMeta, { url: `/v1/platform/tenants/${bella.id}/notes`, token: support, body: { body: 'Called the owner about moving to a 12-month period.' } }, 201);
+  const rem: OpMeta = { ...t, method: 'POST', route: '/v1/platform/billing/reminders', summary: 'Email payment reminders to the owners of one or many businesses', description: `${priv('billing.manage')} The reminder is picked from each plan: finish paying to go live, renewal coming up, plan ending, plan ended. Businesses reminded in the last 24 hours are skipped unless \`force\` is set.`, body: Sx.sendRemindersSchema } as OpMeta;
+  await call(rem, { url: '/v1/platform/billing/reminders', token: admin, body: { tenantIds: [sushi.id, bella.id] } }, 200);
+  await call(rem, { url: '/v1/platform/billing/reminders', token: support, body: { tenantIds: [sushi.id] }, example: 'Support level lacks billing.manage' }, 403);
+  await call({ ...t, method: 'POST', route: '/v1/platform/tenants/{id}/subscription/extend', summary: 'Add free days to the running plan (no charge)', description: priv('billing.manage'), body: Sx.extendSubscriptionSchema } as OpMeta, { url: `/v1/platform/tenants/${bella.id}/subscription/extend`, token: admin, body: { days: 7, reason: 'Booking page outage on 2 Dec' } }, 200);
+  await call({ ...t, method: 'POST', route: '/v1/platform/tenants/{id}/subscription/cancel', summary: 'End the plan at the end of the paid period (nothing more is charged)', description: priv('billing.manage'), body: Sx.subscriptionReasonSchema } as OpMeta, { url: `/v1/platform/tenants/${bella.id}/subscription/cancel`, token: admin, body: { reason: 'Owner asked by phone' } }, 200);
+  await call({ ...t, method: 'POST', route: '/v1/platform/tenants/{id}/subscription/resume', summary: 'Undo an end-of-period cancellation', description: priv('billing.manage'), body: Sx.subscriptionReasonSchema } as OpMeta, { url: `/v1/platform/tenants/${bella.id}/subscription/resume`, token: admin, body: { reason: 'Owner changed their mind' } }, 200);
+  await call({ ...t, method: 'GET', route: '/v1/platform/reports', summary: 'Revenue, sign-ups and bookings for a date range (by month, plan and business type)', description: 'Tanco staff with MFA and the `reports.view` privilege. Default: the last 12 months. Counts and amounts only.', query: Sx.platformRangeSchema } as OpMeta, { url: '/v1/platform/reports', token: admin }, 200);
+  const exp = (route: string, summary: string, p: string) => ({ ...t, method: 'GET', route, summary, description: `Tanco staff with MFA and the \`${p}\` privilege. CSV (spreadsheet-safe: no cell is read as a formula). Business data and counts only, never customer details.` }) as OpMeta;
+  await call(exp('/v1/platform/exports/businesses.csv', 'Export every business with its plan (CSV)', 'reports.view'), { url: '/v1/platform/exports/businesses.csv', token: admin }, 200);
+  await call(exp('/v1/platform/exports/bills.csv', 'Export paid bills in a date range (CSV)', 'reports.view'), { url: '/v1/platform/exports/bills.csv', token: admin, query: { from: '2026-01-01' } }, 200);
+  await call(exp('/v1/platform/exports/activity.csv', 'Export the platform activity log in a date range (CSV)', 'activity.view'), { url: '/v1/platform/exports/activity.csv', token: admin }, 200);
 }
 
 /* ------------------------------ subscriptions ------------------------------ */
 
+const FLAT = 'One flat price per plan: no booking fees, no per-guest fees, nothing added on top.';
+const quoteOp = () =>
+  ({ tag: 'Admin · Billing', roles: ['OWNER'], method: 'POST', route: '/v1/admin/billing/quote', summary: 'Price for a plan and billing period (and code): exactly what the checkout will charge', description: `${FLAT} Longer periods carry the period discount; a first subscription gets the plan's free days on top of the first period.`, body: Sx.checkoutSchema }) as OpMeta;
+const checkoutOp = () =>
+  ({
+    tag: 'Admin · Billing',
+    roles: ['OWNER'],
+    method: 'POST',
+    route: '/v1/admin/billing/checkout',
+    summary: "Pay for a plan and billing period: returns the payment provider's hosted checkout page",
+    description: `${FLAT} Every amount is worked out by the server from the plan, period and code. The plan starts only when the provider's signed webhook confirms the payment (POST /v1/webhooks/payments/{provider}) and the paid amount matches; returning to the success page grants nothing. \`returnTo\` (setup | billing) picks where the provider sends the owner back. The same open request is reused for 30 minutes. A 100% discount needs no payment (status PAID at once).`,
+    body: Sx.checkoutSchema,
+  }) as OpMeta;
+const checkoutGetOp = () => ({ tag: 'Admin · Billing', roles: ['OWNER'], method: 'GET', route: '/v1/admin/billing/checkouts/{id}', summary: 'Payment status (the return page polls this until the webhook has arrived)' }) as OpMeta;
+
 async function billing(admin: string, support: string) {
-  const flat = 'One flat monthly price per plan: no booking fees, no per-guest fees, nothing added on top.';
+  const flat = FLAT;
   // Public price list (website pricing section).
-  const pub: OpMeta = { tag: 'Billing', auth: 'none', method: 'GET', route: '/v1/billing/plans', summary: 'Public price list: the plans a business type can choose', description: `${flat} A business type with plans of its own sees only those; otherwise the plans for all business types.`, query: Sx.publicPlansQuerySchema } as OpMeta;
+  const pub: OpMeta = { tag: 'Billing', auth: 'none', method: 'GET', route: '/v1/billing/plans', summary: 'Public price list: the plans a business type can choose, and the billing periods on offer', description: `${flat} A business type with plans of its own sees only those; otherwise the plans for all business types.`, query: Sx.publicPlansQuerySchema } as OpMeta;
   await call(pub, { url: '/v1/billing/plans', example: 'Default plans' }, 200);
   await call(pub, { url: '/v1/billing/plans', query: { industry: 'medical' }, example: 'For one business type' }, 200);
 
@@ -552,16 +602,22 @@ async function billing(admin: string, support: string) {
   const login = await raw('POST', '/v1/auth/login', undefined, { email: 'sushi.owner@demo.tanco', password: 'demo1234' });
   const owner = (login.challengeId ? (await raw('POST', '/v1/auth/mfa/verify', undefined, { challengeId: login.challengeId, code: await mfaCode('sushi.owner@demo.tanco') })).accessToken : login.accessToken) as string;
   const b = { tag: 'Admin · Billing', roles: ['OWNER'] };
-  await call({ ...b, method: 'GET', route: '/v1/admin/billing', summary: 'Current plan, the plans this business can choose, and bills', description: flat } as OpMeta, { url: '/v1/admin/billing', token: owner }, 200);
+  await call({ ...b, method: 'GET', route: '/v1/admin/billing', summary: 'Current plan, plans and billing periods this business can choose, and bills', description: flat } as OpMeta, { url: '/v1/admin/billing', token: owner }, 200);
   const plans = (await raw('GET', '/v1/billing/plans')).plans as { id: string; name: string }[];
   const core = plans.find((p) => p.name === 'Core') ?? plans[0]!;
   const pro = plans.find((p) => p.name === 'Pro') ?? plans[plans.length - 1]!;
   const preview: OpMeta = { ...b, method: 'POST', route: '/v1/admin/billing/promo-preview', summary: 'Check a promotion code against a plan (nothing is changed)', body: Sx.promoCodeSchema } as OpMeta;
   await call(preview, { url: '/v1/admin/billing/promo-preview', token: owner, body: { code: 'WELCOME20', planId: core.id } }, 200);
   await call(preview, { url: '/v1/admin/billing/promo-preview', token: owner, body: { code: 'NOSUCHCODE', planId: core.id }, example: 'Unknown code' }, 400);
-  const choose: OpMeta = { ...b, method: 'POST', route: '/v1/admin/billing/subscription', summary: 'Start a plan, switch plan, or come back after cancelling', description: `${flat} A business's first plan starts with the plan's free trial. A switch applies at once; the new price starts with the next bill (no part-month charges).`, body: Sx.choosePlanSchema } as OpMeta;
-  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: core.id }, example: 'Start a plan (free trial)' }, 200);
-  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: pro.id, promoCode: 'WELCOME20' }, example: 'Switch plan with a promotion code' }, 200);
+  await call(quoteOp(), { url: '/v1/admin/billing/quote', token: owner, body: { planId: core.id, months: 3, promoCode: 'WELCOME20' }, example: '3 months with a promotion code' }, 200);
+  await call(quoteOp(), { url: '/v1/admin/billing/quote', token: owner, body: { planId: core.id, months: 2 }, example: 'Period not offered' }, 400);
+  const choose: OpMeta = { ...b, method: 'POST', route: '/v1/admin/billing/subscription', summary: 'Switch plan (or keep a plan you were cancelling)', description: `${flat} Applies at once; the new price starts with the next renewal (no part-period charges). Starting a plan goes through checkout.`, body: Sx.choosePlanSchema } as OpMeta;
+  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: core.id }, example: 'No plan yet: pay through checkout' }, 422);
+  const co = await call(checkoutOp(), { url: '/v1/admin/billing/checkout', token: owner, body: { planId: core.id, months: 3, promoCode: 'WELCOME20', returnTo: 'billing' }, example: '3 months with a code' }, 201);
+  await call(checkoutGetOp(), { url: `/v1/admin/billing/checkouts/${co.id}`, token: owner, example: 'Waiting for payment' }, 200);
+  await raw('POST', `/v1/dev/sim/checkout/${String(co.checkoutUrl).split('/').pop()}/pay`);
+  await call(checkoutGetOp(), { url: `/v1/admin/billing/checkouts/${co.id}`, token: owner, example: 'Paid' }, 200);
+  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: pro.id }, example: 'Switch plan' }, 200);
   await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: pro.id }, example: 'Already on this plan' }, 422);
   await call({ ...b, method: 'POST', route: '/v1/admin/billing/promo', summary: 'Add a promotion code to the current plan (each code once per business)', body: z.object({ code: z.string() }) } as OpMeta, { url: '/v1/admin/billing/promo', token: owner, body: { code: 'WELCOME20' }, example: 'Code already used' }, 400);
   await call({ ...b, method: 'POST', route: '/v1/admin/billing/cancel', summary: 'Cancel: the plan keeps working until the end of the paid period, then nothing more is charged' } as OpMeta, { url: '/v1/admin/billing/cancel', token: owner }, 200);
@@ -581,6 +637,9 @@ async function billing(admin: string, support: string) {
   const del: OpMeta = { ...t, method: 'DELETE', route: '/v1/platform/billing/plans/{id}', summary: 'Delete a plan nobody has used (otherwise hide it)', description: priv } as OpMeta;
   await call(del, { url: `/v1/platform/billing/plans/${core.id}`, token: admin, example: 'Plan in use' }, 422);
   await call(del, { url: `/v1/platform/billing/plans/${clinic.id}`, token: admin }, 204);
+  const termsOp: OpMeta = { ...t, method: 'PUT', route: '/v1/platform/billing/terms', summary: 'Billing periods on offer and their discounts (the full list)', description: `${priv} Current subscribers keep the period and discount they bought.`, body: Sx.billingTermsSchema } as OpMeta;
+  await call(termsOp, { url: '/v1/platform/billing/terms', token: admin, body: { terms: [{ months: 1, discountPercent: 0, active: true }, { months: 3, discountPercent: 5, active: true }, { months: 6, discountPercent: 10, active: true }, { months: 12, discountPercent: 15, active: true }] } }, 200);
+  await call(termsOp, { url: '/v1/platform/billing/terms', token: admin, body: { terms: [{ months: 1, discountPercent: 0, active: false }] }, example: 'At least one period must be offered' }, 400);
   const createPromo: OpMeta = { ...t, method: 'POST', route: '/v1/platform/billing/promotions', summary: 'Create a promotion code (percent or amount off the monthly price, for N bills or every bill)', description: priv, body: Sx.promotionCreateSchema } as OpMeta;
   const promo = await call(createPromo, { url: '/v1/platform/billing/promotions', token: admin, body: { code: 'SPRING10', kind: 'AMOUNT', value: 1000, durationMonths: 2, maxRedemptions: 100 } }, 201);
   await call(createPromo, { url: '/v1/platform/billing/promotions', token: admin, body: { code: 'SPRING10', kind: 'PERCENT', value: 10 }, example: 'Code already exists' }, 400);

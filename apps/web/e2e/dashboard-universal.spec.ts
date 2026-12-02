@@ -216,12 +216,17 @@ test('signup → industry template → go live', async ({ page }) => {
   await page.getByRole('button', { name: 'Apply template' }).click();
   await expect(page.getByText(/Template applied/)).toBeVisible({ timeout: 30_000 });
   const steps = page.getByRole('navigation', { name: 'Setup steps' });
-  await expect(steps.getByText('Step 2 of 4')).toBeVisible();
-  await expect(steps.getByText('2 of 4 complete')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Finish setup, 2 of 4 steps complete' })).toBeVisible();
+  await expect(steps.getByText('Step 2 of 5')).toBeVisible();
+  await expect(steps.getByText('2 of 5 complete')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Finish setup, 2 of 5 steps complete' })).toBeVisible();
   await page.getByRole('button', { name: 'Save and continue' }).click();
   await expect(page.getByText('Check what was created')).toBeVisible();
   await page.getByRole('button', { name: 'Looks good, continue' }).click();
+  // Plan & payment: monthly Core, paid on the (simulated) hosted page, then back to go live.
+  await expect(page.getByRole('radio', { name: /Core/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Pay $50.00 securely' }).click();
+  await page.getByRole('button', { name: 'Pay $50.00' }).click();
+  await expect(page.getByText('Payment received')).toBeVisible();
   await page.getByRole('button', { name: 'Go live', exact: true }).click();
   await expect(page.getByText("You're live! Customers can now book.")).toBeVisible();
 });

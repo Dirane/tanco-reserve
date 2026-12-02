@@ -150,7 +150,7 @@ Tanco staff privileges (assigned per person in the console's **Staff** tab): `te
 | | |
 |---|---|
 | Staff dashboard | http://localhost:3000/login · new business: http://localhost:3000/signup |
-| Tanco platform console | http://localhost:3000/platform (MFA required) · `admin@tanco.demo` (Admin: businesses, staff, activity, billing) · `support@tanco.demo` (Support: view businesses) |
+| Tanco platform console | http://localhost:3000/platform (MFA required) · `admin@tanco.demo` (Admin: everything) · `support@tanco.demo` (Support: view businesses, help their admins) |
 | Dev Inbox (simulated email / SMS / webhooks) | http://localhost:3000/dev/inbox |
 | Widget demo | http://localhost:3000/widget/demo.html |
 | API reference | http://localhost:3001/docs (`/openapi.json`, `/health`, `/ready`) |
@@ -196,18 +196,52 @@ Set the mode and keys in `apps/api/.env`, then restart the API and worker.
 
 ### Subscriptions
 
-Businesses pay one flat monthly price for their plan, with no booking fees, per-guest fees or other charges
-(`packages/shared/src/billing.ts`, `apps/api/src/billing`):
-- Default plans for every business type: Basic $25, Core $50, Pro $100 (seeded once, then managed in the platform
-  console → Billing by staff with the `billing.manage` privilege). A business type can get plans of its own, which
-  then replace the defaults for that type.
-- Owners choose, switch or cancel in the dashboard → Plan & billing; picking a plan on the website pricing section
-  (`/#pricing`) starts it at signup. A first plan starts with its free trial; a switch applies at once and the new
-  price starts with the next bill; cancelling stops renewal at the end of the paid month. Price changes by Tanco
-  apply to new choices; current subscribers keep their price.
-- Promotion codes: percent or amount off, for N bills or every bill, with optional dates, plan list and use limit
-  (demo code `WELCOME20`). Each code once per business.
-- The worker bills renewals hourly (`renew-subscriptions`). Payments are recorded through the simulated provider.
+Businesses pay one flat price for their plan, with no booking fees, per-guest fees or other charges
+(`packages/shared/src/billing.ts`, `apps/api/src/billing`).
+
+**Getting started** (`/get-started`, every "Get started" link): 1. choose business type and plan → 2. create the
+account → 3. set up (the setup wizard) → 4. Plan & payment: choose the billing period (1, 3, 6 or 12 months by default;
+longer periods carry a discount) and an optional promotion code, then pay on the payment provider's hosted page →
+go live. Going live needs a paid plan.
+
+**Payment security**
+- The browser sends only the plan, the period and the code; the API works out every amount (`quoteTerm`, the same
+  formula the page uses to show prices) and creates the hosted checkout.
+- The plan starts only when the provider's signed webhook (`POST /v1/webhooks/payments/{provider}`, the same verified,
+  de-duplicated endpoint as booking deposits) confirms the payment and the paid amount matches. Returning to the
+  success page grants nothing; the page polls `GET /v1/admin/billing/checkouts/{id}`.
+- Owners only; checkouts are tenant data (row-level security); return addresses are fixed paths, never from the client;
+  an open checkout is reused for 30 minutes.
+
+**Plans and prices** (platform console → Billing, privilege `billing.manage`): plans per business type (a type's own
+plans replace the defaults for it), prices, free days added to a first paid period, comparison-table features,
+billing periods and their discounts, promotion codes (percent or amount, for N months or every month, dates, plan
+list, use limit; demo code `WELCOME20`). Price and period changes apply to new payments; subscribers keep what they
+bought.
+
+**Owners** (dashboard → Plan & billing): pay for a plan, switch plan (applies at once, new price from the next
+renewal), add a code, cancel (keeps working to the end of the paid period) or resume, and see bills.
+Renewals repeat the same period and are billed hourly by the worker (`renew-subscriptions`).
+Payments go through the simulated provider in development (`/sim/checkout/…`), Stripe Checkout with `PAYMENT_MODE=stripe`.
+
+### Platform console (`/platform`)
+
+An admin dashboard for Tanco staff (MFA required), with a side menu filtered by each person's privileges:
+- **Overview**: businesses, monthly revenue, collected in 30 days, paying / without a plan, bookings; revenue and
+  sign-ups per month; businesses that need attention (renewing soon, plans ending, signed up but unpaid).
+- **Businesses**: search and filter by status, business type and plan state; open a business for its plan and bills,
+  team, internal notes, reminder history and platform actions. Actions: suspend / reactivate (`tenants.suspend`),
+  reset an owner's or manager's password (`tenants.support`: a temporary password is emailed to them only, they are
+  signed out everywhere and choose a new password at the next sign-in), add free days, end at period end or keep the
+  plan (`billing.manage`), and payment reminders.
+- **Subscriptions**: every plan and renewal; select businesses to email payment reminders (the reminder fits each
+  plan: finish paying, renewal coming up, plan ending, plan ended; not twice in 24 hours unless forced). The worker
+  also sends renewal and plan-ending notices 7 days ahead and nudges businesses unpaid after 3 days
+  (`billing-reminders`, daily).
+- **Plans & pricing**, **Reports** (revenue by month, plan and business type; sign-ups; bookings) with CSV exports of
+  businesses, bills and the activity log (`reports.view`; spreadsheet-safe, never customer details), **Staff**, **Activity**.
+
+Every change is recorded in the business's audit log (actor PLATFORM) and the platform activity log.
 
 ### Password policy
 

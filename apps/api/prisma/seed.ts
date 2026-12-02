@@ -15,7 +15,7 @@ import { Prisma, PrismaClient, type BookingSource, type ReservationStatus, type 
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { DateTime } from 'luxon';
-import { addMonth, DEFAULT_PLANS, discountFor, generateTables, industryTemplate, quoteFor, restaurantTemplateV1, turnMinutesFor, type Industry, PLATFORM_ACCESS_LEVELS } from '@tanco/shared';
+import { addMonth, DEFAULT_BILLING_TERMS, DEFAULT_PLANS, discountFor, generateTables, industryTemplate, quoteFor, restaurantTemplateV1, turnMinutesFor, type Industry, PLATFORM_ACCESS_LEVELS } from '@tanco/shared';
 import { AllocationService } from '../src/core/allocation.service';
 import { applyIndustryTemplate } from '../src/platform/template-setup';
 
@@ -454,6 +454,7 @@ const DAY_MS = 86_400_000;
 
 /** Default plans (created once; prices edited in the platform console are kept), a demo code and demo subscriptions. */
 async function seedBilling() {
+  for (const t of DEFAULT_BILLING_TERMS) await db.billingTerm.upsert({ where: { months: t.months }, update: {}, create: t });
   for (const [i, p] of DEFAULT_PLANS.entries()) {
     await db.subscriptionPlan.upsert({
       where: { id: `plan_${p.key}` },

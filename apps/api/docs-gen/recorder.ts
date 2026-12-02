@@ -46,10 +46,10 @@ export interface Recording {
 const SHOW_HEADERS = ['idempotency-key', 'x-tanco-public-key', 'x-tenant-id', 'origin', 'tanco-signature', 'stripe-signature', 'x-tanco-signature', 'x-tanco-timestamp', 'x-tanco-event-id'];
 
 /** Fields whose values are credentials or one-time tokens (shortened in the published examples). */
-const SECRET_KEY = /(token|secret|password|signature|^publicKey$|^public_key$|^code$|^challengeId$)/i;
+const SECRET_KEY = /(token|secret|password|signature|^publicKey$|^public_key$|^code$|^challengeId$|^sessionId$|^session_id$)/i;
 const shorten = (v: string) => (v.length > 12 ? `${v.slice(0, 6)}…(redacted)` : v);
 /** Long random path segments are tokens (manage links, holds, offers, checkout sessions). */
-const shortenPathTokens = (v: string) => v.replace(/\/([\w-]{32,})(?=[/?#\s\\]|$)/g, (_, seg: string) => `/${shorten(seg)}`);
+const shortenPathTokens = (v: string) => v.replace(/\/([\w-]{24,})(?=[/?#\s\\]|$)/g, (_, seg: string) => `/${shorten(seg)}`);
 
 /**
  * Example values for the published reference: JWTs and every token/secret/key field are shortened, so the

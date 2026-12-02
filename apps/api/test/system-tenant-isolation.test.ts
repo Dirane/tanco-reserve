@@ -68,6 +68,9 @@ async function populate(fx: Fx) {
     const hook = await tx.webhookEndpoint.create({ data: { tenantId: rid, url: 'https://b.example/hook', secretEnc: 'x' } });
     const delivery = await tx.webhookDelivery.create({ data: { tenantId: rid, endpointId: hook.id, eventId: 'evt_b', eventType: 'reservation.confirmed.v1', payload: {} } });
     const member = await tx.membership.findFirstOrThrow({ where: { tenantId: rid, role: 'HOST' } });
+    const pay = await tx.subscriptionCheckout.create({
+      data: { tenantId: rid, planId: 'plan_b', planName: 'B', months: 1, priceMinor: 100, subtotalMinor: 100, totalMinor: 100, expiresAt: new Date('2030-01-01T00:00:00Z') },
+    });
     Object.assign(bIds, {
       areas: [area.id],
       tables: [table.id],
@@ -85,6 +88,7 @@ async function populate(fx: Fx) {
       'webhook-deliveries': [delivery.id],
       members: [member.id, member.userId],
       checkout: [],
+      checkouts: [pay.id],
     });
   });
 }

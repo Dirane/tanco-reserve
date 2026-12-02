@@ -20,7 +20,7 @@ export async function SiteFooter() {
     {
       title: t('colAccount'),
       links: [
-        { href: '/signup', label: t('getStarted') },
+        { href: '/get-started', label: t('getStarted') },
         { href: '/login', label: t('signIn') },
       ],
     },

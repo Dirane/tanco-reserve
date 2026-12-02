@@ -4,47 +4,15 @@ import { Receipt, Tag } from 'lucide-react';
 import { isApiError } from '@/lib/api';
 import { formatDate, formatMoney } from '@/lib/format';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Dialog, EmptyState, ErrorState, Input, SimulatedBadge, Skeleton, useToast, type Tone } from '@/components/ui';
-import { PlanCard, planPrice, type PlanInfo } from '@/components/billing/PlanCard';
+import { PlanCard, planPrice } from '@/components/billing/PlanCard';
 import { PlanComparison } from '@/components/billing/PlanComparison';
+import { CheckoutReturn, PlanPayment } from '@/components/billing/PlanPayment';
+import type { BillingOverview, Plan, Subscription } from '@/components/billing/types';
 import { useDT } from '../universal/i18n';
 import { useAdminMutation, useAdminQuery, useTenantQuery } from '../hooks';
 
-interface Plan extends PlanInfo {
-  industry: string | null;
-}
-interface Subscription {
-  id: string;
-  status: 'TRIALING' | 'ACTIVE' | 'CANCELED';
-  plan: Plan;
-  priceMinor: number;
-  currency: string;
-  nextBillMinor: number;
-  promotion: { code: string; kind: 'PERCENT' | 'AMOUNT'; value: number; discountMinor: number; billsLeft: number | null } | null;
-  currentPeriodStart: string;
-  currentPeriodEnd: string;
-  cancelAtPeriodEnd: boolean;
-  canceledAt: string | null;
-  trialUsed: boolean;
-}
-interface Invoice {
-  id: string;
-  planName: string;
-  periodStart: string;
-  periodEnd: string;
-  amountMinor: number;
-  discountMinor: number;
-  totalMinor: number;
-  currency: string;
-  promotionCode: string | null;
-  status: string;
-  paidAt: string | null;
-}
-export interface BillingOverview {
-  industry: string | null;
-  subscription: Subscription | null;
-  plans: Plan[];
-  invoices: Invoice[];
-}
+export type { BillingOverview } from '@/components/billing/types';
+
 interface PromoPreview {
   code: string;
   kind: 'PERCENT' | 'AMOUNT';
@@ -85,6 +53,7 @@ export function BillingSettings() {
 
   return (
     <div className="flex flex-col gap-8">
+      <CheckoutReturn zone={zone} />
       <Alert tone="info">
         <span className="inline-flex flex-wrap items-center gap-2">
           <SimulatedBadge />
@@ -106,13 +75,14 @@ export function BillingSettings() {
                 <span className="tabular text-xl font-semibold">{planPrice(running.priceMinor, running.currency)}</span>
                 <span className="text-ink-muted">{t('perMonth')}</span>
               </p>
+              <p className="text-sm text-ink-muted">{t('periodLabel', { count: running.termMonths })}</p>
               {running.priceMinor !== running.plan.priceMinor && <p className="text-sm text-ink-muted">{t('lockedPrice')}</p>}
               <p className="mt-2 text-[15px]">
                 {running.cancelAtPeriodEnd
                   ? t('endsOn', { date: date(running.currentPeriodEnd) })
                   : running.status === 'TRIALING'
                     ? t('trialUntil', { date: date(running.currentPeriodEnd), amount: formatMoney(running.nextBillMinor, running.currency) })
-                    : t('nextBill', { amount: formatMoney(running.nextBillMinor, running.currency), date: date(running.currentPeriodEnd) })}
+                    : t('nextRenewal', { amount: formatMoney(running.nextBillMinor, running.currency), date: date(running.currentPeriodEnd) })}
               </p>
               {running.promotion && (
                 <p className="mt-1 inline-flex items-center gap-1.5 text-sm text-success">
@@ -139,12 +109,17 @@ export function BillingSettings() {
           </CardBody>
         </Card>
       ) : (
-        <Alert tone={sub ? 'warning' : 'info'} title={t('noPlanTitle')}>
-          {sub ? t('endedOn', { date: date(sub.canceledAt ?? sub.currentPeriodEnd) }) : t('noPlanBody')}
-        </Alert>
+        <>
+          <Alert tone={sub ? 'warning' : 'info'} title={t('noPlanTitle')}>
+            {sub ? t('endedOn', { date: date(sub.canceledAt ?? sub.currentPeriodEnd) }) : t('noPlanBody')}
+          </Alert>
+          {/* No plan: pay for a plan and billing period (the only way to start one). */}
+          <PlanPayment returnTo="billing" zone={zone} />
+        </>
       )}
 
-      {/* Plans */}
+      {/* Plans: switching while a plan runs; otherwise just the comparison */}
+      {running && (
       <section aria-labelledby="plans-heading" className="scroll-mt-24">
         <h2 id="plans-heading" className="text-lg font-semibold">
           {t('plansTitle')}
@@ -178,6 +153,8 @@ export function BillingSettings() {
           <PlanComparison plans={plans} currentPlanId={running?.plan.id} />
         </div>
       </section>
+      )}
+      {!running && <PlanComparison plans={plans} />}
 
       {running && <PromoCard />}
 

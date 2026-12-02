@@ -57,6 +57,7 @@ export function GoLiveCard({ tenant: r, onLive }: { tenant: Tenant; onLive?: () 
     { ok: r.setup?.hasTables, label: t('hasTables'), href: '/dashboard/settings/tables' },
     { ok: r.setup?.hasPeriods, label: t('hasPeriods'), href: '/dashboard/settings/hours' },
     { ok: r.setup?.hasRules, label: t('hasRules'), href: '/dashboard/settings/rules' },
+    { ok: r.setup?.hasPlan, label: t('hasPlan'), href: '/dashboard/settings/billing' },
   ];
   const ready = checks.every((c) => c.ok);
   return (

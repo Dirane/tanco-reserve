@@ -1,9 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma, Promotion, Subscription, SubscriptionPlan } from '@prisma/client';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { BillingTerm, Prisma, Promotion, Subscription, SubscriptionCheckout, SubscriptionPlan } from '@prisma/client';
 import {
   addMonth,
   discountFor,
   plansForIndustry,
+  quoteTerm,
+  termEnd,
+  type CheckoutInput,
   promotionProblem,
   PROMOTION_PROBLEM_TEXT,
   type ChoosePlanInput,
@@ -15,9 +18,14 @@ import {
 import { PrismaService } from '../db/prisma.service';
 import { AuditService, type Actor } from '../core/audit.service';
 import { Errors } from '../common/errors';
+import { env } from '../config/env';
+import { PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/ports';
+import { activateFromCheckout } from './checkout-events';
 
 type Db = Prisma.TransactionClient;
 const DAY = 86_400_000;
+/** How long a hosted checkout stays payable. */
+const CHECKOUT_MINUTES = 30;
 /** Renewal catch-up limit per run (a worker that was down for months bills one period at a time). */
 const MAX_PERIODS_PER_RUN = 3;
 
@@ -36,6 +44,29 @@ export function planView(p: SubscriptionPlan) {
     highlighted: p.highlighted,
     active: p.active,
     sortOrder: p.sortOrder,
+  };
+}
+
+export const termView = (t: BillingTerm) => ({ months: t.months, discountPercent: t.discountPercent, active: t.active });
+
+function checkoutView(c: SubscriptionCheckout) {
+  return {
+    id: c.id,
+    status: c.status,
+    planId: c.planId,
+    planName: c.planName,
+    months: c.months,
+    priceMinor: c.priceMinor,
+    subtotalMinor: c.subtotalMinor,
+    termDiscountMinor: c.termDiscountMinor,
+    promoDiscountMinor: c.promoDiscountMinor,
+    promotionCode: c.promotionCode,
+    totalMinor: c.totalMinor,
+    bonusDays: c.bonusDays,
+    currency: c.currency,
+    checkoutUrl: c.status === 'OPEN' ? c.checkoutUrl : null,
+    expiresAt: c.expiresAt.toISOString(),
+    paidAt: c.paidAt?.toISOString() ?? null,
   };
 }
 
@@ -59,6 +90,12 @@ export function promotionView(p: Promotion) {
 
 type SubWithRelations = Subscription & { plan: SubscriptionPlan; promotion: Promotion | null };
 
+/** The next renewal for a subscription: same period, locked price, period discount, and any discount months left. */
+export function nextBill(s: Subscription & { promotion: Promotion | null }) {
+  const discounted = s.promotion && (s.discountBillsLeft === null || s.discountBillsLeft > 0) ? s.promotion : null;
+  return quoteTerm({ priceMinor: s.priceMinor, months: s.termMonths, termDiscountPercent: s.termDiscountPercent, promo: discounted, promoMonthsLeft: discounted ? s.discountBillsLeft : 0 });
+}
+
 function subscriptionView(s: SubWithRelations) {
   const discounted = s.promotion && (s.discountBillsLeft === null || s.discountBillsLeft > 0);
   const discountMinor = discounted ? discountFor(s.priceMinor, s.promotion) : 0;
@@ -68,8 +105,10 @@ function subscriptionView(s: SubWithRelations) {
     plan: planView(s.plan),
     priceMinor: s.priceMinor,
     currency: s.currency,
-    /** What the next bill comes to (price minus any discount). Nothing else is ever added. */
-    nextBillMinor: s.priceMinor - discountMinor,
+    termMonths: s.termMonths,
+    termDiscountPercent: s.termDiscountPercent,
+    /** What the next renewal comes to for the whole period (price × months minus discounts). Nothing else is ever added. */
+    nextBillMinor: nextBill(s).totalMinor,
     promotion: s.promotion && discounted ? { code: s.promotion.code, description: s.promotion.description, kind: s.promotion.kind, value: s.promotion.value, discountMinor, billsLeft: s.discountBillsLeft } : null,
     currentPeriodStart: s.currentPeriodStart.toISOString(),
     currentPeriodEnd: s.currentPeriodEnd.toISOString(),
@@ -94,13 +133,18 @@ export class BillingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    @Inject(PAYMENT_PROVIDER) private readonly provider: PaymentProvider,
   ) {}
+
+  private terms(db: Db | PrismaService['system'], activeOnly = true) {
+    return db.billingTerm.findMany({ where: activeOnly ? { active: true } : {}, orderBy: { months: 'asc' } });
+  }
 
   /* ---------- Public price list ---------- */
 
   async publicPlans(industry?: string) {
-    const plans = await this.prisma.system.subscriptionPlan.findMany({ where: { active: true }, orderBy: plansOrder });
-    return { currency: 'USD', plans: plansForIndustry(plans, industry ?? null).map(planView) };
+    const [plans, terms] = await Promise.all([this.prisma.system.subscriptionPlan.findMany({ where: { active: true }, orderBy: plansOrder }), this.terms(this.prisma.system)]);
+    return { currency: 'USD', plans: plansForIndustry(plans, industry ?? null).map(planView), terms: terms.map(termView) };
   }
 
   /* ---------- Business (owner) ---------- */
@@ -108,15 +152,19 @@ export class BillingService {
   async overview(tenantId: string) {
     return this.prisma.tenantTx(tenantId, async (tx) => {
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { industry: true } });
-      const [plans, sub, invoices] = await Promise.all([
+      const [plans, sub, invoices, terms] = await Promise.all([
         tx.subscriptionPlan.findMany({ where: { active: true }, orderBy: plansOrder }),
         tx.subscription.findUnique({ where: { tenantId }, include: { plan: true, promotion: true } }),
         tx.subscriptionInvoice.findMany({ where: { tenantId }, orderBy: { periodStart: 'desc' }, take: 24 }),
+        this.terms(tx),
       ]);
       return {
         industry: tenant.industry,
         subscription: sub ? subscriptionView(sub) : null,
         plans: plansForIndustry(plans, tenant.industry).map(planView),
+        terms: terms.map(termView),
+        /** A first subscription gets the plan's free days on top of the first paid period. */
+        firstSubscription: !sub,
         invoices: invoices.map((i) => ({
           id: i.id,
           planName: i.planName,
@@ -155,13 +203,15 @@ export class BillingService {
   }
 
   /** Start a subscription, change plan, or come back after cancelling. */
-  async choose(tenantId: string, actor: Actor, input: ChoosePlanInput, now = new Date()) {
+  async choose(tenantId: string, actor: Actor, input: ChoosePlanInput) {
     await this.prisma.tenantTx(tenantId, async (tx) => {
       const plan = await this.choosablePlan(tx, tenantId, input.planId);
       const sub = await tx.subscription.findUnique({ where: { tenantId }, include: { promotion: true } });
       const running = sub && sub.status !== 'CANCELED';
+      // Starting (or restarting) a plan is paid for first: POST /v1/admin/billing/checkout.
+      if (!running) throw Errors.policy('Choose a billing period and pay to start a plan', { next: 'POST /v1/admin/billing/checkout' });
 
-      if (running && sub.planId === plan.id && !input.promoCode) {
+      if (sub.planId === plan.id && !input.promoCode) {
         if (!sub.cancelAtPeriodEnd) throw Errors.policy('You are already on this plan');
         await tx.subscription.update({ where: { id: sub.id }, data: { cancelAtPeriodEnd: false } });
         await this.audit.record(tx, tenantId, actor, 'billing.resumed', 'Subscription', sub.id, { cancelAtPeriodEnd: true }, { cancelAtPeriodEnd: false });
@@ -171,54 +221,127 @@ export class BillingService {
       const promo = input.promoCode ? await this.usablePromotion(tx, input.promoCode, plan.id, sub) : null;
       if (promo) await this.redeem(tx, promo);
 
-      if (running) {
-        // Change plan: applies now, new price from the next bill. A discount that doesn't cover the new plan ends.
-        const keepPromo = !promo && sub.promotion && (!sub.promotion.planIds.length || sub.promotion.planIds.includes(plan.id));
-        const after = await tx.subscription.update({
-          where: { id: sub.id },
-          data: {
-            planId: plan.id,
-            priceMinor: plan.priceMinor,
-            cancelAtPeriodEnd: false,
-            ...(promo
-              ? { promotionId: promo.id, discountBillsLeft: promo.durationMonths, usedPromotionIds: { push: promo.id } }
-              : keepPromo
-                ? {}
-                : { promotionId: null, discountBillsLeft: null }),
-          },
-        });
-        await this.audit.record(tx, tenantId, actor, 'billing.plan_changed', 'Subscription', sub.id, { planId: sub.planId, priceMinor: sub.priceMinor }, { planId: after.planId, priceMinor: after.priceMinor, promotion: promo?.code });
-        return;
-      }
-
-      // New or returning subscriber. The free trial is only for a business's first subscription.
-      const trial = !sub && plan.trialDays > 0;
-      const periodEnd = trial ? new Date(now.getTime() + plan.trialDays * DAY) : addMonth(now);
-      const data = {
-        planId: plan.id,
-        status: trial ? ('TRIALING' as const) : ('ACTIVE' as const),
-        priceMinor: plan.priceMinor,
-        currency: plan.currency,
-        promotionId: promo?.id ?? null,
-        discountBillsLeft: promo?.durationMonths ?? null,
-        trialUsed: true,
-        currentPeriodStart: now,
-        currentPeriodEnd: periodEnd,
-        cancelAtPeriodEnd: false,
-        canceledAt: null,
-      };
-      const saved = sub
-        ? await tx.subscription.update({ where: { id: sub.id }, data: { ...data, ...(promo ? { usedPromotionIds: { push: promo.id } } : {}) } })
-        : await tx.subscription.create({ data: { tenantId, ...data, usedPromotionIds: promo ? [promo.id] : [] } });
-      if (!trial) await this.bill(tx, saved, plan.name, now, periodEnd, now);
-      await this.audit.record(tx, tenantId, actor, 'billing.subscribed', 'Subscription', saved.id, sub ? { status: sub.status } : undefined, {
-        planId: plan.id,
-        priceMinor: plan.priceMinor,
-        status: saved.status,
-        promotion: promo?.code,
+      // Change plan: applies now; the new price starts with the next renewal. A discount that doesn't cover the new plan ends.
+      const keepPromo = !promo && sub.promotion && (!sub.promotion.planIds.length || sub.promotion.planIds.includes(plan.id));
+      const after = await tx.subscription.update({
+        where: { id: sub.id },
+        data: {
+          planId: plan.id,
+          priceMinor: plan.priceMinor,
+          cancelAtPeriodEnd: false,
+          ...(promo
+            ? { promotionId: promo.id, discountBillsLeft: promo.durationMonths, usedPromotionIds: { push: promo.id } }
+            : keepPromo
+              ? {}
+              : { promotionId: null, discountBillsLeft: null }),
+        },
       });
+      await this.audit.record(tx, tenantId, actor, 'billing.plan_changed', 'Subscription', sub.id, { planId: sub.planId, priceMinor: sub.priceMinor }, { planId: after.planId, priceMinor: after.priceMinor, promotion: promo?.code });
     });
     return this.overview(tenantId);
+  }
+
+  /* ---------- Paying for a billing period ---------- */
+
+  /** Plan, period and code checked, and the price worked out (nothing is saved). */
+  private async priceCheckout(tx: Db, tenantId: string, input: CheckoutInput) {
+    const plan = await this.choosablePlan(tx, tenantId, input.planId);
+    const term = await tx.billingTerm.findUnique({ where: { months: input.months } });
+    if (!term?.active) throw Errors.validation([{ path: 'months', message: 'This billing period is not offered' }]);
+    const sub = await tx.subscription.findUnique({ where: { tenantId } });
+    const promo = input.promoCode ? await this.usablePromotion(tx, input.promoCode, plan.id, sub) : null;
+    const quote = quoteTerm({ priceMinor: plan.priceMinor, months: term.months, termDiscountPercent: term.discountPercent, promo, bonusDays: sub ? 0 : plan.trialDays });
+    return { plan, term, promo, sub, quote };
+  }
+
+  /** GET-like price check for the payment step: the same numbers the checkout will charge. */
+  async quote(tenantId: string, input: CheckoutInput, now = new Date()) {
+    return this.prisma.tenantTx(tenantId, async (tx) => {
+      const { plan, term, promo, sub, quote } = await this.priceCheckout(tx, tenantId, input);
+      const running = sub && sub.status !== 'CANCELED';
+      const start = running && sub.currentPeriodEnd > now ? sub.currentPeriodEnd : now;
+      return {
+        planId: plan.id,
+        planName: plan.name,
+        termDiscountPercent: term.discountPercent,
+        ...quote,
+        currency: plan.currency,
+        promotion: promo ? { code: promo.code, kind: promo.kind, value: promo.value, durationMonths: promo.durationMonths } : null,
+        periodStart: start.toISOString(),
+        periodEnd: termEnd(start, term.months, quote.bonusDays).toISOString(),
+      };
+    });
+  }
+
+  /**
+   * Start a payment for a plan and billing period. Returns the provider's hosted checkout page; the plan starts when
+   * the provider's signed webhook confirms the payment (never from the browser). A 100% discount needs no payment.
+   */
+  async startCheckout(tenant: { id: string; name: string }, userId: string, input: CheckoutInput & { returnTo: 'setup' | 'billing' }, now = new Date()) {
+    const created = await this.prisma.tenantTx(tenant.id, async (tx) => {
+      const { plan, term, promo, sub, quote } = await this.priceCheckout(tx, tenant.id, input);
+      if (sub && sub.status !== 'CANCELED' && !sub.cancelAtPeriodEnd && sub.planId !== plan.id)
+        throw Errors.policy('You already have a plan. Switch plans in Plan & billing; the new price starts with your next renewal.');
+      // The same open payment (same plan, period and code) is reused instead of starting another one.
+      const open = await tx.subscriptionCheckout.findFirst({
+        where: { tenantId: tenant.id, status: 'OPEN', planId: plan.id, months: term.months, promotionId: promo?.id ?? null, totalMinor: quote.totalMinor, expiresAt: { gt: new Date(now.getTime() + 5 * 60_000) } },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (open?.checkoutUrl) return { checkout: open, fresh: false };
+      const checkout = await tx.subscriptionCheckout.create({
+        data: {
+          tenantId: tenant.id,
+          planId: plan.id,
+          planName: plan.name,
+          months: term.months,
+          termDiscountPercent: term.discountPercent,
+          promotionId: promo?.id ?? null,
+          promotionCode: promo?.code ?? null,
+          priceMinor: quote.priceMinor,
+          subtotalMinor: quote.subtotalMinor,
+          termDiscountMinor: quote.termDiscountMinor,
+          promoDiscountMinor: quote.promoDiscountMinor,
+          promoMonths: quote.promoMonths,
+          totalMinor: quote.totalMinor,
+          bonusDays: quote.bonusDays,
+          currency: plan.currency,
+          expiresAt: new Date(now.getTime() + CHECKOUT_MINUTES * 60_000),
+          createdById: userId,
+        },
+      });
+      if (quote.totalMinor === 0) {
+        await activateFromCheckout(tx, this.audit, checkout, now);
+        return { checkout: await tx.subscriptionCheckout.findUniqueOrThrow({ where: { id: checkout.id } }), fresh: false };
+      }
+      await this.audit.record(tx, tenant.id, { type: 'USER', id: userId }, 'billing.checkout_started', 'SubscriptionCheckout', checkout.id, undefined, { planId: plan.id, months: term.months, totalMinor: quote.totalMinor });
+      return { checkout, fresh: true };
+    });
+    if (!created.fresh) return checkoutView(created.checkout);
+
+    const c = created.checkout;
+    const back = `${env().PUBLIC_BOOKING_URL}${input.returnTo === 'setup' ? '/dashboard/setup' : '/dashboard/settings/billing'}?checkout=${c.id}`;
+    const session = await this.provider.createCheckout({
+      tenantId: tenant.id,
+      subscriptionCheckoutId: c.id,
+      amountMinor: c.totalMinor,
+      currency: c.currency,
+      description: `Tanco Reserve ${c.planName} plan, ${c.months} ${c.months === 1 ? 'month' : 'months'} (${tenant.name})`,
+      successUrl: back,
+      cancelUrl: `${back}&canceled=1`,
+    });
+    const saved = await this.prisma.tenantTx(tenant.id, (tx) =>
+      tx.subscriptionCheckout.update({ where: { id: c.id }, data: { sessionId: session.sessionId, checkoutUrl: session.checkoutUrl } }),
+    );
+    return checkoutView(saved);
+  }
+
+  /** Status of one payment (the return page polls this until the provider's webhook has arrived). */
+  async checkout(tenantId: string, id: string) {
+    return this.prisma.tenantTx(tenantId, async (tx) => {
+      const c = await tx.subscriptionCheckout.findUnique({ where: { id } });
+      if (!c) throw Errors.notFound('Checkout');
+      return checkoutView(c);
+    });
   }
 
   /** Add a promotion code to the running subscription (replaces a current discount). */
@@ -269,11 +392,10 @@ export class BillingService {
     if (n !== 1) throw Errors.validation([{ path: 'code', message: PROMOTION_PROBLEM_TEXT.usedUp }]);
   }
 
-  /** One monthly bill: price minus the discount (while it lasts). Recorded as paid (simulated provider). */
+  /** One renewal bill for the subscription's billing period (locked price, period discount, discount months left). */
   private async bill(tx: Db, sub: Subscription, planName: string, periodStart: Date, periodEnd: Date, now: Date) {
     const promo = sub.promotionId ? await tx.promotion.findUnique({ where: { id: sub.promotionId } }) : null;
-    const applies = promo && (sub.discountBillsLeft === null || sub.discountBillsLeft > 0);
-    const discountMinor = applies ? discountFor(sub.priceMinor, promo) : 0;
+    const q = nextBill({ ...sub, promotion: promo });
     await tx.subscriptionInvoice.create({
       data: {
         tenantId: sub.tenantId,
@@ -281,17 +403,17 @@ export class BillingService {
         planName,
         periodStart,
         periodEnd,
-        amountMinor: sub.priceMinor,
-        discountMinor,
-        totalMinor: sub.priceMinor - discountMinor,
+        amountMinor: q.subtotalMinor,
+        discountMinor: q.termDiscountMinor + q.promoDiscountMinor,
+        totalMinor: q.totalMinor,
         currency: sub.currency,
-        promotionCode: applies ? promo.code : null,
+        promotionCode: q.promoMonths > 0 && promo ? promo.code : null,
         status: 'PAID',
         paidAt: now,
       },
     });
-    if (applies && sub.discountBillsLeft !== null) {
-      const left = sub.discountBillsLeft - 1;
+    if (q.promoMonths > 0 && sub.discountBillsLeft !== null) {
+      const left = sub.discountBillsLeft - q.promoMonths;
       await tx.subscription.update({ where: { id: sub.id }, data: left > 0 ? { discountBillsLeft: left } : { discountBillsLeft: null, promotionId: null } });
     }
   }
@@ -321,7 +443,7 @@ export class BillingService {
               break;
             }
             const start = s.currentPeriodEnd;
-            const end = addMonth(start);
+            const end = addMonth(start, s.termMonths);
             const claimed = await tx.subscription.updateMany({ where: { id, currentPeriodEnd: start }, data: { status: 'ACTIVE', currentPeriodStart: start, currentPeriodEnd: end } });
             if (claimed.count !== 1) break;
             await this.bill(tx, { ...s, currentPeriodStart: start, currentPeriodEnd: end }, s.plan.name, start, end, now);
@@ -342,17 +464,18 @@ export class BillingService {
 
   async platformOverview() {
     const db = this.prisma.system;
-    const [plans, promotions, counts, subs, tenants] = await Promise.all([
+    const [plans, promotions, counts, subs, tenants, terms] = await Promise.all([
       db.subscriptionPlan.findMany({ orderBy: [{ industry: { sort: 'asc', nulls: 'first' } }, ...plansOrder] }),
       db.promotion.findMany({ orderBy: { createdAt: 'desc' } }),
       db.subscription.groupBy({ by: ['planId', 'status'], _count: { _all: true } }),
       db.subscription.findMany({ where: { status: 'ACTIVE' }, include: { promotion: true } }),
       db.tenant.count(),
+      this.terms(db, false),
     ]);
     const count = (planId: string, status: string) => counts.find((c) => c.planId === planId && c.status === status)?._count._all ?? 0;
     const monthlyRevenueMinor = subs
       .filter((s) => !s.cancelAtPeriodEnd)
-      .reduce((sum, s) => sum + s.priceMinor - (s.promotion && (s.discountBillsLeft === null || s.discountBillsLeft > 0) ? discountFor(s.priceMinor, s.promotion) : 0), 0);
+      .reduce((sum, s) => sum + nextBill(s).perMonthMinor, 0);
     const totals = { ACTIVE: 0, TRIALING: 0, CANCELED: 0 } as Record<string, number>;
     for (const c of counts) totals[c.status] = (totals[c.status] ?? 0) + c._count._all;
     return {
@@ -366,6 +489,7 @@ export class BillingService {
       },
       plans: plans.map((p) => ({ ...planView(p), subscribers: { active: count(p.id, 'ACTIVE'), trialing: count(p.id, 'TRIALING') } })),
       promotions: promotions.map(promotionView),
+      terms: terms.map(termView),
     };
   }
 
@@ -437,6 +561,18 @@ export class BillingService {
       const p = await tx.promotion.update({ where: { id }, data: input });
       await tx.platformAuditLog.create({ data: { actorId, action: 'promotion.updated', entity: 'Promotion', entityId: id, before: promotionView(before), after: promotionView(p) } });
       return promotionView(p);
+    });
+  }
+
+  /** Replace the billing periods on offer (current subscribers keep the period and discount they bought). */
+  async setTerms(actorId: string, terms: { months: number; discountPercent: number; active: boolean }[]) {
+    return this.prisma.system.$transaction(async (tx) => {
+      const before = await tx.billingTerm.findMany({ orderBy: { months: 'asc' } });
+      await tx.billingTerm.deleteMany({ where: { months: { notIn: terms.map((t) => t.months) } } });
+      for (const t of terms) await tx.billingTerm.upsert({ where: { months: t.months }, create: t, update: t });
+      const after = await tx.billingTerm.findMany({ orderBy: { months: 'asc' } });
+      await tx.platformAuditLog.create({ data: { actorId, action: 'terms.updated', entity: 'BillingTerm', entityId: 'all', before: { terms: before.map(termView) }, after: { terms: after.map(termView) } } });
+      return { terms: after.map(termView) };
     });
   }
 

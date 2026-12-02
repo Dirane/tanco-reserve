@@ -12,7 +12,6 @@ import { EMAIL_SENDER, type EmailSender } from '../integrations/ports';
 import { AUTH_PROVIDER, type AuthProvider, type VerifiedIdentity } from './auth-provider';
 import type { AuthUser, MembershipDetail, MembershipView } from './types';
 import { isBreachedPassword } from './breached-password';
-import { BillingService } from '../billing/billing.service';
 
 export const MFA_TTL_MS = 5 * 60 * 1000;
 export const MFA_MAX_ATTEMPTS = 5;
@@ -50,7 +49,6 @@ export class AuthService {
     private readonly prisma: PrismaService,
     @Inject(AUTH_PROVIDER) private readonly provider: AuthProvider,
     @Inject(EMAIL_SENDER) private readonly email: EmailSender,
-    private readonly billing: BillingService,
   ) {}
 
   get mode() {
@@ -147,7 +145,7 @@ export class AuthService {
       const slug = attempt === 0 ? base : attempt < 4 ? `${base}-${attempt + 1}` : `${base}-${randomToken(3).toLowerCase().replace(/[^a-z0-9]/g, 'x')}`;
       if (await db.tenant.findUnique({ where: { slug }, select: { id: true } })) continue;
       try {
-        const { user, tenantId } = await db.$transaction(async (tx) => {
+        const { user } = await db.$transaction(async (tx) => {
           const u = await tx.user.create({ data: { email: input.email, name: input.ownerName, passwordHash, mfaEnabled: true } });
           const r = await tx.tenant.create({
             data: { slug, name: input.businessName, timeZone: input.timeZone, industry: input.industry, status: 'DRAFT', email: input.email, publicKey: `pk_${randomToken(18)}` },
@@ -167,11 +165,8 @@ export class AuthService {
               after: { slug, industry: input.industry, timeZone: input.timeZone, currency: input.currency, status: 'DRAFT' },
             },
           });
-          return { user: u, tenantId: r.id };
+          return { user: u };
         });
-        // The plan picked on the pricing page starts now. A plan that isn't offered to this business type is skipped
-        // (the owner chooses in Plan & billing); it never blocks the signup.
-        if (input.planId) await this.billing.choose(tenantId, { type: 'USER', id: user.id }, { planId: input.planId }).catch(() => undefined);
         return this.session(user);
       } catch (e) {
         if (!isUniqueViolation(e)) throw e;
@@ -273,6 +268,7 @@ export class AuthService {
 
   private async session(user: { id: string; email: string; name: string; mustChangePassword?: boolean; isPlatformAdmin?: boolean; platformPermissions?: string[] }): Promise<SessionResponse> {
     const accessToken = await this.provider.issueToken(user);
+    await this.prisma.system.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return {
       accessToken,
       user: { id: user.id, email: user.email, name: user.name },

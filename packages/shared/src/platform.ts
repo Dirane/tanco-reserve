@@ -4,18 +4,29 @@ import { z } from 'zod';
  * Privileges of Tanco staff in the platform console (/platform, API /v1/platform). Each staff account holds
  * an explicit list; access levels below are only shortcuts that fill the list. Checked on every request.
  */
-export const PLATFORM_PERMISSIONS = ['tenants.view', 'tenants.suspend', 'staff.manage', 'activity.view', 'billing.manage'] as const;
+export const PLATFORM_PERMISSIONS = [
+  'tenants.view',
+  'tenants.suspend',
+  /** Help business owners: reset a business admin's password, internal notes. */
+  'tenants.support',
+  'staff.manage',
+  'activity.view',
+  'billing.manage',
+  /** Reports and CSV exports (businesses, subscriptions, bills). */
+  'reports.view',
+] as const;
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
 
 /** Privileges that only make sense together with another one. */
 export const PLATFORM_PERMISSION_REQUIRES: Partial<Record<PlatformPermission, PlatformPermission[]>> = {
   'tenants.suspend': ['tenants.view'],
+  'tenants.support': ['tenants.view'],
 };
 
 /** Ready-made access levels (least privilege first). Anything else is shown as "Custom". */
 export const PLATFORM_ACCESS_LEVELS = {
-  support: ['tenants.view'],
-  operations: ['tenants.view', 'tenants.suspend', 'activity.view'],
+  support: ['tenants.view', 'tenants.support'],
+  operations: ['tenants.view', 'tenants.suspend', 'tenants.support', 'activity.view', 'reports.view'],
   admin: [...PLATFORM_PERMISSIONS],
 } as const satisfies Record<string, readonly PlatformPermission[]>;
 export type PlatformAccessLevel = keyof typeof PLATFORM_ACCESS_LEVELS | 'custom';
@@ -58,3 +69,39 @@ export const platformActivityQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
+
+/* ---------- Business administration (platform console) ---------- */
+
+export const BUSINESS_PLAN_FILTERS = ['none', 'active', 'trialing', 'ending', 'expiring', 'ended'] as const;
+export type BusinessPlanFilter = (typeof BUSINESS_PLAN_FILTERS)[number];
+
+/** Payment reminders a business can be sent (the right one is picked from its plan state). */
+export const REMINDER_KINDS = ['no_plan', 'renewal_upcoming', 'plan_ending', 'plan_ended'] as const;
+export type ReminderKind = (typeof REMINDER_KINDS)[number];
+
+/** POST /v1/platform/billing/reminders */
+export const sendRemindersSchema = z.object({
+  tenantIds: z.array(z.string().min(1).max(64)).min(1).max(200),
+  /** Send even if the same reminder went out in the last 24 hours. */
+  force: z.boolean().default(false),
+});
+
+/** POST /v1/platform/tenants/{id}/notes */
+export const platformNoteSchema = z.object({ body: z.string().trim().min(1, 'Write a note').max(2000) });
+
+/** POST /v1/platform/tenants/{id}/subscription/extend — free days, e.g. as a goodwill gesture. */
+export const extendSubscriptionSchema = z.object({
+  days: z.number().int().min(1).max(365),
+  reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(300),
+});
+
+/** POST /v1/platform/tenants/{id}/subscription/cancel | resume */
+export const subscriptionReasonSchema = z.object({ reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(300) });
+
+/** GET /v1/platform/reports and the CSV exports with a date range (UTC days, inclusive). */
+export const platformRangeSchema = z
+  .object({
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD').optional(),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD').optional(),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, { message: 'The start must be on or before the end', path: ['to'] });

@@ -11,8 +11,10 @@ export const CALENDAR_PROVIDER = Symbol('CALENDAR_PROVIDER');
 
 export interface CheckoutRequest {
   tenantId: string;
-  reservationId: string;
-  paymentId: string;
+  /** Booking deposits: the reservation and payment. Subscription payments leave these out and set `subscriptionCheckoutId`. */
+  reservationId?: string;
+  paymentId?: string;
+  subscriptionCheckoutId?: string;
   amountMinor: number;
   currency: string;
   description: string;

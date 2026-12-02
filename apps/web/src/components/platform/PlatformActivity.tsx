@@ -1,10 +1,12 @@
 'use client';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Ban, PlayCircle, Receipt, Tag, UserCog, UserMinus, UserPlus } from 'lucide-react';
+import { Ban, CalendarPlus, Download, KeyRound, Mail, PlayCircle, Receipt, StickyNote, Tag, UserCog, UserMinus, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { downloadCsv } from './download';
 import { normalizePlatformPermissions, platformAccessLevel } from '@tanco/shared';
 import { apiFetch } from '@/lib/api';
 import { planPrice } from '@/components/billing/PlanCard';
-import { Button, EmptyState, ErrorState, Skeleton } from '@/components/ui';
+import { Button, EmptyState, ErrorState, Skeleton, useToast } from '@/components/ui';
 import { useDT } from '@/components/dashboard/universal/i18n';
 
 interface Person {
@@ -18,6 +20,10 @@ interface Snapshot {
   permissions?: string[];
   status?: string;
   code?: string;
+  email?: string;
+  days?: number;
+  count?: number;
+  businessId?: string;
   industry?: string | null;
   priceMinor?: number;
   currency?: string;
@@ -34,12 +40,22 @@ interface Entry {
   after: (Snapshot & { reason?: string }) | null;
 }
 
-const ICONS: Record<string, typeof UserPlus> = { 'staff.added': UserPlus, 'staff.updated': UserCog, 'staff.removed': UserMinus, 'tenant.suspended': Ban, 'tenant.reactivated': PlayCircle, 'plan.created': Receipt, 'plan.updated': Receipt, 'plan.deleted': Receipt, 'promotion.created': Tag, 'promotion.updated': Tag };
+const ICONS: Record<string, typeof UserPlus> = { 'staff.added': UserPlus, 'staff.updated': UserCog, 'staff.removed': UserMinus, 'tenant.suspended': Ban, 'tenant.reactivated': PlayCircle, 'plan.created': Receipt, 'plan.updated': Receipt, 'plan.deleted': Receipt, 'promotion.created': Tag, 'promotion.updated': Tag, 'terms.updated': Receipt,
+  'member.password_reset': KeyRound,
+  'note.added': StickyNote,
+  'reminders.sent': Mail,
+  'subscription.extended': CalendarPlus,
+  'subscription.cancel_scheduled': Ban,
+  'subscription.resumed': PlayCircle,
+};
 
 /** Platform activity log: who changed staff access or suspended a business, newest first. Needs `activity.view`. */
 export function PlatformActivity() {
   const t = useDT('platform.activity');
   const ts = useDT('platform.staff');
+  const tb = useDT('platform.biz');
+  const toast = useToast();
+  const [exporting, setExporting] = useState(false);
   const q = useInfiniteQuery({
     queryKey: ['platform', 'activity'],
     initialPageParam: '',
@@ -75,6 +91,20 @@ export function PlatformActivity() {
         return t('planDeleted', { actor, plan: e.before?.name ?? '' });
       case 'promotion.created':
         return t('promoCreated', { actor, code: e.after?.code ?? '' });
+      case 'member.password_reset':
+        return t('passwordReset', { actor, email: e.after?.email ?? '', business: e.after?.name ?? '' });
+      case 'note.added':
+        return t('noteAdded', { actor, business: e.after?.name ?? '' });
+      case 'reminders.sent':
+        return t('remindersSent', { actor, count: e.after?.count ?? 0 });
+      case 'subscription.extended':
+        return t('planExtended', { actor, days: e.after?.days ?? 0, business: e.after?.name ?? '' });
+      case 'subscription.cancel_scheduled':
+        return t('planCancel', { actor, business: e.after?.name ?? '' });
+      case 'subscription.resumed':
+        return t('planResume', { actor, business: e.after?.name ?? '' });
+      case 'terms.updated':
+        return t('termsUpdated', { actor });
       case 'promotion.updated':
         return t('promoUpdated', { actor, code: e.after?.code ?? '' });
       default:
@@ -84,8 +114,29 @@ export function PlatformActivity() {
 
   return (
     <>
-      <h1 className="font-display text-3xl font-semibold tracking-tight">{t('title')}</h1>
-      <p className="mt-1 max-w-2xl text-ink-muted">{t('subtitle')}</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">{t('title')}</h1>
+          <p className="mt-1 max-w-2xl text-ink-muted">{t('subtitle')}</p>
+        </div>
+        <Button
+          variant="secondary"
+          loading={exporting}
+          onClick={async () => {
+            setExporting(true);
+            try {
+              await downloadCsv('/v1/platform/exports/activity.csv', `tanco-activity-${new Date().toISOString().slice(0, 10)}.csv`);
+            } catch {
+              toast.show(tb('exportFailed'), 'error');
+            } finally {
+              setExporting(false);
+            }
+          }}
+        >
+          <Download size={16} aria-hidden="true" />
+          {t('export')}
+        </Button>
+      </div>
       <div className="mt-6 rounded-2xl border border-line bg-surface p-2 shadow-[var(--shadow-card)]">
         {q.isPending ? (
           <Skeleton className="m-2 h-40" />

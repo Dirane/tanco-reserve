@@ -2,8 +2,8 @@
  * Setup progress, derived from what the business has actually saved (not from which wizard page is open),
  * so "Finish setup" in the top bar, the wizard's progress bar and its starting step always agree.
  */
-export const RESTAURANT_STEPS = ['details', 'size', 'review', 'rules', 'live'] as const;
-export const INDUSTRY_STEPS = ['template', 'details', 'review', 'live'] as const;
+export const RESTAURANT_STEPS = ['details', 'size', 'review', 'rules', 'plan', 'live'] as const;
+export const INDUSTRY_STEPS = ['template', 'details', 'review', 'plan', 'live'] as const;
 export type RestaurantStep = (typeof RESTAURANT_STEPS)[number];
 export type IndustryStep = (typeof INDUSTRY_STEPS)[number];
 
@@ -11,7 +11,7 @@ export interface SetupFacts {
   status: string;
   address?: string | null;
   phone?: string | null;
-  setup?: Partial<Record<'hasTables' | 'hasPeriods' | 'hasRules' | 'hasServices' | 'hasResources' | 'hasBookableService', boolean>> | null;
+  setup?: Partial<Record<'hasTables' | 'hasPeriods' | 'hasRules' | 'hasServices' | 'hasResources' | 'hasBookableService' | 'hasPlan', boolean>> | null;
 }
 
 export interface SetupProgress<S extends string> {
@@ -40,6 +40,8 @@ export function restaurantProgress(f: SetupFacts, completed: Iterable<string> = 
     size: !!s.hasTables || c.has('size'),
     review: (!!s.hasTables && !!s.hasPeriods) || c.has('review'),
     rules: !!s.hasRules || c.has('rules'),
+    // Only a confirmed payment completes this step (never "Next").
+    plan: !!s.hasPlan,
     live: f.status === 'LIVE',
   });
 }
@@ -51,6 +53,7 @@ export function industryProgress(f: SetupFacts, completed: Iterable<string> = []
     template: !!s.hasServices || c.has('template'),
     details: hasDetails(f) || c.has('details'),
     review: !!s.hasBookableService || c.has('review'),
+    plan: !!s.hasPlan,
     live: f.status === 'LIVE',
   });
 }

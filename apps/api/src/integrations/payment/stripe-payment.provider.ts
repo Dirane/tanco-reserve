@@ -29,7 +29,10 @@ export class StripePaymentProvider implements PaymentProvider {
   ) {}
 
   async createCheckout(req: CheckoutRequest): Promise<CheckoutSession> {
-    const metadata = { tenantId: req.tenantId, reservationId: req.reservationId, paymentId: req.paymentId };
+    const metadata: Record<string, string> = req.subscriptionCheckoutId
+      ? { tenantId: req.tenantId, subscriptionCheckoutId: req.subscriptionCheckoutId }
+      : { tenantId: req.tenantId, reservationId: req.reservationId ?? '', paymentId: req.paymentId ?? '' };
+    const ref = req.subscriptionCheckoutId ?? req.paymentId ?? req.reservationId ?? '';
     const session = await this.stripe.checkout.sessions.create(
       {
         mode: 'payment',
@@ -46,12 +49,12 @@ export class StripePaymentProvider implements PaymentProvider {
         customer_email: req.customerEmail ?? undefined,
         success_url: req.successUrl,
         cancel_url: req.cancelUrl,
-        client_reference_id: req.reservationId,
+        client_reference_id: req.subscriptionCheckoutId ?? req.reservationId,
         metadata,
         payment_intent_data: { metadata },
         expires_at: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
       },
-      { idempotencyKey: `checkout_${req.paymentId}` },
+      { idempotencyKey: `checkout_${ref}` },
     );
     if (!session.url) throw new Error('Stripe did not return a checkout URL');
     return { sessionId: session.id, checkoutUrl: session.url };

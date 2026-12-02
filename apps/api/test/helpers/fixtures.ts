@@ -74,3 +74,17 @@ export const localDate = (days: number, zone = 'America/Chicago') => DateTime.no
 
 export const localInstant = (date: string, hhmm: string, zone = 'America/Chicago') =>
   DateTime.fromISO(`${date}T${hhmm}`, { zone }).toUTC().toISO()!;
+
+/** A paid plan for a business (going live needs one). Creates the test plan once. */
+export async function givePlan(tenantId: string, opts: { months?: number } = {}) {
+  const plan = await ownerDb.subscriptionPlan.upsert({ where: { id: 'plan_test' }, update: {}, create: { id: 'plan_test', name: 'Test', priceMinor: 5000 } });
+  const now = new Date();
+  const end = new Date(now);
+  end.setUTCMonth(end.getUTCMonth() + (opts.months ?? 1));
+  return ownerDb.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
+    return tx.subscription.create({
+      data: { tenantId, planId: plan.id, status: 'ACTIVE', priceMinor: plan.priceMinor, termMonths: opts.months ?? 1, trialUsed: true, currentPeriodStart: now, currentPeriodEnd: end },
+    });
+  });
+}

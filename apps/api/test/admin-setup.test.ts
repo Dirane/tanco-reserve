@@ -5,7 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { generateTables } from '@tanco/shared';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurantTenant, localDate, localInstant } from './helpers/fixtures';
+import { createRestaurantTenant, givePlan, localDate, localInstant } from './helpers/fixtures';
 
 let app: INestApplication;
 const http = () => request(app.getHttpServer());
@@ -128,9 +128,10 @@ describe('admin: tenant setup', () => {
     const fx = await emptyTenant();
     const owner = await login(fx.users.OWNER.email);
     const g = await http().get('/v1/admin/tenant').set(auth(owner)).expect(200);
-    expect(g.body.setup).toEqual({ hasTables: false, hasPeriods: false, hasRules: false });
+    expect(g.body.setup).toEqual({ hasTables: false, hasPeriods: false, hasRules: false, hasPlan: false });
     const nope = await http().post('/v1/admin/tenant/go-live').set(auth(owner)).expect(422);
-    expect(nope.body.error.details.missing).toEqual(['hasTables', 'hasPeriods', 'hasRules']);
+    expect(nope.body.error.details.missing).toEqual(['hasTables', 'hasPeriods', 'hasRules', 'hasPlan']);
+    await givePlan(fx.tenant.id);
 
     const ap = await http().post('/v1/admin/setup/auto-populate').set(auth(owner)).send({ tableCount: 20, style: 'fine_dining' }).expect(200);
     expect(ap.body.templateVersion).toBe('v1');
@@ -142,7 +143,7 @@ describe('admin: tenant setup', () => {
 
     const after = await http().get('/v1/admin/tenant').set(auth(owner)).expect(200);
     expect(after.body.templateVersion).toBe('v1');
-    expect(after.body.setup).toEqual({ hasTables: true, hasPeriods: true, hasRules: true });
+    expect(after.body.setup).toEqual({ hasTables: true, hasPeriods: true, hasRules: true, hasPlan: true });
     const live = await http().post('/v1/admin/tenant/go-live').set(auth(owner)).expect(200);
     expect(live.body.status).toBe('LIVE');
 

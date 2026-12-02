@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonth, discountFor, offersOccasions, plansForIndustry, promotionCreateSchema, promotionProblem } from '../src';
+import { addMonth, billingTermsSchema, discountFor, offersOccasions, plansForIndustry, promotionCreateSchema, promotionProblem, quoteTerm, termEnd } from '../src';
 
 describe('billing rules', () => {
   const plans = [
@@ -53,5 +53,31 @@ describe('billing rules', () => {
     expect(offersOccasions('hotel')).toBe(true);
     expect(offersOccasions('medical')).toBe(false);
     expect(offersOccasions('government')).toBe(false);
+  });
+
+  it('billing periods: discount on the monthly price, a promotion per covered month, free days only on top', () => {
+    expect(quoteTerm({ priceMinor: 5000, months: 12, termDiscountPercent: 15, bonusDays: 14 })).toMatchObject({
+      subtotalMinor: 60000,
+      termDiscountMinor: 9000,
+      promoDiscountMinor: 0,
+      totalMinor: 51000,
+      perMonthMinor: 4250,
+      bonusDays: 14,
+    });
+    // 20% code for 2 months on a 3-month period with 5% off: (5000 × 0.95) × 20% × 2.
+    const q = quoteTerm({ priceMinor: 5000, months: 3, termDiscountPercent: 5, promo: { kind: 'PERCENT', value: 20, durationMonths: 2 } });
+    expect(q).toMatchObject({ termDiscountMinor: 750, promoDiscountMinor: 1900, promoMonths: 2, totalMinor: 12350 });
+    // A code "forever" covers every month; months left (renewals) cap it; totals never go below zero.
+    expect(quoteTerm({ priceMinor: 2500, months: 6, termDiscountPercent: 0, promo: { kind: 'AMOUNT', value: 500, durationMonths: null } }).promoDiscountMinor).toBe(3000);
+    expect(quoteTerm({ priceMinor: 2500, months: 6, termDiscountPercent: 0, promo: { kind: 'AMOUNT', value: 500, durationMonths: 3 }, promoMonthsLeft: 1 }).promoDiscountMinor).toBe(500);
+    expect(quoteTerm({ priceMinor: 2500, months: 1, termDiscountPercent: 0, promo: { kind: 'PERCENT', value: 100, durationMonths: 1 } }).totalMinor).toBe(0);
+  });
+
+  it('a period ends N months on plus free days; the period list is validated', () => {
+    expect(termEnd(new Date('2026-01-31T00:00:00Z'), 1, 14).toISOString()).toBe('2026-03-14T00:00:00.000Z');
+    expect(billingTermsSchema.parse({ terms: [{ months: 12, discountPercent: 15, active: true }, { months: 1, discountPercent: 0, active: true }] }).terms.map((t) => t.months)).toEqual([1, 12]);
+    expect(billingTermsSchema.safeParse({ terms: [{ months: 1, discountPercent: 0, active: false }] }).success).toBe(false);
+    expect(billingTermsSchema.safeParse({ terms: [{ months: 3, discountPercent: 5, active: true }, { months: 3, discountPercent: 0, active: true }] }).success).toBe(false);
+    expect(billingTermsSchema.safeParse({ terms: [{ months: 1, discountPercent: 51, active: true }] }).success).toBe(false);
   });
 });

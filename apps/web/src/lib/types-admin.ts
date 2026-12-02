@@ -25,7 +25,7 @@ export type UniversalTenant = Omit<Tenant, 'setup'> & {
   industry?: Industry | string | null;
   currency?: string | null;
   /** Restaurants: hasTables/hasPeriods/hasRules. Service businesses: hasServices/hasResources/hasBookableService. */
-  setup: Partial<Record<'hasTables' | 'hasPeriods' | 'hasRules' | 'hasServices' | 'hasResources' | 'hasBookableService', boolean>>;
+  setup: Partial<Record<'hasTables' | 'hasPeriods' | 'hasRules' | 'hasServices' | 'hasResources' | 'hasBookableService' | 'hasPlan', boolean>>;
 };
 
 export interface ServiceLink {

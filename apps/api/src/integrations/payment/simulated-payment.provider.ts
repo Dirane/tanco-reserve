@@ -30,7 +30,9 @@ export class SimulatedPaymentProvider implements PaymentProvider {
         description: req.description,
         successUrl: req.successUrl,
         cancelUrl: req.cancelUrl,
-        metadata: { reservationId: req.reservationId, paymentId: req.paymentId },
+        metadata: req.subscriptionCheckoutId
+          ? { subscriptionCheckoutId: req.subscriptionCheckoutId }
+          : { reservationId: req.reservationId ?? null, paymentId: req.paymentId ?? null },
       },
     });
     return { sessionId, checkoutUrl: `${env().PUBLIC_BOOKING_URL}/sim/checkout/${sessionId}` };

@@ -13,6 +13,8 @@ import { asItems, useAdminMutation, useAdminQuery, type ListResponse } from '../
 import { PageHeader } from '../PageHeader';
 import { INDUSTRY_STEPS, industryProgress, type IndustryStep, type SetupFacts } from '../setup-progress';
 import { TenantForm } from '../settings/TenantForm';
+import { CheckoutReturn, PlanPayment } from '@/components/billing/PlanPayment';
+import { useTranslations } from 'next-intl';
 import { useResources, useServices, useTenant } from './hooks';
 import { useDT } from './i18n';
 import { INDUSTRY_ICONS } from './industries';
@@ -31,6 +33,7 @@ export function initialStep(t: SetupFacts): IndustryStep {
  */
 export function IndustrySetup({ onRestaurant }: { onRestaurant: () => void }) {
   const t = useDT('dashboard.industrySetup');
+  const tp = useTranslations('billing.payment');
   const tenant = useTenant();
   const [step, setStep] = useState<IndustryStep | null>(null);
   const [completed, setCompleted] = useState<string[]>([]);
@@ -54,6 +57,7 @@ export function IndustrySetup({ onRestaurant }: { onRestaurant: () => void }) {
   return (
     <>
       <PageHeader title={t('title')} description={r.status === 'LIVE' ? t('subtitleLive') : t('subtitle')} />
+      <CheckoutReturn zone={r.timeZone} onPaid={() => go('live')} />
       {resumed && (
         <Alert tone="info" className="mb-4">
           {t('resumeHint')}
@@ -79,6 +83,15 @@ export function IndustrySetup({ onRestaurant }: { onRestaurant: () => void }) {
             </Card>
           )}
           {current === 'review' && <ReviewStep onBack={() => go('details')} onNext={() => advance('review')} />}
+          {current === 'plan' && (
+            <div className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">{tp('title')}</h2>
+                <p className="mt-1 text-ink-muted">{tp('body')}</p>
+              </div>
+              <PlanPayment returnTo="setup" zone={r.timeZone} onContinue={() => go('live')} />
+            </div>
+          )}
           {current === 'live' && <LiveStep tenant={r} />}
         </div>
       </div>
@@ -273,6 +286,7 @@ function LiveStep({ tenant: r }: { tenant: UniversalTenant }) {
     { ok: r.setup?.hasServices, label: t('checkServices'), href: '/dashboard/services' },
     { ok: r.setup?.hasResources, label: t('checkResources'), href: '/dashboard/resources' },
     { ok: r.setup?.hasBookableService, label: t('checkBookable'), href: '/dashboard/services' },
+    { ok: r.setup?.hasPlan, label: t('checkPlan'), href: '/dashboard/settings/billing' },
   ];
   const ready = checks.every((c) => c.ok !== false);
   return (

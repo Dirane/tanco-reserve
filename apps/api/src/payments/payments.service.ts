@@ -9,8 +9,10 @@ import { OutboxService } from '../core/outbox.service';
 import { ReservationStateService } from '../core/reservation-state.service';
 import { AuditService, SYSTEM_ACTOR } from '../core/audit.service';
 import { PAYMENT_PROVIDER, type PaymentProvider, type PaymentWebhookEvent } from '../integrations/ports';
+import { applySubscriptionCheckoutEvent, type CheckoutOutcome } from '../billing/checkout-events';
 
 export type WebhookOutcome =
+  | CheckoutOutcome
   | 'ignored_unknown_session'
   | 'duplicate'
   | 'confirmed'
@@ -134,8 +136,10 @@ export class PaymentsService {
       select: { id: true, tenantId: true },
     });
     if (!found) {
-      this.log.warn(`Webhook ${event.id} for unknown session ${event.sessionId}`);
-      return 'ignored_unknown_session';
+      // Not a booking deposit: maybe a subscription payment (same provider, same verified webhook).
+      const outcome = await applySubscriptionCheckoutEvent(this.prisma, this.audit, event);
+      if (outcome === 'ignored_unknown_session') this.log.warn(`Webhook ${event.id} for unknown session ${event.sessionId}`);
+      return outcome;
     }
 
     return this.prisma.tenantTx(found.tenantId, async (tx) => {

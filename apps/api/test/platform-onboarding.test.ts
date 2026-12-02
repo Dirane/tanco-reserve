@@ -6,7 +6,7 @@ import { DateTime } from 'luxon';
 import { INDUSTRIES, INDUSTRY_TEMPLATES, TEMPLATE_SESSION_DAYS, type Industry } from '@tanco/shared';
 import { bootApp } from './helpers/app';
 import { ownerDb, resetDb } from './helpers/db';
-import { createRestaurantTenant } from './helpers/fixtures';
+import { createRestaurantTenant, givePlan } from './helpers/fixtures';
 
 type OwnerTx = Parameters<Parameters<typeof ownerDb.$transaction>[0]>[0];
 const asTenant = <T>(rid: string, fn: (tx: OwnerTx) => Promise<T>) =>
@@ -112,7 +112,7 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
         const tpl = INDUSTRY_TEMPLATES[industry];
 
         const early = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
-        expect(early.body.error.details.missing).toEqual(['hasServices', 'hasResources', 'hasBookableService']);
+        expect(early.body.error.details.missing).toEqual(['hasServices', 'hasResources', 'hasBookableService', 'hasPlan']);
 
         const r = await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: industry }).expect(200);
         expect(r.body).toMatchObject({ industry, templateVersion: `${industry}.v1`, next: 'POST /v1/admin/tenant/go-live' });
@@ -160,7 +160,8 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
         } else expect(db.rates).toHaveLength(0);
 
         const view = await http().get('/v1/admin/tenant').set(auth(tok)).expect(200);
-        expect(view.body.setup).toEqual({ hasServices: true, hasResources: true, hasBookableService: true });
+        expect(view.body.setup).toEqual({ hasServices: true, hasResources: true, hasBookableService: true, hasPlan: false });
+        await givePlan(rid);
         const live = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(200);
         expect(live.body).toMatchObject({ status: 'LIVE', industry });
 
@@ -173,12 +174,17 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
     it('restaurant: records the industry and points to auto-populate; go-live then needs tables', async () => {
       const s = await signup({ industry: 'restaurant', businessName: 'Trattoria Nuova', currency: 'EUR', timeZone: 'Europe/Rome' }).expect(201);
       const tok = s.body.accessToken;
+      const rid = s.body.memberships[0].tenantId;
       const r = await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: 'restaurant' }).expect(200);
       expect(r.body).toMatchObject({ industry: 'restaurant', tableTemplate: 'restaurant.v1', next: 'POST /v1/admin/setup/auto-populate', services: [] });
       const early = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
-      expect(early.body.error.details.missing).toEqual(['hasTables', 'hasPeriods']);
+      expect(early.body.error.details.missing).toEqual(['hasTables', 'hasPeriods', 'hasPlan']);
       const ap = await http().post('/v1/admin/setup/auto-populate').set(auth(tok)).send({ tableCount: 8 }).expect(200);
       expect(ap.body.rules.currency).toBe('EUR'); // currency chosen at signup is kept
+      // Everything else is ready: only the plan is missing, with its own message.
+      const unpaid = await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(422);
+      expect(unpaid.body.error).toMatchObject({ message: 'Choose a plan and complete the payment before going live', details: { missing: ['hasPlan'] } });
+      await givePlan(rid);
       await http().post('/v1/admin/tenant/go-live').set(auth(tok)).expect(200);
     });
 
@@ -203,6 +209,7 @@ describe('platform: onboarding (signup, industry templates, go-live)', () => {
       const s = await signup({ industry: 'fitness', businessName: 'Gym' }).expect(201);
       const tok = s.body.accessToken;
       const rid = s.body.memberships[0].tenantId;
+      await givePlan(rid);
       await http().post('/v1/admin/setup/industry').set(auth(tok)).send({ template: 'fitness' }).expect(200);
       // Remove every session and every link: nothing is bookable any more.
       await asTenant(rid, async (tx) => {

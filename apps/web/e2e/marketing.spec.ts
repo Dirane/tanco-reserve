@@ -4,7 +4,7 @@ import { axe } from './universal-helpers';
 /** Public entry pages: landing, sign-in, get started. Layout, menu bar, responsiveness and accessibility. */
 const WIDTHS = [320, 390, 768, 1024, 1440];
 
-for (const path of ['/', '/login', '/signup']) {
+for (const path of ['/', '/get-started', '/login', '/signup']) {
   test(`${path} has no horizontal scroll from 320 to 1440 px and passes axe`, async ({ page }) => {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
@@ -29,7 +29,7 @@ test('landing: desktop menu bar links to sections, sign-in and get started', asy
   await expect(page).toHaveURL(/\/luxe-hair-studio$/);
   await page.goto('/');
   await page.getByRole('banner').getByRole('link', { name: 'Get started' }).click();
-  await expect(page).toHaveURL(/\/signup$/);
+  await expect(page).toHaveURL(/\/get-started$/);
 });
 
 test('landing: phone menu opens, closes with Escape and navigates', async ({ page }) => {

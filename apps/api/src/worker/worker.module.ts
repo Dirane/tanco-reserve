@@ -14,6 +14,7 @@ import { PgBossService } from './pg-boss.service';
 import { WorkerRunner } from './worker.runner';
 import { WebhookDeliveryService } from './webhook-delivery.service';
 import { BillingService } from '../billing/billing.service';
+import { RemindersService } from '../control-plane/reminders.service';
 
 /** Background worker (no HTTP). Booted by main.worker.ts with NestFactory.createApplicationContext. */
 @Module({
@@ -29,6 +30,7 @@ import { BillingService } from '../billing/billing.service';
     MaintenanceService,
     WebhookDeliveryService,
     BillingService,
+    RemindersService,
     WorkerRunner,
   ],
   exports: [OutboxRelayService, EventHandlerService, CalendarSyncService, HoldExpiryService, MaintenanceService, WebhookDeliveryService, BillingService, NotificationsModule],

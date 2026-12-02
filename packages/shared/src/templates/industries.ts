@@ -780,7 +780,5 @@ export const signupSchema = z.object({
   ownerName: z.string().trim().min(1).max(120),
   email: z.email().max(254),
   password: newPasswordSchema,
-  /** Plan picked on the pricing page: starts at once (free trial when the plan has one). Ignored if not offered. */
-  planId: z.string().min(1).max(64).optional(),
 }).superRefine((v, ctx) => refineNewPassword(v.password, ctx, ['password'], [v.email, v.ownerName, v.businessName]));
 export type SignupInput = z.infer<typeof signupSchema>;

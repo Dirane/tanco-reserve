@@ -22,9 +22,16 @@ import { assertZone } from './admin.util';
 import { invalidateEmbedOrigins } from '../platform/origin-cache';
 
 /** Restaurants keep the table checklist; service businesses need services and resources. */
-export type SetupStatus =
+export type SetupStatus = (
   | { hasTables: boolean; hasPeriods: boolean; hasRules: boolean }
-  | { hasServices: boolean; hasResources: boolean; hasBookableService: boolean };
+  | { hasServices: boolean; hasResources: boolean; hasBookableService: boolean }
+) & { hasPlan: boolean };
+
+/** A paid (or still-running) plan: going live needs one. */
+async function hasPlan(tx: Tx, tenantId: string) {
+  const sub = await tx.subscription.findUnique({ where: { tenantId }, select: { status: true, currentPeriodEnd: true } });
+  return !!sub && sub.status !== 'CANCELED' && sub.currentPeriodEnd > new Date();
+}
 
 /**
  * Go-live checklist by industry.
@@ -32,6 +39,7 @@ export type SetupStatus =
  *  - everything else: >= 1 active resource, >= 1 active online-bookable service, and at least one such service
  *    that can actually be booked: CAPACITY_SESSION with a future scheduled session, any other model with a
  *    link to an active resource.
+ *  - every business: a paid plan (Plan & payment step).
  */
 async function setupStatus(tx: Tx, tenantId: string, industry: string): Promise<SetupStatus> {
   if (industry === 'restaurant') {
@@ -40,7 +48,7 @@ async function setupStatus(tx: Tx, tenantId: string, industry: string): Promise<
       tx.servicePeriod.count({ where: { tenantId } }),
       tx.bookingRules.count({ where: { tenantId } }),
     ]);
-    return { hasTables: tables > 0, hasPeriods: periods > 0, hasRules: rules > 0 };
+    return { hasTables: tables > 0, hasPeriods: periods > 0, hasRules: rules > 0, hasPlan: await hasPlan(tx, tenantId) };
   }
   const now = new Date();
   const [resources, services] = await Promise.all([
@@ -55,7 +63,7 @@ async function setupStatus(tx: Tx, tenantId: string, industry: string): Promise<
     }),
   ]);
   const bookable = services.some((s) => (s.model === 'CAPACITY_SESSION' ? s._count.sessions > 0 : s.links.length > 0));
-  return { hasServices: services.length > 0, hasResources: resources > 0, hasBookableService: bookable };
+  return { hasServices: services.length > 0, hasResources: resources > 0, hasBookableService: bookable, hasPlan: await hasPlan(tx, tenantId) };
 }
 
 function view(r: Tenant, setup: SetupStatus) {
@@ -153,6 +161,8 @@ export class TenantController {
       if (before.status === 'SUSPENDED') throw Errors.tenantDisabled();
       const setup = await setupStatus(tx, t.tenantId, before.industry);
       const missing = Object.entries(setup).filter(([, v]) => !v).map(([k]) => k);
+      if (missing.length === 1 && missing[0] === 'hasPlan')
+        throw Errors.policy('Choose a plan and complete the payment before going live', { missing, next: 'POST /v1/admin/billing/checkout' });
       if (missing.length)
         throw Errors.policy(
           before.industry === 'restaurant'

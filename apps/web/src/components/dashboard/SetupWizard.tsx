@@ -15,6 +15,7 @@ import { GoLiveCard } from './settings/TenantSettings';
 import { RulesForm } from './settings/RulesForm';
 import { TablesManager } from './settings/TablesManager';
 import { WidgetSettings } from './settings/WidgetSettings';
+import { CheckoutReturn, PlanPayment } from '@/components/billing/PlanPayment';
 
 const STEPS = RESTAURANT_STEPS;
 type Step = RestaurantStep;
@@ -22,6 +23,7 @@ const STYLE_ICONS: Record<RestaurantStyle, typeof Utensils> = { casual: Utensils
 
 export function SetupWizard() {
   const t = useTranslations('dashboard.setup');
+  const tp = useTranslations('billing.payment');
   const tenant = useTenantQuery();
   const [chosen, setStep] = useState<Step | null>(null);
   const [completed, setCompleted] = useState<string[]>([]);
@@ -51,6 +53,7 @@ export function SetupWizard() {
   return (
     <>
       <PageHeader title={t('title')} description={r.status === 'LIVE' ? t('subtitleLive') : t('subtitle')} />
+      <CheckoutReturn zone={r.timeZone} onPaid={() => go('live')} />
       {resumed && (
         <Alert tone="info" className="mb-4">
           {t('resumeHint')}
@@ -103,6 +106,15 @@ export function SetupWizard() {
             <div className="flex flex-col gap-4">
               <RulesForm onSaved={next} submitLabel={t('saveContinue')} />
               <StepNav onBack={back} onNext={skip} nextLabel={t('skip')} />
+            </div>
+          )}
+          {step === 'plan' && (
+            <div className="flex flex-col gap-4">
+              <div>
+                <h2 className="text-xl font-semibold">{tp('title')}</h2>
+                <p className="mt-1 text-ink-muted">{tp('body')}</p>
+              </div>
+              <PlanPayment returnTo="setup" zone={r.timeZone} onContinue={() => go('live')} />
             </div>
           )}
           {step === 'live' && (

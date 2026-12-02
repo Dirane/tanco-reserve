@@ -153,7 +153,7 @@ export function LoginForm({ next }: { next: string }) {
   );
 
   return (
-    <AuthLayout aside={aside} backLabel={ts('backHome')} switchPrompt={tl('noAccount')} switchLabel={ts('getStarted')} switchHref="/signup">
+    <AuthLayout aside={aside} backLabel={ts('backHome')} switchPrompt={tl('noAccount')} switchLabel={ts('getStarted')} switchHref="/get-started">
       {step === 'done' && (
         <p role="status" className="py-6 text-center text-ink-muted">
           {tl('signingIn')}
@@ -192,7 +192,7 @@ export function LoginForm({ next }: { next: string }) {
           </form>
           <p className="text-center text-[15px] text-ink-muted sm:hidden">
             {tl('noAccount')}{' '}
-            <Link href="/signup" className="font-semibold text-brand underline-offset-4 hover:underline">
+            <Link href="/get-started" className="font-semibold text-brand underline-offset-4 hover:underline">
               {tl('signupLink')}
             </Link>
           </p>

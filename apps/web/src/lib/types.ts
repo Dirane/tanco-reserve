@@ -186,7 +186,7 @@ export interface Tenant {
   menuUrl?: string | null;
   websiteUrl?: string | null;
   instagram?: string | null;
-  setup: { hasTables: boolean; hasPeriods: boolean; hasRules: boolean };
+  setup: { hasTables: boolean; hasPeriods: boolean; hasRules: boolean; hasPlan?: boolean };
 }
 
 export interface Area {

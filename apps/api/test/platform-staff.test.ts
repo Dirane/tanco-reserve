@@ -39,8 +39,8 @@ describe('platform staff and privileges', () => {
   it('each route needs its own privilege; the session lists the caller\'s privileges', async () => {
     const fx = await createRestaurantTenant();
     const support = await staff(PLATFORM_ACCESS_LEVELS.support, 'Support');
-    expect(support.session.platformPermissions).toEqual(['tenants.view']);
-    expect((await http().get('/v1/auth/me').set(auth(support.token)).expect(200)).body.platformPermissions).toEqual(['tenants.view']);
+    expect(support.session.platformPermissions).toEqual(['tenants.view', 'tenants.support']);
+    expect((await http().get('/v1/auth/me').set(auth(support.token)).expect(200)).body.platformPermissions).toEqual(['tenants.view', 'tenants.support']);
     await http().get('/v1/platform/tenants').set(auth(support.token)).expect(200);
     await http().get(`/v1/platform/tenants/${fx.tenant.id}`).set(auth(support.token)).expect(200);
     const denied = await http().post(`/v1/platform/tenants/${fx.tenant.id}/suspend`).set(auth(support.token)).send({ reason: 'Testing access' }).expect(403);
@@ -58,7 +58,7 @@ describe('platform staff and privileges', () => {
     const admin = await staff(PLATFORM_ACCESS_LEVELS.admin, 'Admin');
     // "suspend" brings "view" with it; the level is derived from the list.
     const added = await http().post('/v1/platform/staff').set(auth(admin.token)).send({ email: 'New.Person@Tanco.test', name: 'New Person', permissions: ['tenants.suspend', 'activity.view'] }).expect(201);
-    expect(added.body).toMatchObject({ email: 'new.person@tanco.test', permissions: ['tenants.view', 'tenants.suspend', 'activity.view'], level: 'operations', mfaEnabled: true, pendingFirstSignIn: true, isYou: false });
+    expect(added.body).toMatchObject({ email: 'new.person@tanco.test', permissions: ['tenants.view', 'tenants.suspend', 'activity.view'], level: 'custom', mfaEnabled: true, pendingFirstSignIn: true, isYou: false });
     const mail = await ownerDb.simMessage.findFirstOrThrow({ where: { to: 'new.person@tanco.test' } });
     expect(mail.subject).toMatch(/platform console/);
     const temp = /Temporary password: (\S+)/.exec(mail.body)![1]!;
@@ -78,7 +78,7 @@ describe('platform staff and privileges', () => {
     const fx = await createRestaurantTenant();
     const admin = await staff(PLATFORM_ACCESS_LEVELS.admin, 'Admin');
     const owner = fx.users.OWNER;
-    const added = await http().post('/v1/platform/staff').set(auth(admin.token)).send({ email: owner.email, name: 'Ignored', permissions: ['tenants.view'] }).expect(201);
+    const added = await http().post('/v1/platform/staff').set(auth(admin.token)).send({ email: owner.email, name: 'Ignored', permissions: [...PLATFORM_ACCESS_LEVELS.support] }).expect(201);
     expect(added.body).toMatchObject({ id: owner.id, level: 'support', pendingFirstSignIn: false });
     expect((await ownerDb.simMessage.findFirstOrThrow({ where: { to: owner.email, subject: { contains: 'platform' } } })).body).toMatch(/existing password/);
     await http().delete(`/v1/platform/staff/${owner.id}`).set(auth(admin.token)).expect(204);
@@ -98,8 +98,8 @@ describe('platform staff and privileges', () => {
     await http().delete(`/v1/platform/staff/${a.id}`).set(auth(a.token)).expect(422);
     await http().patch(`/v1/platform/staff/${a.id}`).set(auth(a.token)).send({ name: 'Alice A.' }).expect(200);
     // Alice demotes Bob: his very next request is refused, with no new sign-in needed.
-    const demoted = await http().patch(`/v1/platform/staff/${b.id}`).set(auth(a.token)).send({ permissions: ['tenants.view'] }).expect(200);
-    expect(demoted.body).toMatchObject({ level: 'support', permissions: ['tenants.view'] });
+    const demoted = await http().patch(`/v1/platform/staff/${b.id}`).set(auth(a.token)).send({ permissions: [...PLATFORM_ACCESS_LEVELS.support] }).expect(200);
+    expect(demoted.body).toMatchObject({ level: 'support', permissions: ['tenants.view', 'tenants.support'] });
     await http().get('/v1/platform/staff').set(auth(b.token)).expect(403);
     // Alice is now the only manager; Bob can't touch her and she can't leave.
     await http().patch(`/v1/platform/staff/${a.id}`).set(auth(b.token)).send({ permissions: ['tenants.view'] }).expect(403);

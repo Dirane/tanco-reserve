@@ -2,10 +2,10 @@
 import { useId, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Tag, Trash2 } from 'lucide-react';
-import { INDUSTRIES, PLAN_FEATURE_GROUPS, planCreateSchema, planUpdateSchema, promotionCreateSchema, promotionUpdateSchema } from '@tanco/shared';
+import { billingTermsSchema, INDUSTRIES, PLAN_FEATURE_GROUPS, planCreateSchema, planUpdateSchema, promotionCreateSchema, promotionUpdateSchema } from '@tanco/shared';
 import { apiFetch, isApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
-import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, ErrorState, Input, Select, Skeleton, Textarea, useToast, type Tone } from '@/components/ui';
+import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, ErrorState, Input, Select, Skeleton, Textarea, useToast } from '@/components/ui';
 import { planPrice } from '@/components/billing/PlanCard';
 import { useDT } from '@/components/dashboard/universal/i18n';
 
@@ -43,17 +43,12 @@ interface Overview {
   stats: { active: number; trialing: number; canceled: number; withoutPlan: number; monthlyRevenueMinor: number };
   plans: Plan[];
   promotions: Promotion[];
+  terms: Term[];
 }
-interface SubscriptionRow {
-  business: { id: string; name: string; slug: string; industry: string };
-  status: 'TRIALING' | 'ACTIVE' | 'CANCELED';
-  plan: { id: string; name: string };
-  priceMinor: number;
-  currency: string;
-  nextBillMinor: number;
-  promotion: { code: string } | null;
-  currentPeriodEnd: string;
-  cancelAtPeriodEnd: boolean;
+interface Term {
+  months: number;
+  discountPercent: number;
+  active: boolean;
 }
 
 const KEY = ['platform', 'billing'] as const;
@@ -251,7 +246,8 @@ export function PlatformBilling() {
         </div>
       </section>
 
-      <Subscriptions />
+      <TermsEditor terms={o.terms} />
+
 
       {editingPlan && <PlanDialog plan={editingPlan === 'new' ? null : editingPlan} onClose={() => setEditingPlan(null)} />}
       {editingPromo && <PromoDialog promo={editingPromo === 'new' ? null : editingPromo} plans={o.plans} onClose={() => setEditingPromo(null)} />}
@@ -260,68 +256,82 @@ export function PlatformBilling() {
   );
 }
 
-function Subscriptions() {
+
+/** Billing periods on offer (months + discount). Saved as one list. */
+function TermsEditor({ terms }: { terms: Term[] }) {
   const t = useDT('platform.billing');
-  const typeName = useIndustryName();
-  const [status, setStatus] = useState('');
-  const q = useQuery({ queryKey: [...KEY, 'subs', status], queryFn: () => apiFetch<{ items: SubscriptionRow[] }>('/v1/platform/billing/subscriptions', { query: status ? { status } : {} }) });
-  const tone: Record<SubscriptionRow['status'], Tone> = { TRIALING: 'info', ACTIVE: 'success', CANCELED: 'neutral' };
+  const toast = useToast();
+  const [rows, setRows] = useState(() => terms.map((x) => ({ months: String(x.months), discountPercent: String(x.discountPercent), active: x.active })));
+  const [error, setError] = useState<string | null>(null);
+  const save = useSave((body: { terms: Term[] }) => apiFetch('/v1/platform/billing/terms', { method: 'PUT', body }));
+  const set = (i: number, patch: Partial<(typeof rows)[number]>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const body = { terms: rows.map((r) => ({ months: Number(r.months), discountPercent: Number(r.discountPercent || 0), active: r.active })) };
+    if (!billingTermsSchema.safeParse(body).success || rows.some((r) => !/^\d+$/.test(r.months) || !/^\d*$/.test(r.discountPercent))) return setError(t('termsInvalid'));
+    setError(null);
+    try {
+      await save.mutateAsync(body);
+      toast.show(t('termsSaved'));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('failed'));
+    }
+  };
+
   return (
-    <section aria-labelledby="subs-title" className="mt-10">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <h2 id="subs-title" className="text-xl font-semibold">{t('subsTitle')}</h2>
-        <Select label={t('subsFilter')} value={status} onChange={(e) => setStatus(e.target.value)} wrapperClassName="min-w-40">
-          <option value="">{t('allStatuses')}</option>
-          {(['ACTIVE', 'TRIALING', 'CANCELED'] as const).map((s) => (
-            <option key={s} value={s}>
-              {t(`statuses.${s}`)}
-            </option>
-          ))}
-        </Select>
-      </div>
-      <div className="mt-4 overflow-x-auto rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)]">
-        {q.isPending ? (
-          <Skeleton className="m-4 h-32" />
-        ) : q.isError ? (
-          <ErrorState error={q.error} onRetry={() => q.refetch()} />
-        ) : q.data.items.length === 0 ? (
-          <EmptyState title={t('noSubs')} />
-        ) : (
-          <table className="w-full min-w-[760px] text-left text-sm">
-            <caption className="sr-only">{t('subsCaption')}</caption>
-            <thead className="border-b border-line text-xs uppercase tracking-wide text-ink-subtle">
-              <tr>
-                <th scope="col" className="px-4 py-3 font-semibold">{t('business')}</th>
-                <th scope="col" className="px-4 py-3 font-semibold">{t('plan')}</th>
-                <th scope="col" className="px-4 py-3 font-semibold">{t('status')}</th>
-                <th scope="col" className="px-4 py-3 text-right font-semibold">{t('price')}</th>
-                <th scope="col" className="px-4 py-3 font-semibold">{t('renews')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {q.data.items.map((s) => (
-                <tr key={s.business.id}>
-                  <td className="px-4 py-3">
-                    <span className="font-semibold">{s.business.name}</span>
-                    <span className="block text-xs text-ink-muted">{typeName(s.business.industry)}</span>
-                  </td>
-                  <td className="px-4 py-3">
-                    {s.plan.name}
-                    {s.promotion && <span className="ml-2 font-mono text-xs text-success">{s.promotion.code}</span>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={s.cancelAtPeriodEnd ? 'warning' : tone[s.status]}>{s.cancelAtPeriodEnd ? t('ending', { date: day(s.currentPeriodEnd) }) : t(`statuses.${s.status}`)}</Badge>
-                  </td>
-                  <td className="tabular px-4 py-3 text-right">{planPrice(s.priceMinor, s.currency)}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-ink-muted">
-                    {s.status === 'CANCELED' || s.cancelAtPeriodEnd ? '—' : `${formatMoney(s.nextBillMinor, s.currency)} · ${day(s.currentPeriodEnd)}`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <section aria-labelledby="terms-title" className="mt-10">
+      <h2 id="terms-title" className="text-xl font-semibold">{t('termsTitle')}</h2>
+      <p className="mt-1 max-w-2xl text-sm text-ink-muted">{t('termsBody')}</p>
+      <form onSubmit={submit} noValidate className="mt-4 rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]">
+        {error && (
+          <Alert tone="danger" live className="mb-3">
+            {error}
+          </Alert>
         )}
-      </div>
+        <table className="w-full max-w-xl text-left text-sm">
+          <caption className="sr-only">{t('termsCaption')}</caption>
+          <thead className="text-xs uppercase tracking-wide text-ink-subtle">
+            <tr>
+              <th scope="col" className="py-2 pr-3 font-semibold">{t('months')}</th>
+              <th scope="col" className="py-2 pr-3 font-semibold">{t('termDiscount')}</th>
+              <th scope="col" className="py-2 pr-3 font-semibold">{t('termOffered')}</th>
+              <th scope="col" className="py-2"><span className="sr-only">{t('actions')}</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                <td className="py-1.5 pr-3">
+                  <input aria-label={t('months')} inputMode="numeric" value={r.months} onChange={(e) => set(i, { months: e.target.value })} className="min-h-11 w-24 rounded-xl border border-line-strong bg-surface px-3" />
+                </td>
+                <td className="py-1.5 pr-3">
+                  <span className="inline-flex items-center gap-1">
+                    <input aria-label={t('termDiscount')} inputMode="numeric" value={r.discountPercent} onChange={(e) => set(i, { discountPercent: e.target.value })} className="min-h-11 w-20 rounded-xl border border-line-strong bg-surface px-3" />%
+                  </span>
+                </td>
+                <td className="py-1.5 pr-3">
+                  <input type="checkbox" aria-label={t('termOffered')} checked={r.active} onChange={(e) => set(i, { active: e.target.checked })} className="h-5 w-5 accent-[var(--accent)]" />
+                </td>
+                <td className="py-1.5 text-right">
+                  <Button type="button" variant="ghost" size="sm" aria-label={t('removeTerm', { months: r.months })} onClick={() => setRows((x) => x.filter((_, j) => j !== i))} disabled={rows.length === 1}>
+                    <Trash2 size={14} aria-hidden="true" />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" onClick={() => setRows((x) => [...x, { months: '', discountPercent: '0', active: true }])} disabled={rows.length >= 8}>
+            <Plus size={16} aria-hidden="true" />
+            {t('addTerm')}
+          </Button>
+          <Button type="submit" loading={save.isPending}>
+            {t('saveTerms')}
+          </Button>
+        </div>
+      </form>
     </section>
   );
 }

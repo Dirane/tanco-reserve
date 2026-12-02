@@ -1,8 +1,5 @@
-import type { Metadata } from 'next';
-import { PlatformConsole } from '@/components/platform/PlatformConsole';
+import { PlatformOverview } from '@/components/platform/PlatformOverview';
 
-export const metadata: Metadata = { title: 'Platform console · Tanco Reserve', robots: { index: false } };
-
-export default function PlatformPage() {
-  return <PlatformConsole />;
+export default function Page() {
+  return <PlatformOverview />;
 }

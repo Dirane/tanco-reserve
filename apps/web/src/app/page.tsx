@@ -156,7 +156,7 @@ export default async function LandingPage() {
             <h1 className="mt-3 font-display text-4xl font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl lg:text-6xl">{t('headline')}</h1>
             <p className="mt-5 max-w-xl text-lg leading-relaxed text-ink-muted">{t('subhead')}</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <LinkButton href="/signup" size="lg">
+              <LinkButton href="/get-started" size="lg">
                 {t('ctaPrimary')}
                 <ArrowRight size={18} aria-hidden="true" />
               </LinkButton>
@@ -273,7 +273,7 @@ export default async function LandingPage() {
               ))}
               <li>
                 <Link
-                  href="/signup"
+                  href="/get-started"
                   className="group flex h-full min-h-28 items-center justify-between gap-4 rounded-2xl border-2 border-dashed border-line-strong p-5 transition-colors hover:border-brand focus-visible:outline-3"
                 >
                   <span>
@@ -298,7 +298,7 @@ export default async function LandingPage() {
                   <PlanCard
                     plan={p}
                     footer={
-                      <LinkButton href={`/signup?plan=${encodeURIComponent(p.id)}`} variant={p.highlighted ? 'primary' : 'secondary'} size="lg" block>
+                      <LinkButton href={`/get-started?plan=${encodeURIComponent(p.id)}`} variant={p.highlighted ? 'primary' : 'secondary'} size="lg" block>
                         {p.trialDays > 0 ? tb('startFree') : tb('choose', { plan: p.name })}
                       </LinkButton>
                     }
@@ -333,7 +333,7 @@ export default async function LandingPage() {
               <p className="mt-2 text-lg text-white/80">{t('ctaBody')}</p>
             </div>
             <div className="flex w-full shrink-0 flex-col gap-3 whitespace-nowrap sm:w-auto sm:flex-row">
-              <LinkButton href="/signup" size="lg">
+              <LinkButton href="/get-started" size="lg">
                 {t('ctaPrimary')}
                 <ArrowRight size={18} aria-hidden="true" />
               </LinkButton>

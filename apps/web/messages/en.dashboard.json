@@ -961,13 +961,14 @@
     },
     "industrySetup": {
       "title": "Set up your business",
-      "subtitle": "Four short steps. Nothing is public until you go live.",
+      "subtitle": "Five short steps, including your plan. Nothing is public until you go live.",
       "subtitleLive": "You're live. Revisit any step to adjust your setup.",
       "stepsLabel": "Setup steps",
       "steps": {
         "template": "Industry template",
         "details": "Business details",
         "review": "Services & resources",
+        "plan": "Plan & payment",
         "live": "Go live"
       },
       "templateTitle": "Start from a template",
@@ -1013,7 +1014,8 @@
       "openBookingPage": "Open booking page",
       "goToday": "Go to Today",
       "resumeHint": "We've opened the first step that still needs attention.",
-      "reviewContinue": "Looks good, continue"
+      "reviewContinue": "Looks good, continue",
+      "checkPlan": "Plan paid"
     },
     "switcher": {
       "label": "Switch business"
@@ -1032,7 +1034,7 @@
         "CANCELED": "Ended",
         "canceling": "Ends {date}"
       },
-      "trialUntil": "Free until {date}. Then {amount} a month.",
+      "trialUntil": "Free until {date}. Then {amount}.",
       "nextBill": "Next bill: {amount} on {date}",
       "endsOn": "Your plan ends on {date}. Nothing more will be charged.",
       "endedOn": "Your plan ended on {date}. Choose a plan to start again.",
@@ -1089,7 +1091,9 @@
       "simulated": "Payments are simulated in this environment: no card is charged.",
       "failed": "That didn't work. Please try again.",
       "perMonth": "/month",
-      "optional": "optional"
+      "optional": "optional",
+      "periodLabel": "Billed every {count, plural, one {month} other {# months}}",
+      "nextRenewal": "Next renewal: {amount} on {date}"
     }
   },
   "login": {
@@ -1117,7 +1121,7 @@
     "submit": "Create account",
     "haveAccount": "Already have an account?",
     "signIn": "Sign in",
-    "draftNote": "Your booking page stays private until you choose to go live at the end of setup.",
+    "draftNote": "Your booking page stays private until you pay for your plan and go live at the end of setup.",
     "errors": {
       "fix": "Please check the highlighted fields.",
       "businessName": "Enter your business name (at least 2 characters).",
@@ -1134,10 +1138,10 @@
     "eyebrow": "Get started",
     "asideTitle": "Your booking page, live today.",
     "asideBody": "Answer a few questions and we set up services, hours and booking rules for your industry.",
-    "step1": "Create your account",
-    "step2": "Apply your industry template",
-    "step3": "Review and go live",
-    "asidePoint1": "No credit card needed",
+    "step1": "Choose your plan",
+    "step2": "Create your account",
+    "step3": "Set up your business",
+    "asidePoint1": "No card needed until the payment step",
     "asidePoint2": "Works for tables, appointments, classes, rentals and stays",
     "asidePoint3": "Invite your team when you're ready",
     "missingIntro": "To continue, {items}.",
@@ -1146,7 +1150,11 @@
     "needName": "add your name",
     "needEmail": "add your email",
     "needPassword": "choose a password that passes every check",
-    "readyHint": "All set. You can change everything later."
+    "readyHint": "All set. You can change everything later.",
+    "step4": "Pay and go live",
+    "planTitle": "Your plan",
+    "planChange": "Change",
+    "perMonth": "/month"
   },
   "platform": {
     "badge": "Platform console",
@@ -1242,11 +1250,11 @@
       "levels": {
         "support": {
           "name": "Support",
-          "body": "View businesses and their teams. Can't change anything."
+          "body": "View businesses and help their admins (password resets, notes). Can't change plans or suspend."
         },
         "operations": {
           "name": "Operations",
-          "body": "Support, plus suspend or reactivate businesses and read the activity log."
+          "body": "Support, plus suspend or reactivate businesses, reports and exports, and the activity log."
         },
         "admin": {
           "name": "Admin",
@@ -1277,6 +1285,14 @@
         "billingManage": {
           "name": "Manage plans and billing",
           "body": "Set plans and monthly prices per business type, create promotion codes, see subscriptions."
+        },
+        "tenantsSupport": {
+          "name": "Help businesses",
+          "body": "Reset a business admin's password and write internal notes."
+        },
+        "reportsView": {
+          "name": "Reports and exports",
+          "body": "See revenue and sign-up reports and download CSV exports."
         }
       },
       "alsoAdds": "Also turns on: {names}.",
@@ -1307,7 +1323,7 @@
     },
     "activity": {
       "title": "Activity",
-      "subtitle": "Every change made in this console: staff access, business suspensions, plans and promotions.",
+      "subtitle": "Every change made in this console: staff, businesses, plans, promotions and reminders.",
       "none": "Nothing has happened yet.",
       "more": "Show older",
       "someone": "Someone",
@@ -1322,7 +1338,15 @@
       "planDeleted": "{actor} deleted the {plan} plan",
       "promoCreated": "{actor} created promotion code {code}",
       "promoUpdated": "{actor} updated promotion code {code}",
-      "allTypes": "all business types"
+      "allTypes": "all business types",
+      "termsUpdated": "{actor} changed the billing periods",
+      "passwordReset": "{actor} reset the password of {email} at {business}",
+      "noteAdded": "{actor} added a note on {business}",
+      "remindersSent": "{actor} sent payment reminders to {count, plural, one {# business} other {# businesses}}",
+      "planExtended": "{actor} added {days} free days to {business}",
+      "planCancel": "{actor} set {business}'s plan to end",
+      "planResume": "{actor} kept {business}'s plan running",
+      "export": "Export CSV"
     },
     "password": {
       "title": "Choose your password",
@@ -1361,7 +1385,7 @@
       "plan": "Plan",
       "type": "Business type",
       "price": "Price / month",
-      "trial": "Free trial",
+      "trial": "Free days",
       "trialDays": "{count, plural, =0 {None} one {# day} other {# days}}",
       "subscribers": "Subscribers",
       "subscribersValue": "{active} paying · {trialing} on trial",
@@ -1381,8 +1405,8 @@
       "priceLabel": "Monthly price (USD)",
       "priceHint": "The whole price. Nothing is added on top.",
       "priceInvalid": "Enter a price like 50 or 49.99.",
-      "trialLabel": "Free trial (days)",
-      "trialHint": "0 for none. Only a business's first plan gets the trial.",
+      "trialLabel": "Free days on the first period",
+      "trialHint": "0 for none. Added to a business's first paid period.",
       "descriptionLabel": "Short description",
       "featuresLabel": "Highlights",
       "featuresHint": "One per line. Shown as a short list on the plan card.",
@@ -1415,7 +1439,7 @@
       "percent": "{value}% off",
       "amount": "{value} off",
       "forever": "Every bill",
-      "months": "{count, plural, one {First bill} other {First # bills}}",
+      "months": "Months",
       "allPlans": "All plans",
       "always": "Always",
       "from": "From {date}",
@@ -1465,7 +1489,252 @@
       "failed": "That didn't work. Please try again.",
       "optional": "optional",
       "includesLegend": "Included in the comparison table",
-      "includesHint": "Tick what this plan includes. Shown with a tick on the pricing page and in Plan & billing."
+      "includesHint": "Tick what this plan includes. Shown with a tick on the pricing page and in Plan & billing.",
+      "termsTitle": "Billing periods",
+      "termsBody": "How long businesses can pay for at once, and the discount for each. Current subscribers keep the period and discount they bought.",
+      "termsCaption": "Billing periods",
+      "termDiscount": "Discount",
+      "termOffered": "Offered",
+      "addTerm": "Add period",
+      "removeTerm": "Remove {months}-month period",
+      "saveTerms": "Save periods",
+      "termsSaved": "Billing periods saved",
+      "termsInvalid": "Use 1–36 months, each once, with a discount from 0 to 50%, and offer at least one."
+    },
+    "nav": {
+      "label": "Platform console",
+      "menu": "Menu",
+      "closeMenu": "Close menu",
+      "overview": "Overview",
+      "businesses": "Businesses",
+      "subscriptions": "Subscriptions",
+      "billing": "Plans & pricing",
+      "reports": "Reports",
+      "staff": "Staff",
+      "activity": "Activity",
+      "noAccessTitle": "Not part of your access",
+      "noAccessBody": "Your privileges don’t include this page. Ask a Tanco admin if you need it.",
+      "signedInAs": "Signed in as"
+    },
+    "ov": {
+      "title": "Overview",
+      "subtitle": "How Tanco Reserve is doing today.",
+      "kpi": {
+        "businesses": "Businesses",
+        "businessesHint": "{n} new in 30 days",
+        "live": "Live",
+        "mrr": "Monthly revenue",
+        "mrrHint": "Paying plans that renew",
+        "collected": "Collected, 30 days",
+        "paying": "Paying businesses",
+        "withoutPlan": "Without a plan",
+        "bookings": "Bookings, 30 days",
+        "bookingsHint": "{n} in the last 7 days"
+      },
+      "signupsChart": "New businesses per month",
+      "revenueChart": "Revenue collected per month",
+      "showTable": "Show as table",
+      "hideTable": "Hide table",
+      "month": "Month",
+      "value": "Value",
+      "attention": "Needs attention",
+      "expiring": "Renewing within 14 days",
+      "ending": "Plans ending",
+      "unpaid": "Signed up, not paid yet",
+      "nothing": "Nothing here.",
+      "endsOn": "{plan} · {date}",
+      "since": "Since {date}",
+      "recent": "Recent sign-ups",
+      "viewAll": "View all",
+      "remind": "Send reminders",
+      "noPlan": "No plan",
+      "planStatus": {
+        "ACTIVE": "Paying",
+        "TRIALING": "Free days",
+        "CANCELED": "Ended"
+      }
+    },
+    "biz": {
+      "title": "Businesses",
+      "subtitle": "Every business on Tanco Reserve, its plan and team. Customer details stay private.",
+      "type": "Business type",
+      "allTypes": "All types",
+      "plan": "Plan",
+      "allPlans": "All plans",
+      "planFilters": {
+        "none": "No plan yet",
+        "active": "Paying",
+        "trialing": "Free days",
+        "ending": "Ending",
+        "expiring": "Renewing in 14 days",
+        "ended": "Ended"
+      },
+      "select": "Select {name}",
+      "selectAll": "Select all on this page",
+      "selected": "{count, plural, one {# selected} other {# selected}}",
+      "sendReminders": "Send payment reminders",
+      "export": "Export CSV",
+      "exporting": "Preparing…",
+      "exportFailed": "The export didn't work. Please try again.",
+      "planCol": "Plan",
+      "periodEnd": "Renews or ends",
+      "noPlan": "No plan",
+      "endsBadge": "Ends {date}",
+      "renewsOn": "{date}"
+    },
+    "detail": {
+      "back": "All businesses",
+      "loading": "Loading business…",
+      "tabsLabel": "Business sections",
+      "tabs": {
+        "summary": "Summary",
+        "billing": "Plan & bills",
+        "team": "Team",
+        "notes": "Notes",
+        "history": "History"
+      },
+      "contact": "Contact",
+      "address": "Address",
+      "timeZone": "Time zone",
+      "created": "Signed up",
+      "slug": "Booking page",
+      "counts": {
+        "members": "Team members",
+        "services": "Services",
+        "resources": "Resources",
+        "bookings": "Bookings, 30 days"
+      },
+      "noPlanTitle": "No plan yet",
+      "noPlanBody": "This business hasn't paid for a plan. It can't go live until it does.",
+      "plan": "Plan",
+      "status": "Status",
+      "price": "Price",
+      "period": "Billing period",
+      "periodValue": "{count, plural, one {Monthly} other {Every # months}}",
+      "periodEnd": "Current period ends",
+      "nextBill": "Next renewal",
+      "promo": "Promotion",
+      "endsAtPeriodEnd": "Ends at period end",
+      "bills": "Bills",
+      "noBills": "No bills yet.",
+      "billsCaption": "Bills for this business",
+      "actions": "Plan actions",
+      "extend": "Add free days",
+      "cancelPlan": "End at period end",
+      "resumePlan": "Keep plan running",
+      "sendReminder": "Send payment reminder",
+      "extendTitle": "Add free days to {name}",
+      "extendBody": "The current period is extended at no charge. The business sees the new end date.",
+      "days": "Days",
+      "reason": "Reason",
+      "reasonHint": "Kept in the business’s audit log and the activity log.",
+      "extendConfirm": "Add days",
+      "extended": "Plan extended to {date}",
+      "cancelTitle": "End {name}'s plan?",
+      "cancelBody": "The plan keeps working until {date}, then ends. Nothing more is charged.",
+      "cancelConfirm": "End at period end",
+      "canceled": "The plan ends on {date}",
+      "resumeTitle": "Keep {name}'s plan running?",
+      "resumeBody": "The plan renews as usual on {date}.",
+      "resumeConfirm": "Keep plan",
+      "resumed": "The plan will renew",
+      "reasonInvalid": "Give a reason of at least 5 characters.",
+      "team": "Team",
+      "role": "Role",
+      "lastSignIn": "Last sign-in",
+      "never": "Never",
+      "signIn": "Sign-in",
+      "mfaOn": "2-step on",
+      "pendingChange": "Must set a new password",
+      "locked": "Locked after failed sign-ins",
+      "resetPassword": "Reset password",
+      "resetTitle": "Reset {name}'s password?",
+      "resetBody": "A temporary password is emailed to {email} only — you won’t see it. They’re signed out everywhere and choose a new password at their next sign-in. Two-step sign-in stays on.",
+      "resetConfirm": "Reset and email",
+      "resetDone": "Temporary password emailed to {email}",
+      "resetCheck": "Confirm the request came from {name} (for example by calling the business’s number) before resetting.",
+      "notes": "Internal notes",
+      "notesHint": "Only Tanco staff see these.",
+      "addNote": "Add note",
+      "notePlaceholder": "What happened, what was agreed…",
+      "noteSaved": "Note added",
+      "noNotes": "No notes yet.",
+      "reminders": "Payment reminders",
+      "noReminders": "No reminders sent yet.",
+      "reminderBy": "{by} · {count, plural, one {# owner} other {# owners}}",
+      "automatic": "Automatic",
+      "kinds": {
+        "no_plan": "Finish paying to go live",
+        "renewal_upcoming": "Renewal coming up",
+        "plan_ending": "Plan ending",
+        "plan_ended": "Plan ended"
+      },
+      "history": "Platform actions",
+      "noHistory": "No platform actions yet.",
+      "by": "by {name}",
+      "actionsLog": {
+        "suspend": "Suspended",
+        "reactivate": "Reactivated",
+        "password_reset": "Password reset",
+        "plan_extended": "Free days added",
+        "plan_cancel": "Plan set to end",
+        "plan_resume": "Plan kept running"
+      },
+      "failed": "That didn't work. Please try again.",
+      "paid": "Paid",
+      "total": "Total",
+      "perMonth": "{amount}/month",
+      "daysInvalid": "Enter 1 to 365 days."
+    },
+    "rem": {
+      "title": "Send payment reminders",
+      "body": "Each business gets the reminder that fits its plan: finish paying to go live, renewal coming up, plan ending, or plan ended. Emails go to the business’s owners.",
+      "count": "{count, plural, one {# business selected} other {# businesses selected}}",
+      "force": "Also send to businesses reminded in the last 24 hours",
+      "confirm": "Send reminders",
+      "result": "{sent, plural, =0 {No reminders sent} one {# reminder sent} other {# reminders sent}}{skipped, plural, =0 {} other {, # skipped}}",
+      "skippedTitle": "Not sent",
+      "close": "Close"
+    },
+    "subs": {
+      "title": "Subscriptions",
+      "subtitle": "Every business’s plan, renewal and payment state. Select businesses to send payment reminders."
+    },
+    "reports": {
+      "title": "Reports",
+      "subtitle": "Revenue, sign-ups and bookings for any period. Download the data as CSV.",
+      "from": "From",
+      "to": "To",
+      "apply": "Show",
+      "presets": {
+        "30d": "Last 30 days",
+        "12m": "Last 12 months",
+        "ytd": "This year"
+      },
+      "totals": {
+        "revenue": "Revenue collected",
+        "discounts": "Discounts given",
+        "bills": "Bills paid",
+        "newBusinesses": "New businesses",
+        "bookings": "Bookings"
+      },
+      "revenueChart": "Revenue per month",
+      "signupsChart": "New businesses per month",
+      "byPlan": "Revenue by plan",
+      "byIndustry": "Revenue by business type",
+      "bookingsByIndustry": "Bookings by business type",
+      "plan": "Plan",
+      "industry": "Business type",
+      "revenue": "Revenue",
+      "bills": "Bills",
+      "businesses": "Businesses",
+      "bookings": "Bookings",
+      "none": "No data in this period.",
+      "exports": "Exports",
+      "exportsBody": "CSV files open in any spreadsheet. Business data and counts only — never customer details.",
+      "exportBusinesses": "Businesses and plans",
+      "exportBills": "Bills in this period",
+      "exportActivity": "Activity log in this period"
     }
   }
 }

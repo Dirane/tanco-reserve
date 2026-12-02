@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { checkPassword, INDUSTRIES, signupSchema, type Industry } from '@tanco/shared';
+import Link from 'next/link';
+import { useQuery } from '@tanstack/react-query';
 import { apiFetch, isApiError } from '@/lib/api';
 import type { LoginResponse } from '@/lib/types';
 import { Check, Info } from 'lucide-react';
@@ -9,8 +11,14 @@ import { Alert, Button, Input, PasswordInput, PasswordStrength, Select, cn } fro
 import { AuthLayout } from '@/components/marketing/AuthLayout';
 import { SubmitReadiness } from '@/components/booking/SubmitReadiness';
 import { useDT } from './i18n';
-import { CURRENCIES, INDUSTRY_ICONS, currencyForZone, timeZones } from './industries';
+import { CURRENCIES, currencyForZone, timeZones } from './industries';
 import { adoptSession } from './session-adopt';
+import { IndustryPicker } from '@/components/onboarding/IndustryPicker';
+import { OnboardingSteps } from '@/components/onboarding/OnboardingSteps';
+import { loadChoice, saveChoice } from '@/lib/onboarding';
+import { planPrice, type PlanInfo } from '@/components/billing/PlanCard';
+
+const isIndustry = (s: string | null | undefined): s is Industry => !!s && (INDUSTRIES as readonly string[]).includes(s);
 
 type Values = { businessName: string; industry: Industry | ''; timeZone: string; currency: string; ownerName: string; email: string; password: string };
 
@@ -24,6 +32,28 @@ export function SignupForm() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The plan chosen in step 1 (Get started); without one the business type is asked here and the plan at payment.
+  const [planId, setPlanId] = useState<string | null>(null);
+  const plans = useQuery({
+    queryKey: ['public-plans', v.industry],
+    queryFn: () => apiFetch<{ plans: PlanInfo[] }>('/v1/billing/plans', { query: { industry: v.industry } }),
+    enabled: !!planId && !!v.industry,
+    staleTime: 60_000,
+  });
+  const plan = plans.data?.plans.find((p) => p.id === planId) ?? null;
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const saved = loadChoice();
+    const ind = q.get('industry') ?? saved.industry;
+    const pid = q.get('plan') ?? saved.planId;
+    if (isIndustry(ind) && pid) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read the step-1 choice once on arrival
+      setV((s) => ({ ...s, industry: ind }));
+      setPlanId(pid.slice(0, 64));
+      saveChoice({ industry: ind, planId: pid });
+    }
+  }, []);
 
   useEffect(() => {
     // Browser-only defaults (time zone list and the visitor's zone) — not available during SSR.
@@ -40,9 +70,7 @@ export function SignupForm() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    // A plan picked on the pricing page (/signup?plan=…) starts with the account.
-    const planId = new URLSearchParams(window.location.search).get('plan')?.slice(0, 64) || undefined;
-    const parsed = signupSchema.safeParse({ ...v, businessName: v.businessName.trim(), ownerName: v.ownerName.trim(), email: v.email.trim().toLowerCase(), ...(planId ? { planId } : {}) });
+    const parsed = signupSchema.safeParse({ ...v, businessName: v.businessName.trim(), ownerName: v.ownerName.trim(), email: v.email.trim().toLowerCase() });
     if (!parsed.success) {
       const errs: Record<string, string> = {};
       for (const i of parsed.error.issues) {
@@ -86,9 +114,9 @@ export function SignupForm() {
       <p className="font-display text-4xl font-semibold leading-tight xl:text-5xl">{t('asideTitle')}</p>
       <p className="mt-4 max-w-md text-lg text-white/80">{t('asideBody')}</p>
       <ol className="mt-10 flex flex-col gap-5">
-        {[t('step1'), t('step2'), t('step3')].map((x, i) => (
+        {[t('step1'), t('step2'), t('step3'), t('step4')].map((x, i) => (
           <li key={x} className="flex items-center gap-4">
-            <span className={cn('tabular flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-semibold', i === 0 ? 'bg-white text-ink' : 'bg-white/15 text-white')}>{i + 1}</span>
+            <span className={cn('tabular flex h-10 w-10 shrink-0 items-center justify-center rounded-full font-semibold', i === 1 ? 'bg-white text-ink' : i === 0 && planId ? 'bg-success text-white' : 'bg-white/15 text-white')}>{i + 1}</span>
             <span className="text-[17px] font-medium">{x}</span>
           </li>
         ))}
@@ -120,6 +148,7 @@ export function SignupForm() {
 
   return (
     <AuthLayout wide aside={aside} asideCompact={asideCompact} backLabel={ts('backHome')} switchPrompt={t('haveAccount')} switchLabel={t('signIn')} switchHref="/login">
+      <OnboardingSteps current="account" className="mb-8" />
       <p className="text-[15px] font-semibold text-brand">{t('eyebrow')}</p>
       <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{t('title')}</h1>
       <p className="mt-2 text-lg text-ink-muted">{t('subtitle')}</p>
@@ -134,38 +163,21 @@ export function SignupForm() {
             {t('businessTitle')}
           </h2>
           <Input label={t('businessName')} value={v.businessName} maxLength={120} onChange={(e) => set('businessName', e.target.value)} error={errors.businessName || undefined} autoComplete="organization" />
-          <fieldset aria-describedby={errors.industry ? 'su-industry-error' : undefined}>
-            <legend className="mb-2 text-sm font-medium">{t('industry')}</legend>
-            {errors.industry && (
-              <p id="su-industry-error" role="alert" className="mb-2 text-sm font-medium text-danger">
-                {errors.industry}
+          {planId && isIndustry(v.industry) ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand bg-brand-soft px-4 py-3">
+              <p className="min-w-0">
+                <span className="block text-sm text-ink-muted">{t('planTitle')}</span>
+                <span className="block font-semibold">
+                  {ti(`${v.industry}.name`)} · {plan ? `${plan.name} · ${planPrice(plan.priceMinor, plan.currency)}${t('perMonth')}` : '…'}
+                </span>
               </p>
-            )}
-            <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
-              {INDUSTRIES.map((ind) => {
-                const Icon = INDUSTRY_ICONS[ind];
-                const on = v.industry === ind;
-                return (
-                  <label
-                    key={ind}
-                    className={cn(
-                      'flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border bg-surface px-3 py-2.5 transition-colors has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus',
-                      on ? 'border-brand bg-brand-soft ring-1 ring-brand' : errors.industry ? 'border-danger' : 'border-line-strong hover:border-ink-subtle',
-                    )}
-                  >
-                    <input type="radio" name="industry" value={ind} checked={on} onChange={() => set('industry', ind)} className="sr-only" />
-                    <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg', on ? 'bg-brand text-white' : 'bg-surface-muted text-ink-muted')}>
-                      <Icon size={18} aria-hidden="true" />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-[15px] font-semibold leading-tight">{ti(`${ind}.name`)}</span>
-                      <span className="mt-0.5 block text-sm leading-tight text-ink-muted">{ti(`${ind}.examples`)}</span>
-                    </span>
-                  </label>
-                );
-              })}
+              <Link href={`/get-started?industry=${encodeURIComponent(v.industry)}`} className="inline-flex min-h-11 items-center font-semibold text-brand underline-offset-4 hover:underline">
+                {t('planChange')}
+              </Link>
             </div>
-          </fieldset>
+          ) : (
+            <IndustryPicker value={v.industry} onChange={(ind) => set('industry', ind)} legend={t('industry')} error={errors.industry || undefined} name="industry" />
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Select label={t('timeZone')} value={v.timeZone} onChange={(e) => set('timeZone', e.target.value)} error={errors.timeZone || undefined} hint={t('timeZoneHint')}>
               {[...new Set([v.timeZone, ...zones])].map((z) => (

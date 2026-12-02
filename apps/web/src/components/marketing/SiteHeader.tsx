@@ -117,7 +117,7 @@ export function SiteHeader() {
             <LinkButton href="/login" variant="ghost">
               {t('signIn')}
             </LinkButton>
-            <LinkButton href="/signup">{t('getStarted')}</LinkButton>
+            <LinkButton href="/get-started">{t('getStarted')}</LinkButton>
           </div>
           <button
             type="button"
@@ -154,7 +154,7 @@ export function SiteHeader() {
             ))}
           </ul>
           <div className="mt-4 grid gap-2 border-t border-line pt-4 sm:hidden">
-            <LinkButton href="/signup" size="lg" block>
+            <LinkButton href="/get-started" size="lg" block>
               {t('getStarted')}
             </LinkButton>
             <LinkButton href="/login" variant="secondary" size="lg" block>

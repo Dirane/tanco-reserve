@@ -1,5 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, Module, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Module, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import {
+  billingTermsSchema,
+  checkoutSchema,
   choosePlanSchema,
   planCreateSchema,
   planUpdateSchema,
@@ -19,6 +21,8 @@ import { PlatformAdminGuard, RequirePlatform } from '../control-plane/control-pl
 import { BillingService } from './billing.service';
 
 const applyPromoSchema = z.object({ code: promoCodeSchema.shape.code });
+/** Where the hosted checkout sends the owner back (fixed paths on our own site, never a URL from the client). */
+const startCheckoutSchema = checkoutSchema.extend({ returnTo: z.enum(['setup', 'billing']).default('billing') });
 
 /** Public price list for the website (no sign-in; no business data). */
 @Controller('v1/billing')
@@ -43,7 +47,29 @@ export class BusinessBillingController {
     return this.billing.overview(t.tenantId);
   }
 
-  /** Start a plan, switch plan, or come back after cancelling. A plan change applies now; the new price starts with the next bill. */
+  /** The price for a plan and billing period (and code): exactly what the checkout will charge. */
+  @Post('quote')
+  @HttpCode(200)
+  quote(@CurrentTenant() t: TenantContext, @Body() body: unknown) {
+    return this.billing.quote(t.tenantId, parse(checkoutSchema, body));
+  }
+
+  /**
+   * Pay for a plan and billing period: returns the payment provider's hosted checkout URL. The plan starts when the
+   * provider's signed webhook confirms the payment. Amounts are worked out here from the plan, period and code.
+   */
+  @Post('checkout')
+  @HttpCode(201)
+  startCheckout(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.billing.startCheckout({ id: t.tenantId, name: t.tenant.name }, u.id, parse(startCheckoutSchema, body));
+  }
+
+  @Get('checkouts/:id')
+  checkout(@CurrentTenant() t: TenantContext, @Param('id') id: string) {
+    return this.billing.checkout(t.tenantId, id);
+  }
+
+  /** Switch plan (or keep a plan you were cancelling). Applies now; the new price starts with the next renewal. */
   @Post('subscription')
   @HttpCode(200)
   choose(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
@@ -111,6 +137,12 @@ export class PlatformBillingController {
   @HttpCode(204)
   async deletePlan(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     await this.billing.deletePlan(u.id, id);
+  }
+
+  /** The billing periods on offer and their discounts (the full list). */
+  @Put('terms')
+  setTerms(@CurrentUser() u: AuthUser, @Body() body: unknown) {
+    return this.billing.setTerms(u.id, parse(billingTermsSchema, body).terms);
   }
 
   @Post('promotions')

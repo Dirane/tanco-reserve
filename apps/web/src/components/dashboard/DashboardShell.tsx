@@ -165,7 +165,7 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
             <Sparkles size={15} aria-hidden="true" />
             {t('finishSetup')}
             {progress && (
-              <span aria-hidden="true" className="rounded-full bg-white/20 px-1.5 text-xs tabular">
+              <span aria-hidden="true" className="rounded-full bg-black/25 px-1.5 text-xs font-semibold tabular">
                 {t('finishSetupProgress', { done: progress.doneCount, total: progress.total })}
               </span>
             )}

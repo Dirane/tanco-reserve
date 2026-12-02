@@ -12,6 +12,8 @@ export const QUEUES = {
   WEBHOOK_DELIVER: 'webhook-deliver',
   /** Monthly subscription bills, trial ends and scheduled cancellations. */
   RENEW_SUBSCRIPTIONS: 'renew-subscriptions',
+  /** Automatic payment reminders (renewal / plan-ending notices 7 days ahead, unpaid signups). */
+  BILLING_REMINDERS: 'billing-reminders',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
@@ -23,6 +25,7 @@ export const SCHEDULES: Partial<Record<QueueName, string>> = {
   [QUEUES.EXPIRE_HOLDS]: '* * * * *', // every minute
   [QUEUES.CLEANUP_IDEMPOTENCY]: '0 * * * *', // hourly
   [QUEUES.RENEW_SUBSCRIPTIONS]: '5 * * * *', // hourly, 5 past
+  [QUEUES.BILLING_REMINDERS]: '0 14 * * *', // daily, 14:00 UTC
 };
 
 export interface SendJobOptions {
