@@ -7,6 +7,7 @@ import {
   platformRangeSchema,
   platformStaffCreateSchema,
   platformStaffUpdateSchema,
+  previewRemindersSchema,
   sendRemindersSchema,
   subscriptionReasonSchema,
 } from '@tanco/shared';
@@ -128,8 +129,19 @@ export class ControlPlaneController {
   @HttpCode(200)
   @RequirePlatform('billing.manage')
   sendReminders(@CurrentUser() user: AuthUser, @Body() body: unknown) {
-    const { tenantIds, force } = parse(sendRemindersSchema, body);
-    return this.reminders.send(tenantIds, user.id, { force });
+    const { tenantIds, force, templates } = parse(sendRemindersSchema, body);
+    return this.reminders.send(tenantIds, user.id, { force, templates });
+  }
+
+  /**
+   * The reminders these businesses would get, grouped by kind, with the standard (editable) message, its
+   * placeholders and an example filled in for one business. Nothing is sent.
+   */
+  @Post('billing/reminders/preview')
+  @HttpCode(200)
+  @RequirePlatform('billing.manage')
+  previewReminders(@Body() body: unknown) {
+    return this.reminders.preview(parse(previewRemindersSchema, body).tenantIds);
   }
 
   /* ---------- Reports and exports ---------- */
@@ -143,8 +155,8 @@ export class ControlPlaneController {
   /** Every business with its plan (CSV). Business data and counts only: no customer details. */
   @Get('exports/businesses.csv')
   @RequirePlatform('reports.view')
-  async exportBusinesses(@Res({ passthrough: true }) res: Response) {
-    return this.csv(res, `tanco-businesses-${new Date().toISOString().slice(0, 10)}.csv`, await this.admin.exportBusinesses());
+  async exportBusinesses(@Query() query: unknown, @Res({ passthrough: true }) res: Response) {
+    return this.csv(res, `tanco-businesses-${new Date().toISOString().slice(0, 10)}.csv`, await this.admin.exportBusinesses(parse(platformRangeSchema, query)));
   }
 
   /** Paid bills in a date range (CSV). */

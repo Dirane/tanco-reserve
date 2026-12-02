@@ -33,7 +33,8 @@ export async function getCatalog(request: APIRequestContext, slug: string) {
 
 export async function findService(request: APIRequestContext, slug: string, pick: (s: E2EService) => boolean, what: string) {
   const c = await getCatalog(request, slug);
-  const s = c.services.find(pick);
+  // Seeded demo services only: other tests create services named "E2E …" (often without any schedule).
+  const s = c.services.find((x) => !/^E2E /.test(x.name) && pick(x));
   expect(s, `${slug}: no service that ${what}`).toBeTruthy();
   return { catalog: c, service: s! };
 }

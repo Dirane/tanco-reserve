@@ -107,7 +107,7 @@ export class PlatformStaffService {
     });
   }
 
-  async activity(q: { cursor?: string; limit: number }) {
+  async activity(q: { cursor?: string; limit: number; page?: number }) {
     let after: { at: Date; id: string } | undefined;
     if (q.cursor) {
       try {
@@ -119,11 +119,15 @@ export class PlatformStaffService {
       }
     }
     const db = this.prisma.system;
-    const rows = await db.platformAuditLog.findMany({
-      where: after ? { OR: [{ at: { lt: after.at } }, { at: after.at, id: { lt: after.id } }] } : {},
-      orderBy: [{ at: 'desc' }, { id: 'desc' }],
-      take: q.limit + 1,
-    });
+    const paged = q.page !== undefined;
+    const [rows, total] = await Promise.all([
+      db.platformAuditLog.findMany({
+        where: after && !paged ? { OR: [{ at: { lt: after.at } }, { at: after.at, id: { lt: after.id } }] } : {},
+        orderBy: [{ at: 'desc' }, { id: 'desc' }],
+        ...(paged ? { skip: (q.page! - 1) * q.limit, take: q.limit } : { take: q.limit + 1 }),
+      }),
+      paged ? db.platformAuditLog.count() : Promise.resolve(null),
+    ]);
     const page = rows.slice(0, q.limit);
     const people = await db.user.findMany({ where: { id: { in: [...new Set(page.flatMap((r) => [r.actorId, ...(r.entity === 'User' ? [r.entityId] : [])]))] } }, select: { id: true, name: true, email: true } });
     const who = (id: string) => people.find((p) => p.id === id) ?? null;
@@ -140,7 +144,8 @@ export class PlatformStaffService {
         before: r.before,
         after: r.after,
       })),
-      nextCursor: rows.length > q.limit && last ? Buffer.from(JSON.stringify({ a: last.at.toISOString(), i: last.id })).toString('base64url') : null,
+      nextCursor: !paged && rows.length > q.limit && last ? Buffer.from(JSON.stringify({ a: last.at.toISOString(), i: last.id })).toString('base64url') : null,
+      ...(paged ? { page: q.page!, pageSize: q.limit, total: total! } : {}),
     };
   }
 

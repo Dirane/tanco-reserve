@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INDUSTRIES } from './constants';
 
 /**
  * Privileges of Tanco staff in the platform console (/platform, API /v1/platform). Each staff account holds
@@ -68,6 +69,8 @@ export type PlatformStaffUpdateInput = z.infer<typeof platformStaffUpdateSchema>
 export const platformActivityQuerySchema = z.object({
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
+  /** Page-based alternative to the cursor (1-based; returns the total). */
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
 });
 
 /* ---------- Business administration (platform console) ---------- */
@@ -79,11 +82,61 @@ export type BusinessPlanFilter = (typeof BUSINESS_PLAN_FILTERS)[number];
 export const REMINDER_KINDS = ['no_plan', 'renewal_upcoming', 'plan_ending', 'plan_ended'] as const;
 export type ReminderKind = (typeof REMINDER_KINDS)[number];
 
+/** Placeholders a reminder message can use, per reminder (filled in per business when sending). */
+export const REMINDER_PLACEHOLDERS: Record<ReminderKind, readonly string[]> = {
+  no_plan: ['business'],
+  renewal_upcoming: ['business', 'plan', 'date', 'amount', 'months'],
+  plan_ending: ['business', 'plan', 'date'],
+  plan_ended: ['business', 'plan', 'date'],
+};
+
+/** Placeholders used in a text that this reminder can't fill (empty = fine). */
+export function unknownPlaceholders(kind: ReminderKind, text: string): string[] {
+  const used = [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
+  return [...new Set(used.filter((p) => !REMINDER_PLACEHOLDERS[kind].includes(p)))];
+}
+
+/** An edited reminder (plain text; the greeting, button and footer are always added by Tanco). */
+export const reminderTemplateSchema = z.object({
+  subject: z.string().trim().min(1, 'Write a subject').max(150).regex(/^[^\r\n]*$/, 'The subject must be one line'),
+  body: z.string().trim().min(1, 'Write a message').max(3000),
+});
+export type ReminderTemplate = z.infer<typeof reminderTemplateSchema>;
+
+const tenantIdList = z.array(z.string().min(1).max(64)).min(1).max(200);
+
+/** POST /v1/platform/billing/reminders/preview */
+export const previewRemindersSchema = z.object({ tenantIds: tenantIdList });
+
 /** POST /v1/platform/billing/reminders */
-export const sendRemindersSchema = z.object({
-  tenantIds: z.array(z.string().min(1).max(64)).min(1).max(200),
-  /** Send even if the same reminder went out in the last 24 hours. */
-  force: z.boolean().default(false),
+export const sendRemindersSchema = z
+  .object({
+    tenantIds: tenantIdList,
+    /** Send even if the same reminder went out in the last 24 hours. */
+    force: z.boolean().default(false),
+    /** Edited messages per reminder; omitted kinds use the standard message. */
+    templates: z.partialRecord(z.enum(REMINDER_KINDS), reminderTemplateSchema).optional(),
+  })
+  .superRefine((v, ctx) => {
+    for (const [kind, tpl] of Object.entries(v.templates ?? {}) as [ReminderKind, ReminderTemplate][]) {
+      const bad = unknownPlaceholders(kind, `${tpl.subject} ${tpl.body}`);
+      if (bad.length)
+        ctx.addIssue({ code: 'custom', path: ['templates', kind], message: `Unknown placeholder${bad.length > 1 ? 's' : ''} {${bad.join('}, {')}}. Use ${REMINDER_PLACEHOLDERS[kind].map((p) => `{${p}}`).join(', ')}.` });
+    }
+  });
+
+/** Page-based lists in the platform console (1-based page, total returned). */
+export const pageSchema = {
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
+  pageSize: z.coerce.number().int().min(5).max(100).optional(),
+};
+
+/** GET /v1/platform/billing/subscriptions */
+export const platformSubscriptionsQuerySchema = z.object({
+  status: z.enum(['TRIALING', 'ACTIVE', 'CANCELED']).optional(),
+  planId: z.string().min(1).max(64).optional(),
+  q: z.string().trim().min(1).max(100).optional(),
+  ...pageSchema,
 });
 
 /** POST /v1/platform/tenants/{id}/notes */
@@ -98,10 +151,21 @@ export const extendSubscriptionSchema = z.object({
 /** POST /v1/platform/tenants/{id}/subscription/cancel | resume */
 export const subscriptionReasonSchema = z.object({ reason: z.string().trim().min(5, 'Give a reason of at least 5 characters').max(300) });
 
-/** GET /v1/platform/reports and the CSV exports with a date range (UTC days, inclusive). */
+/** GET /v1/platform/reports and the CSV exports: a date range (UTC days, inclusive) and optional filters. */
 export const platformRangeSchema = z
   .object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD').optional(),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD').optional(),
+    /** Business type. */
+    industry: z.enum(INDUSTRIES).optional(),
+    /** Subscription plan id (bills and subscriptions on that plan). */
+    planId: z.string().min(1).max(64).optional(),
+    /** Business status. */
+    status: z.enum(['DRAFT', 'LIVE', 'SUSPENDED']).optional(),
   })
   .refine((v) => !v.from || !v.to || v.from <= v.to, { message: 'The start must be on or before the end', path: ['to'] });
+
+/* ---------- Your account (every signed-in user) ---------- */
+
+/** PATCH /v1/auth/account */
+export const accountUpdateSchema = z.object({ name: z.string().trim().min(1, 'Enter your name').max(120) });

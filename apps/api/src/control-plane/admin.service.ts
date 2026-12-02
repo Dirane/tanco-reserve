@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../db/prisma.service';
 import { Errors } from '../common/errors';
@@ -21,6 +21,22 @@ export function csvCell(v: unknown): string {
 }
 export const toCsv = (header: string[], rows: unknown[][]) => [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 const money = (minor: number) => (minor / 100).toFixed(2);
+
+export interface ReportFilters {
+  from?: string;
+  to?: string;
+  industry?: string;
+  planId?: string;
+  status?: 'DRAFT' | 'LIVE' | 'SUSPENDED';
+}
+
+/** SQL conditions on the business (alias t) for the report filters. */
+function businessCond(q: ReportFilters) {
+  const parts: Prisma.Sql[] = [];
+  if (q.industry) parts.push(Prisma.sql`AND t.industry = ${q.industry}`);
+  if (q.status) parts.push(Prisma.sql`AND t.status = ${q.status}::"TenantStatus"`);
+  return parts.length ? Prisma.join(parts, ' ') : Prisma.empty;
+}
 
 /** A date range (UTC days, inclusive) with sensible defaults: the last 12 months. */
 export function range(q: { from?: string; to?: string }, now = new Date()) {
@@ -127,34 +143,46 @@ export class PlatformAdminService {
 
   /* ---------- Reports ---------- */
 
-  async reports(q: { from?: string; to?: string }, now = new Date()) {
+  async reports(q: ReportFilters, now = new Date()) {
     const { from, to } = range(q, now);
     const db = this.prisma.system;
-    const [signups, revenue, byPlan, byIndustry, bookings, subs, totals] = await Promise.all([
-      db.$queryRaw<{ m: string; n: number }[]>`SELECT to_char(date_trunc('month', "createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS m, count(*)::int AS n
-        FROM "Tenant" WHERE "createdAt" >= ${from} AND "createdAt" < ${to} GROUP BY 1 ORDER BY 1`,
-      db.$queryRaw<{ m: string; total: number; n: number }[]>`SELECT to_char(date_trunc('month', "paidAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS m, coalesce(sum("totalMinor"), 0)::int AS total, count(*)::int AS n
-        FROM "SubscriptionInvoice" WHERE status = 'PAID' AND "paidAt" >= ${from} AND "paidAt" < ${to} GROUP BY 1 ORDER BY 1`,
-      db.$queryRaw<{ plan: string; total: number; n: number }[]>`SELECT "planName" AS plan, coalesce(sum("totalMinor"), 0)::int AS total, count(*)::int AS n
-        FROM "SubscriptionInvoice" WHERE status = 'PAID' AND "paidAt" >= ${from} AND "paidAt" < ${to} GROUP BY 1 ORDER BY 2 DESC`,
+    // The same filters on every figure: business type and status on the business, plan on its subscription.
+    const t = businessCond(q);
+    const plan = (col: Prisma.Sql) => (q.planId ? Prisma.sql`AND ${col} = ${q.planId}` : Prisma.empty);
+    const hasPlan = q.planId ? Prisma.sql`AND EXISTS (SELECT 1 FROM "Subscription" s WHERE s."tenantId" = t.id AND s."planId" = ${q.planId})` : Prisma.empty;
+    const bills = Prisma.sql`FROM "SubscriptionInvoice" i JOIN "Tenant" t ON t.id = i."tenantId" JOIN "Subscription" s ON s.id = i."subscriptionId"
+      WHERE i.status = 'PAID' AND i."paidAt" >= ${from} AND i."paidAt" < ${to} ${t} ${plan(Prisma.sql`s."planId"`)}`;
+    const [signups, revenue, byPlan, byIndustry, bookings, subs, totals, plans] = await Promise.all([
+      db.$queryRaw<{ m: string; n: number }[]>`SELECT to_char(date_trunc('month', t."createdAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS m, count(*)::int AS n
+        FROM "Tenant" t WHERE t."createdAt" >= ${from} AND t."createdAt" < ${to} ${t} ${hasPlan} GROUP BY 1 ORDER BY 1`,
+      db.$queryRaw<{ m: string; total: number; n: number }[]>`SELECT to_char(date_trunc('month', i."paidAt" AT TIME ZONE 'UTC'), 'YYYY-MM') AS m, coalesce(sum(i."totalMinor"), 0)::int AS total, count(*)::int AS n
+        ${bills} GROUP BY 1 ORDER BY 1`,
+      db.$queryRaw<{ plan: string; total: number; n: number }[]>`SELECT i."planName" AS plan, coalesce(sum(i."totalMinor"), 0)::int AS total, count(*)::int AS n ${bills} GROUP BY 1 ORDER BY 2 DESC`,
       db.$queryRaw<{ industry: string; total: number; businesses: number }[]>`SELECT t.industry, coalesce(sum(i."totalMinor"), 0)::int AS total, count(DISTINCT i."tenantId")::int AS businesses
-        FROM "SubscriptionInvoice" i JOIN "Tenant" t ON t.id = i."tenantId"
-        WHERE i.status = 'PAID' AND i."paidAt" >= ${from} AND i."paidAt" < ${to} GROUP BY 1 ORDER BY 2 DESC`,
+        ${bills} GROUP BY 1 ORDER BY 2 DESC`,
       db.$queryRaw<{ industry: string; n: number }[]>`SELECT t.industry, count(*)::int AS n FROM "Reservation" r JOIN "Tenant" t ON t.id = r."tenantId"
-        WHERE r."createdAt" >= ${from} AND r."createdAt" < ${to} AND r.status NOT IN ('HELD', 'EXPIRED') GROUP BY 1 ORDER BY 2 DESC`,
-      db.subscription.groupBy({ by: ['status'], _count: { _all: true } }),
-      db.subscriptionInvoice.aggregate({ where: { status: 'PAID', paidAt: { gte: from, lt: to } }, _sum: { totalMinor: true, discountMinor: true }, _count: { _all: true } }),
+        WHERE r."createdAt" >= ${from} AND r."createdAt" < ${to} AND r.status NOT IN ('HELD', 'EXPIRED') ${t} ${hasPlan} GROUP BY 1 ORDER BY 2 DESC`,
+      db.subscription.groupBy({
+        by: ['status'],
+        where: { ...(q.planId ? { planId: q.planId } : {}), tenant: { ...(q.industry ? { industry: q.industry } : {}), ...(q.status ? { status: q.status } : {}) } },
+        _count: { _all: true },
+      }),
+      db.$queryRaw<{ total: number; discount: number; n: number }[]>`SELECT coalesce(sum(i."totalMinor"), 0)::int AS total, coalesce(sum(i."discountMinor"), 0)::int AS discount, count(*)::int AS n ${bills}`,
+      db.subscriptionPlan.findMany({ orderBy: [{ industry: { sort: 'asc', nulls: 'first' } }, { sortOrder: 'asc' }], select: { id: true, name: true, industry: true } }),
     ]);
     const months: string[] = [];
     for (let m = monthStart(from); m < to; m = monthStart(m, 1)) months.push(m.toISOString().slice(0, 7));
     return {
       from: from.toISOString().slice(0, 10),
       to: new Date(to.getTime() - DAY).toISOString().slice(0, 10),
+      filters: { industry: q.industry ?? null, planId: q.planId ?? null, status: q.status ?? null },
+      /** Plans to filter by. */
+      plans,
       currency: 'USD',
       totals: {
-        revenueMinor: totals._sum.totalMinor ?? 0,
-        discountsMinor: totals._sum.discountMinor ?? 0,
-        bills: totals._count._all,
+        revenueMinor: totals[0]?.total ?? 0,
+        discountsMinor: totals[0]?.discount ?? 0,
+        bills: totals[0]?.n ?? 0,
         newBusinesses: signups.reduce((n, r) => n + r.n, 0),
         bookings: bookings.reduce((n, r) => n + r.n, 0),
       },
@@ -168,8 +196,9 @@ export class PlatformAdminService {
 
   /* ---------- CSV exports (counts and business data only; never customer details) ---------- */
 
-  async exportBusinesses() {
+  async exportBusinesses(q: ReportFilters = {}) {
     const rows = await this.prisma.system.tenant.findMany({
+      where: { ...(q.industry ? { industry: q.industry } : {}), ...(q.status ? { status: q.status } : {}), ...(q.planId ? { subscription: { is: { planId: q.planId } } } : {}) },
       orderBy: { createdAt: 'asc' },
       include: { subscription: { include: { plan: true, promotion: true } }, memberships: { where: { role: 'OWNER' }, include: { user: { select: { email: true } } } }, _count: { select: { memberships: true, services: true } } },
     });
@@ -200,10 +229,13 @@ export class PlatformAdminService {
     );
   }
 
-  async exportInvoices(q: { from?: string; to?: string }) {
+  async exportInvoices(q: ReportFilters) {
     const { from, to } = range(q);
     const rows = await this.prisma.system.subscriptionInvoice.findMany({
-      where: { paidAt: { gte: from, lt: to } },
+      where: {
+        paidAt: { gte: from, lt: to },
+        subscription: { ...(q.planId ? { planId: q.planId } : {}), tenant: { ...(q.industry ? { industry: q.industry } : {}), ...(q.status ? { status: q.status } : {}) } },
+      },
       orderBy: { paidAt: 'asc' },
       include: { subscription: { include: { tenant: { select: { name: true, industry: true } } } } },
     });

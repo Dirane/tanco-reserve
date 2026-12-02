@@ -197,4 +197,100 @@ describe('platform administration', () => {
     expect(csvCell('-5')).toBe("'-5");
     expect(csvCell(null)).toBe('');
   });
+
+  it('lists are paginated with totals: businesses, subscriptions (with search) and the activity log', async () => {
+    for (let i = 0; i < 7; i++) {
+      const fx = await createRestaurantTenant({ slug: `page-${i}` });
+      await givePlan(fx.tenant.id);
+    }
+    const admin = await staff(PLATFORM_ACCESS_LEVELS.admin);
+    const p1 = await http().get('/v1/platform/tenants').query({ page: 1, limit: 5 }).set(auth(admin.token)).expect(200);
+    expect(p1.body).toMatchObject({ page: 1, pageSize: 5, total: 7, nextCursor: null });
+    expect(p1.body.items).toHaveLength(5);
+    const p2 = await http().get('/v1/platform/tenants').query({ page: 2, limit: 5 }).set(auth(admin.token)).expect(200);
+    expect(p2.body.items).toHaveLength(2);
+    expect(new Set([...p1.body.items, ...p2.body.items].map((x: { id: string }) => x.id)).size).toBe(7);
+
+    const s1 = await http().get('/v1/platform/billing/subscriptions').query({ page: 2, pageSize: 5 }).set(auth(admin.token)).expect(200);
+    expect(s1.body).toMatchObject({ page: 2, pageSize: 5, total: 7 });
+    expect(s1.body.items).toHaveLength(2);
+    const found = await http().get('/v1/platform/billing/subscriptions').query({ q: 'page-3' }).set(auth(admin.token)).expect(200);
+    expect(found.body.total).toBe(1);
+    expect(found.body.items[0].business.slug).toBe('page-3');
+
+    for (let i = 0; i < 3; i++) await http().post(`/v1/platform/tenants/${p1.body.items[i].id}/notes`).set(auth(admin.token)).send({ body: `note ${i}` }).expect(201);
+    const a = await http().get('/v1/platform/activity').query({ page: 2, limit: 2 }).set(auth(admin.token)).expect(200);
+    expect(a.body).toMatchObject({ page: 2, pageSize: 2, total: 3, nextCursor: null });
+    expect(a.body.items).toHaveLength(1);
+  });
+
+  it('reminders can be previewed and edited before sending; placeholders are filled, text is escaped, the link is always ours', async () => {
+    const unpaid = await createRestaurantTenant();
+    const renewing = await createRestaurantTenant();
+    const s = await givePlan(renewing.tenant.id, { months: 1 });
+    await asTenant(renewing.tenant.id, (tx) => tx.subscription.update({ where: { id: s.id }, data: { currentPeriodEnd: new Date(Date.now() + 10 * DAY) } }));
+    const admin = await staff(PLATFORM_ACCESS_LEVELS.admin);
+
+    const pv = await http().post('/v1/platform/billing/reminders/preview').set(auth(admin.token)).send({ tenantIds: [unpaid.tenant.id, renewing.tenant.id] }).expect(200);
+    const group = (kind: string) => pv.body.groups.find((g: { kind: string }) => g.kind === kind);
+    expect(group('no_plan')).toMatchObject({ count: 1, placeholders: ['business'], template: { subject: 'Finish setting up {business}: choose your plan' }, example: { business: unpaid.tenant.name } });
+    expect(group('renewal_upcoming').example.subject).toMatch(/^Your Test plan renews on /);
+    expect(group('renewal_upcoming').example.body).toContain('$50.00 for 1 month');
+    expect(await ownerDb.simMessage.count({ where: { to: unpaid.users.OWNER.email } })).toBe(0); // nothing sent
+
+    // A placeholder the reminder can't fill is refused.
+    const bad = await http()
+      .post('/v1/platform/billing/reminders')
+      .set(auth(admin.token))
+      .send({ tenantIds: [unpaid.tenant.id], templates: { no_plan: { subject: 'Hi {business}', body: 'Your plan {plan}' } } })
+      .expect(400);
+    expect(bad.body.error.details.issues[0].message).toMatch(/Unknown placeholder \{plan\}/);
+
+    await http()
+      .post('/v1/platform/billing/reminders')
+      .set(auth(admin.token))
+      .send({
+        tenantIds: [unpaid.tenant.id, renewing.tenant.id],
+        templates: { no_plan: { subject: 'Last step for {business}', body: 'Hello from Tanco! <b>Pay</b> to go live.\n\nQuestions? Reply to this email.' } },
+      })
+      .expect(200);
+    const mail = await lastMail(unpaid.users.OWNER.email);
+    expect(mail?.subject).toBe(`Last step for ${unpaid.tenant.name}`);
+    expect(mail?.body).toContain('Hello from Tanco! <b>Pay</b> to go live.');
+    expect(mail?.body).toContain('Choose your plan: http://localhost:3000/dashboard/');
+    expect(mail?.html).toContain('&lt;b&gt;Pay&lt;/b&gt;');
+    expect(mail?.html).not.toContain('<b>Pay</b>');
+    // The other business got the standard message.
+    expect((await lastMail(renewing.users.OWNER.email))?.subject).toMatch(/^Your Test plan renews on /);
+    const log = await ownerDb.platformAuditLog.findFirstOrThrow({ where: { action: 'reminders.sent' } });
+    expect(log.after).toMatchObject({ count: 2, edited: { no_plan: { subject: 'Last step for {business}' } } });
+  });
+
+  it('report filters apply to every figure: business type, plan and business status', async () => {
+    const a = await createRestaurantTenant({ slug: 'filt-a' });
+    const b = await createRestaurantTenant({ slug: 'filt-b', status: 'DRAFT' });
+    await ownerDb.tenant.update({ where: { id: b.tenant.id }, data: { industry: 'salon' } });
+    for (const fx of [a, b]) {
+      const sub = await givePlan(fx.tenant.id);
+      await asTenant(fx.tenant.id, (tx) =>
+        tx.subscriptionInvoice.create({ data: { tenantId: fx.tenant.id, subscriptionId: sub.id, planName: 'Test', periodStart: new Date(), periodEnd: new Date(Date.now() + 30 * DAY), amountMinor: 5000, totalMinor: 5000, paidAt: new Date() } }),
+      );
+    }
+    const other = await ownerDb.subscriptionPlan.create({ data: { name: 'Other', priceMinor: 100 } });
+    const admin = await staff(PLATFORM_ACCESS_LEVELS.admin);
+    const rep = (query: Record<string, string>) => http().get('/v1/platform/reports').query(query).set(auth(admin.token)).expect(200).then((r) => r.body);
+    expect((await rep({})).totals).toMatchObject({ revenueMinor: 10000, bills: 2, newBusinesses: 2 });
+    const salon = await rep({ industry: 'salon' });
+    expect(salon.totals).toMatchObject({ revenueMinor: 5000, bills: 1, newBusinesses: 1 });
+    expect(salon.revenueByIndustry).toEqual([{ industry: 'salon', revenueMinor: 5000, businesses: 1 }]);
+    expect(salon.filters).toMatchObject({ industry: 'salon' });
+    expect((await rep({ status: 'LIVE' })).totals).toMatchObject({ revenueMinor: 5000, newBusinesses: 1 });
+    expect((await rep({ planId: other.id })).totals).toMatchObject({ revenueMinor: 0, bills: 0, newBusinesses: 0 });
+    expect((await rep({ planId: 'plan_test' })).subscriptionsByStatus).toEqual({ ACTIVE: 2 });
+    await http().get('/v1/platform/reports').query({ industry: 'spaceships' }).set(auth(admin.token)).expect(400);
+    const csv = await http().get('/v1/platform/exports/bills.csv').query({ industry: 'salon' }).set(auth(admin.token)).expect(200);
+    expect(csv.text.trim().split('\r\n')).toHaveLength(2);
+    const biz = await http().get('/v1/platform/exports/businesses.csv').query({ status: 'DRAFT' }).set(auth(admin.token)).expect(200);
+    expect(biz.text.trim().split('\r\n')).toHaveLength(2);
+  });
 });

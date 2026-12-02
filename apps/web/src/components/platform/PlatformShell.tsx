@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, BarChart3, Building2, CreditCard, LayoutDashboard, LogOut, Menu, Receipt, ShieldAlert, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, BarChart3, Building2, CreditCard, LayoutDashboard, LogOut, Menu, Receipt, ShieldAlert, UserRound, Users, X, type LucideIcon } from 'lucide-react';
 import { normalizePlatformPermissions, platformAccessLevel, type PlatformPermission } from '@tanco/shared';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -37,7 +37,10 @@ const PermsContext = createContext<PlatformPermission[]>([]);
 /** The signed-in staff member's privileges (fresh from /v1/auth/me; the API enforces them anyway). */
 export const usePlatformPerms = () => useContext(PermsContext);
 
-const itemFor = (path: string) => [...PLATFORM_NAV].sort((a, b) => b.href.length - a.href.length).find((i) => path === i.href || path.startsWith(`${i.href}/`));
+/** The menu item a path belongs to. The overview is /platform itself only, so pages such as /platform/account
+ *  (open to every staff member) don't fall under it. */
+const itemFor = (path: string) =>
+  [...PLATFORM_NAV].sort((a, b) => b.href.length - a.href.length).find((i) => path === i.href || (i.href !== '/platform' && path.startsWith(`${i.href}/`)));
 
 /** Admin layout for /platform: side menu (drawer on small screens), top bar, per-page privilege check. */
 export function PlatformShell({ children }: { children: ReactNode }) {
@@ -107,11 +110,26 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       })}
     </nav>
   );
+  const onAccount = path === '/platform/account';
   const footer = (
-    <div className="mt-auto border-t border-line p-4 text-sm">
-      <p className="text-ink-muted">{tn('signedInAs')}</p>
-      <p className="truncate font-medium">{session.user.name}</p>
-      <p className="mt-1 flex items-center gap-2">
+    <div className="mt-auto border-t border-line p-3 text-sm">
+      <Link
+        href="/platform/account"
+        aria-current={onAccount ? 'page' : undefined}
+        className={cn('flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-surface-muted', onAccount && 'bg-brand-soft')}
+      >
+        <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand text-sm font-semibold text-brand-ink">
+          {session.user.name?.[0]?.toUpperCase() ?? '?'}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{session.user.name}</span>
+          <span className="flex items-center gap-1 text-xs text-brand">
+            <UserRound size={12} aria-hidden="true" />
+            {tn('account')}
+          </span>
+        </span>
+      </Link>
+      <p className="mt-2 px-2">
         <LevelBadge level={platformAccessLevel(perms)} />
       </p>
     </div>
@@ -153,7 +171,11 @@ export function PlatformShell({ children }: { children: ReactNode }) {
           <span className="lg:hidden">
             <Logo />
           </span>
-          <span className="ml-auto hidden text-sm text-ink-muted sm:block">{session.user.name}</span>
+          <Link href="/platform/account" className="ml-auto hidden min-h-11 items-center gap-2 rounded-xl px-2 text-sm text-ink-muted hover:bg-surface-muted hover:text-ink sm:flex">
+            <UserRound size={16} aria-hidden="true" />
+            {session.user.name}
+            <span className="sr-only">: {tn('account')}</span>
+          </Link>
           {session.memberships.length > 0 && (
             <Button variant="ghost" size="sm" className="min-h-11" onClick={() => router.push('/dashboard')}>
               {t('toDashboard')}

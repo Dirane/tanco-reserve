@@ -12,6 +12,8 @@ test('a new business chooses a plan, signs up, pays for 12 months, then manages 
   await page.goto('/#pricing');
   const pricing = page.getByRole('region', { name: 'One flat monthly price' });
   for (const price of ['$25', '$50', '$100']) await expect(pricing.getByText(price, { exact: true })).toBeVisible();
+  // The full comparison is one click away (collapsed under the plan cards).
+  await pricing.locator('summary', { hasText: 'Compare plans' }).click();
   const compare = page.getByRole('table', { name: 'Compare plans' });
   await expect(compare.getByRole('row', { name: /Webhooks and API access/ }).getByRole('cell')).toHaveText(['Not included', 'Not included', 'Included']);
   await expect(compare.getByRole('row', { name: /Booking or per-guest fees/ }).getByRole('cell')).toHaveText(['None', 'None', 'None']);

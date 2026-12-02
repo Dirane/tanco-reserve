@@ -16,6 +16,7 @@ export function Dialog({
   children,
   footer,
   variant = 'modal',
+  size = 'md',
   className,
 }: {
   open: boolean;
@@ -25,6 +26,8 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   variant?: 'modal' | 'drawer';
+  /** Modal width: md (default) or lg for editors. */
+  size?: 'md' | 'lg';
   className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -53,7 +56,7 @@ export function Dialog({
         'backdrop:bg-ink/40 backdrop:backdrop-blur-[2px] bg-surface p-0 text-ink shadow-[var(--shadow-pop)]',
         variant === 'drawer'
           ? 'animate-slide-in m-0 ml-auto h-dvh max-h-dvh w-full max-w-[480px] border-l border-line'
-          : 'animate-fade-in m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-line',
+          : cn('animate-fade-in m-auto w-[calc(100%-2rem)] rounded-2xl border border-line', size === 'lg' ? 'max-w-2xl' : 'max-w-lg'),
         className,
       )}
     >

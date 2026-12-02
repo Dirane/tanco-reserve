@@ -1,5 +1,6 @@
 'use client';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Pagination } from './Pagination';
 import { Ban, CalendarPlus, Download, KeyRound, Mail, PlayCircle, Receipt, StickyNote, Tag, UserCog, UserMinus, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { downloadCsv } from './download';
@@ -56,13 +57,14 @@ export function PlatformActivity() {
   const tb = useDT('platform.biz');
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
-  const q = useInfiniteQuery({
-    queryKey: ['platform', 'activity'],
-    initialPageParam: '',
-    queryFn: ({ pageParam }) => apiFetch<{ items: Entry[]; nextCursor: string | null }>('/v1/platform/activity', { query: { limit: 30, ...(pageParam ? { cursor: pageParam } : {}) } }),
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const q = useQuery({
+    queryKey: ['platform', 'activity', page, pageSize],
+    placeholderData: keepPreviousData,
+    queryFn: () => apiFetch<{ items: Entry[]; total: number }>('/v1/platform/activity', { query: { page, limit: pageSize } }),
   });
-  const items = q.data?.pages.flatMap((p) => p.items) ?? [];
+  const items = q.data?.items ?? [];
   const ti = useDT('dashboard.industries');
   const money = (s: Snapshot | null) => planPrice(s?.priceMinor ?? 0, s?.currency ?? 'USD');
   const level = (perms?: string[]) => ts(`levels.${platformAccessLevel(normalizePlatformPermissions(perms ?? []))}.name`);
@@ -165,12 +167,20 @@ export function PlatformActivity() {
           </ol>
         )}
       </div>
-      {q.hasNextPage && (
-        <div className="mt-4 flex justify-center">
-          <Button variant="secondary" onClick={() => q.fetchNextPage()} loading={q.isFetchingNextPage}>
-            {t('more')}
-          </Button>
-        </div>
+      {q.data && (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={q.data.total}
+          onPage={(n) => {
+            setPage(n);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(1);
+          }}
+        />
       )}
     </>
   );

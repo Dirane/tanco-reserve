@@ -215,6 +215,61 @@ export class AuthService {
     return this.session({ ...user, mustChangePassword: false });
   }
 
+  /* ---------- Your account ---------- */
+
+  /** The signed-in person's own account (any user: business staff or Tanco staff). */
+  async account(userId: string) {
+    const u = await this.prisma.system.user.findUnique({ where: { id: userId } });
+    if (!u) throw Errors.unauthenticated();
+    return {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      mfaEnabled: u.mfaEnabled,
+      /** Two-step sign-in can't be turned off for Tanco staff and business owners. */
+      mfaRequired: u.isPlatformAdmin || (await this.prisma.system.membership.count({ where: { userId, role: 'OWNER' } })) > 0,
+      lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
+      createdAt: u.createdAt.toISOString(),
+      platformAdmin: u.isPlatformAdmin,
+      platformPermissions: u.isPlatformAdmin ? normalizePlatformPermissions(u.platformPermissions) : [],
+      memberships: (await this.membershipDetails(userId)).map((m) => ({ tenantId: m.tenantId, name: m.name, role: m.role })),
+    };
+  }
+
+  /** Change your display name. Returns a fresh session (the name is in it). */
+  async updateAccount(userId: string, name: string) {
+    const db = this.prisma.system;
+    const before = await db.user.findUnique({ where: { id: userId } });
+    if (!before) throw Errors.unauthenticated();
+    const user = await db.$transaction(async (tx) => {
+      const u = await tx.user.update({ where: { id: userId }, data: { name } });
+      const ms = await tx.membership.findMany({ where: { userId }, select: { tenantId: true } });
+      if (ms.length && before.name !== name)
+        await tx.auditLog.createMany({
+          data: ms.map((m) => ({ tenantId: m.tenantId, actorType: 'USER', actorId: userId, action: 'user.updated', entity: 'User', entityId: userId, before: { name: before.name }, after: { name } })),
+        });
+      return u;
+    });
+    return this.session(user);
+  }
+
+  /** Sign out every other device: older tokens stop working; this browser gets a fresh session. */
+  async signOutOthers(userId: string) {
+    const db = this.prisma.system;
+    const user = await db.$transaction(async (tx) => {
+      const u = await tx.user.update({ where: { id: userId }, data: { tokensValidAfter: new Date() } });
+      const ms = await tx.membership.findMany({ where: { userId }, select: { tenantId: true } });
+      if (ms.length)
+        await tx.auditLog.createMany({
+          data: ms.map((m) => ({ tenantId: m.tenantId, actorType: 'USER', actorId: userId, action: 'user.signed_out_elsewhere', entity: 'User', entityId: userId, before: Prisma.JsonNull, after: Prisma.JsonNull })),
+        });
+      return u;
+    });
+    // Same millisecond as the cut-off would be rejected: issue the new token just after it.
+    await new Promise((r) => setTimeout(r, 2));
+    return this.session(user);
+  }
+
   /** Map a verified token to a local user (null if there is none). */
   async resolveUser(identity: VerifiedIdentity): Promise<ResolvedUser | null> {
     const db = this.prisma.system;

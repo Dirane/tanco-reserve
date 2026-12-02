@@ -9,7 +9,7 @@ import {
   promotionCreateSchema,
   promotionUpdateSchema,
   publicPlansQuerySchema,
-  subscriptionsQuerySchema,
+  platformSubscriptionsQuerySchema,
 } from '@tanco/shared';
 import { z } from 'zod';
 import { AuthModule } from '../auth/auth.module';
@@ -118,7 +118,7 @@ export class PlatformBillingController {
 
   @Get('subscriptions')
   subscriptions(@Query() query: unknown) {
-    return this.billing.subscriptions(parse(subscriptionsQuerySchema, query));
+    return this.billing.subscriptions(parse(platformSubscriptionsQuerySchema, query));
   }
 
   @Post('plans')

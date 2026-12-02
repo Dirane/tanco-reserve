@@ -7,6 +7,7 @@ import { apiFetch, isApiError } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
 import { Alert, Badge, Button, Checkbox, Dialog, EmptyState, ErrorState, Input, Select, Skeleton, Textarea, useToast } from '@/components/ui';
 import { planPrice } from '@/components/billing/PlanCard';
+import { Pagination } from './Pagination';
 import { useDT } from '@/components/dashboard/universal/i18n';
 
 interface Plan {
@@ -75,6 +76,7 @@ export function PlatformBilling() {
   const [deletingPlan, setDeletingPlan] = useState<Plan | null>(null);
   const [editingPromo, setEditingPromo] = useState<Promotion | 'new' | null>(null);
   const [type, setType] = useState<string>('');
+  const [promoPage, setPromoPage] = useState(1);
   const typeName = useIndustryName();
 
   if (q.isPending) return <Skeleton className="h-96" />;
@@ -210,7 +212,7 @@ export function PlatformBilling() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {o.promotions.map((p) => (
+                {o.promotions.slice((promoPage - 1) * 10, promoPage * 10).map((p) => (
                   <tr key={p.id}>
                     <td className="px-4 py-3">
                       <span className="font-mono font-semibold tracking-wide">{p.code}</span>
@@ -244,6 +246,7 @@ export function PlatformBilling() {
             </table>
           )}
         </div>
+        <Pagination page={promoPage} pageSize={10} total={o.promotions.length} onPage={setPromoPage} />
       </section>
 
       <TermsEditor terms={o.terms} />

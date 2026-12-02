@@ -104,6 +104,7 @@ export function GetStarted() {
                         <li key={p.id}>
                           <PlanCard
                             plan={p}
+                            hideNoFees
                             footer={
                               <Button variant={preferred ? 'primary' : 'secondary'} size="lg" block onClick={() => choose(p)}>
                                 {t('continueWith', { plan: p.name })}

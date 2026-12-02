@@ -27,7 +27,7 @@ export function planPrice(minor: number, currency: string) {
  * One plan, OpenTable-style: name, flat monthly price, the "no fees" promise, features, one action.
  * `current` marks the business's own plan; `footer` is the action (button or link).
  */
-export function PlanCard({ plan, current, priceNote, footer, headingLevel = 3 }: { plan: PlanInfo; current?: boolean; priceNote?: ReactNode; footer?: ReactNode; headingLevel?: 2 | 3 }) {
+export function PlanCard({ plan, current, priceNote, footer, headingLevel = 3, hideNoFees }: { plan: PlanInfo; current?: boolean; priceNote?: ReactNode; footer?: ReactNode; headingLevel?: 2 | 3; hideNoFees?: boolean }) {
   const t = useTranslations('billing');
   const H = `h${headingLevel}` as 'h2' | 'h3';
   const featured = plan.highlighted || current;
@@ -55,7 +55,7 @@ export function PlanCard({ plan, current, priceNote, footer, headingLevel = 3 }:
       </p>
       {priceNote}
       {plan.trialDays > 0 && <p className="mt-1 text-sm font-medium text-success">{t('trial', { days: plan.trialDays })}</p>}
-      <p className="mt-3 rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink-muted">{t('noFees')}</p>
+      {!hideNoFees && <p className="mt-3 rounded-lg bg-surface-muted px-3 py-2 text-sm text-ink-muted">{t('noFees')}</p>}
       <ul className="mt-5 flex flex-1 flex-col gap-2.5 text-[15px]">
         {plan.features.map((f) => (
           <li key={f} className="flex gap-2">

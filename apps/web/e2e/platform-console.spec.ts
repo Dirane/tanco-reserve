@@ -81,12 +81,23 @@ test("platform admin: reset a business owner's password, add a note, send a paym
   await page.getByRole('button', { name: 'Search' }).click();
   await page.getByLabel(`Select ${name}`).check();
   await page.getByRole('button', { name: 'Send payment reminders' }).click();
+  // The message is shown, editable, with a live preview for this business.
   const rem = page.getByRole('dialog', { name: 'Send payment reminders' });
-  await expect(rem.getByText('1 business selected')).toBeVisible();
+  await expect(rem.getByRole('heading', { name: /Finish paying to go live · 1 business/ })).toBeVisible();
+  await expect(rem.getByLabel('Subject')).toHaveValue('Finish setting up {business}: choose your plan');
+  await rem.getByLabel('Subject').fill('Last step for {business}');
+  await rem.getByLabel('Message').fill('Hi from Tanco! Pick your plan today. Your {plan} is ready.');
+  await expect(rem.getByText(/Unknown placeholder \{plan\}/)).toBeVisible();
+  await expect(rem.getByRole('button', { name: 'Send reminders' })).toBeDisabled();
+  await rem.getByLabel('Message').fill('Hi from Tanco! Pick your plan today and go live.');
+  await expect(rem.getByText(`Last step for ${name}`)).toBeVisible();
+  await expect(rem.getByText('Edited')).toBeVisible();
+  await noSeriousAxe(page);
   await rem.getByRole('button', { name: 'Send reminders' }).click();
   await expect(page.getByText('1 reminder sent')).toBeVisible();
   const reminder = await latestInbox(request, ownerEmail);
-  expect(reminder.subject).toBe(`Finish setting up ${name}: choose your plan`);
+  expect(reminder.subject).toBe(`Last step for ${name}`);
+  expect(reminder.body).toContain('Hi from Tanco! Pick your plan today and go live.');
 
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export CSV' }).click();
@@ -133,4 +144,59 @@ test('platform console works on a phone: menu drawer, no sideways scrolling', as
   await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Reports' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Reports' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Menu' })).toHaveCount(0);
+});
+
+test('platform lists are paginated; reports can be filtered', async ({ page, request }) => {
+  await adminSignIn(page, request);
+  await page.goto('/platform/businesses?size=10');
+  const pager = page.getByRole('navigation', { name: 'Pages' });
+  await expect(page.getByText(/^1–10 of \d+$/)).toBeVisible();
+  await pager.getByRole('button', { name: 'Page 2' }).click();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(page.getByText(/^11–\d+ of \d+$/)).toBeVisible();
+  await expect(pager.getByRole('button', { name: 'Page 2' })).toHaveAttribute('aria-current', 'page');
+  await noSeriousAxe(page);
+
+  await page.goto('/platform/subscriptions');
+  await page.getByLabel('Search businesses').fill('Bella');
+  await page.getByRole('button', { name: 'Search businesses' }).click();
+  await expect(page.getByRole('table', { name: 'Business subscriptions' }).getByRole('row')).toHaveCount(2);
+
+  await page.goto('/platform/reports');
+  await expect(page.getByText('Revenue collected')).toBeVisible();
+  await page.getByLabel('Business type').selectOption('restaurant');
+  await expect(page.getByText('Filtered: Restaurant / café')).toBeVisible();
+  const byType = page.getByRole('table', { name: 'Revenue by business type' });
+  await expect(byType.getByRole('row')).not.toContainText(['Salon / spa']);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByText(/^Filtered:/)).toHaveCount(0);
+});
+
+test('everyone manages their own account: Tanco admin from the console, business staff from the dashboard', async ({ page, request }) => {
+  await adminSignIn(page, request);
+  await page.getByRole('link', { name: /Your account/ }).first().click();
+  await expect(page).toHaveURL(/\/platform\/account$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(page.getByText('Required for your role.')).toBeVisible();
+  await expect(page.getByText('Tanco platform console')).toBeVisible();
+  await noSeriousAxe(page);
+
+  const { staffLogin } = await import('./helpers');
+  const ctx = await page.context().browser()!.newContext();
+  const host = await ctx.newPage();
+  await staffLogin(host, request, 'host@demo.tanco');
+  await host.getByRole('button', { name: /Account menu|User menu/ }).click();
+  await host.getByRole('link', { name: 'Your account' }).click();
+  await expect(host.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  const original = await host.getByLabel('Name', { exact: true }).inputValue();
+  await host.getByLabel('Name', { exact: true }).fill('Host Bella E2E');
+  await host.getByRole('button', { name: 'Save' }).click();
+  await expect(host.getByText('Name saved')).toBeVisible();
+  await host.getByLabel('Name', { exact: true }).fill(original);
+  await host.getByRole('button', { name: 'Save' }).click();
+  await host.getByRole('button', { name: 'Sign out everywhere else' }).click();
+  await expect(host.getByText('Signed out on every other device')).toBeVisible();
+  await host.reload();
+  await expect(host.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await ctx.close();
 });

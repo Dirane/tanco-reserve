@@ -1,6 +1,6 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { loginSchema, mfaVerifySchema, passwordChangeSchema, signupSchema } from '@tanco/shared';
+import { accountUpdateSchema, loginSchema, mfaVerifySchema, passwordChangeSchema, signupSchema } from '@tanco/shared';
 import { parse } from '../common/zod';
 import { AuthService } from './auth.service';
 import { AuthGuard } from './guards';
@@ -55,6 +55,30 @@ export class AuthController {
   password(@CurrentUser() user: AuthUser, @Body() body: unknown) {
     const { currentPassword, newPassword } = parse(passwordChangeSchema, body);
     return this.auth.changePassword(user.id, currentPassword, newPassword);
+  }
+
+  /** Your own account: profile, two-step sign-in, last sign-in, businesses and roles, Tanco staff access. */
+  @Get('account')
+  @UseGuards(AuthGuard)
+  account(@CurrentUser() user: AuthUser) {
+    return this.auth.account(user.id);
+  }
+
+  /** Change your name; returns a fresh session. */
+  @Patch('account')
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: PASSWORD_LIMIT, ttl: 60_000 } })
+  updateAccount(@CurrentUser() user: AuthUser, @Body() body: unknown) {
+    return this.auth.updateAccount(user.id, parse(accountUpdateSchema, body).name);
+  }
+
+  /** Sign out every other device; this one gets a fresh session. */
+  @Post('sessions/sign-out-others')
+  @HttpCode(200)
+  @UseGuards(AuthGuard)
+  @Throttle({ default: { limit: PASSWORD_LIMIT, ttl: 60_000 } })
+  signOutOthers(@CurrentUser() user: AuthUser) {
+    return this.auth.signOutOthers(user.id);
   }
 
   /** Tokens are stateless; the client drops it. Kept for API symmetry and future revocation. */

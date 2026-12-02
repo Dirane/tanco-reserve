@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Download, Mail, Search } from 'lucide-react';
 import { BUSINESS_PLAN_FILTERS, INDUSTRIES } from '@tanco/shared';
 import { apiFetch } from '@/lib/api';
@@ -11,6 +11,7 @@ import { RemindersDialog } from './RemindersDialog';
 import { downloadCsv } from './download';
 import { shortDate } from './PlatformOverview';
 import { usePlatformPerms } from './PlatformShell';
+import { PAGE_SIZES, Pagination } from './Pagination';
 
 export interface BusinessRow {
   id: string;
@@ -26,8 +27,8 @@ export interface BusinessRow {
 }
 
 export const STATUS_TONE: Record<BusinessRow['status'], Tone> = { LIVE: 'success', DRAFT: 'warning', SUSPENDED: 'danger' };
-type Filters = { q: string; status: string; industry: string; plan: string };
-const KEYS = ['q', 'status', 'industry', 'plan'] as const;
+type Filters = { q: string; status: string; industry: string; plan: string; page: string; size: string };
+const KEYS = ['q', 'status', 'industry', 'plan', 'page', 'size'] as const;
 
 /** Plan cell: plan name and state (paying, ending, ended, none). */
 export function PlanState({ s }: { s: BusinessRow['subscription'] }) {
@@ -58,7 +59,9 @@ export function BusinessesList({ defaultPlan, title, subtitle }: { defaultPlan?:
   const canRemind = perms.includes('billing.manage');
   const canExport = perms.includes('reports.view');
   const [draft, setDraft] = useState('');
-  const [f, setF] = useState<Filters>({ q: '', status: '', industry: '', plan: defaultPlan ?? '' });
+  const [f, setF] = useState<Filters>({ q: '', status: '', industry: '', plan: defaultPlan ?? '', page: '', size: '' });
+  const page = Math.max(1, Number(f.page) || 1);
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(Number(f.size)) ? Number(f.size) : 25;
   const [ready, setReady] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [reminding, setReminding] = useState(false);
@@ -74,25 +77,25 @@ export function BusinessesList({ defaultPlan, title, subtitle }: { defaultPlan?:
     setReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const apply = (next: Filters) => {
+  /** New filters start again at page 1; paging keeps the selection (so several pages can be reminded at once). */
+  const apply = (next: Filters, keepSelection = false) => {
     setF(next);
-    setSelected([]);
+    if (!keepSelection) setSelected([]);
     const p = new URLSearchParams();
     for (const k of KEYS) if (next[k]) p.set(k, next[k]);
     window.history.replaceState(null, '', `${window.location.pathname}${p.size ? `?${p}` : ''}`);
   };
 
-  const list = useInfiniteQuery({
+  const list = useQuery({
     queryKey: ['platform', 'tenants', f],
-    initialPageParam: '',
     enabled: ready,
-    queryFn: ({ pageParam }) =>
-      apiFetch<{ items: BusinessRow[]; nextCursor: string | null }>('/v1/platform/tenants', {
-        query: { limit: 50, q: f.q || undefined, status: f.status || undefined, industry: f.industry || undefined, plan: f.plan || undefined, cursor: pageParam || undefined },
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      apiFetch<{ items: BusinessRow[]; page: number; pageSize: number; total: number }>('/v1/platform/tenants', {
+        query: { page, limit: pageSize, q: f.q || undefined, status: f.status || undefined, industry: f.industry || undefined, plan: f.plan || undefined },
       }),
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  const items = list.data?.items ?? [];
   const allOn = items.length > 0 && items.every((x) => selected.includes(x.id));
 
   const exportCsv = async () => {
@@ -125,12 +128,12 @@ export function BusinessesList({ defaultPlan, title, subtitle }: { defaultPlan?:
         role="search"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          apply({ ...f, q: draft.trim() });
+          apply({ ...f, q: draft.trim(), page: '' });
         }}
         className="mt-6 flex flex-wrap items-end gap-3"
       >
         <Input label={t('search')} value={draft} onChange={(e) => setDraft(e.target.value)} placeholder={t('searchPlaceholder')} wrapperClassName="w-full sm:w-72" />
-        <Select label={t('status')} value={f.status} onChange={(e) => apply({ ...f, status: e.target.value })} wrapperClassName="w-40">
+        <Select label={t('status')} value={f.status} onChange={(e) => apply({ ...f, status: e.target.value, page: '' })} wrapperClassName="w-40">
           <option value="">{t('allStatuses')}</option>
           {(['LIVE', 'DRAFT', 'SUSPENDED'] as const).map((s) => (
             <option key={s} value={s}>
@@ -138,7 +141,7 @@ export function BusinessesList({ defaultPlan, title, subtitle }: { defaultPlan?:
             </option>
           ))}
         </Select>
-        <Select label={tb('type')} value={f.industry} onChange={(e) => apply({ ...f, industry: e.target.value })} wrapperClassName="w-48">
+        <Select label={tb('type')} value={f.industry} onChange={(e) => apply({ ...f, industry: e.target.value, page: '' })} wrapperClassName="w-48">
           <option value="">{tb('allTypes')}</option>
           {INDUSTRIES.map((i) => (
             <option key={i} value={i}>
@@ -146,7 +149,7 @@ export function BusinessesList({ defaultPlan, title, subtitle }: { defaultPlan?:
             </option>
           ))}
         </Select>
-        <Select label={tb('plan')} value={f.plan} onChange={(e) => apply({ ...f, plan: e.target.value })} wrapperClassName="w-52">
+        <Select label={tb('plan')} value={f.plan} onChange={(e) => apply({ ...f, plan: e.target.value, page: '' })} wrapperClassName="w-52">
           <option value="">{tb('allPlans')}</option>
           {BUSINESS_PLAN_FILTERS.map((p) => (
             <option key={p} value={p}>
@@ -232,12 +235,17 @@ export function BusinessesList({ defaultPlan, title, subtitle }: { defaultPlan?:
           </table>
         )}
       </div>
-      {list.hasNextPage && (
-        <div className="mt-4 flex justify-center">
-          <Button variant="secondary" onClick={() => list.fetchNextPage()} loading={list.isFetchingNextPage}>
-            {t('more')}
-          </Button>
-        </div>
+      {list.data && (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={list.data.total}
+          onPage={(n) => {
+            apply({ ...f, page: String(n) }, true);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onPageSize={(n) => apply({ ...f, size: String(n), page: '' }, true)}
+        />
       )}
       {reminding && <RemindersDialog ids={selected} onClose={() => setReminding(false)} onSent={() => setSelected([])} />}
     </>

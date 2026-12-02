@@ -1,15 +1,16 @@
 'use client';
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
-import { Mail } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Mail, Search } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
-import { Badge, Button, EmptyState, ErrorState, Select, Skeleton, type Tone } from '@/components/ui';
+import { Badge, Button, EmptyState, ErrorState, Input, Select, Skeleton, type Tone } from '@/components/ui';
 import { useDT } from '@/components/dashboard/universal/i18n';
 import { planPrice } from '@/components/billing/PlanCard';
 import { RemindersDialog } from './RemindersDialog';
 import { shortDate } from './PlatformOverview';
+import { Pagination } from './Pagination';
 
 interface SubscriptionRow {
   business: { id: string; name: string; slug: string; industry: string };
@@ -32,9 +33,28 @@ export function PlatformSubscriptions() {
   const td = useDT('platform.detail');
   const ti = useDT('dashboard.industries');
   const [status, setStatus] = useState('');
+  const [planId, setPlanId] = useState('');
+  const [draft, setDraft] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [selected, setSelected] = useState<string[]>([]);
   const [reminding, setReminding] = useState(false);
-  const q = useQuery({ queryKey: ['platform', 'billing', 'subs', status], queryFn: () => apiFetch<{ items: SubscriptionRow[] }>('/v1/platform/billing/subscriptions', { query: status ? { status } : {} }) });
+  const plans = useQuery({ queryKey: ['platform', 'billing'], queryFn: () => apiFetch<{ plans: { id: string; name: string; industry: string | null }[] }>('/v1/platform/billing') });
+  const q = useQuery({
+    queryKey: ['platform', 'billing', 'subs', status, planId, search, page, pageSize],
+    placeholderData: keepPreviousData,
+    queryFn: () =>
+      apiFetch<{ items: SubscriptionRow[]; total: number }>('/v1/platform/billing/subscriptions', {
+        query: { status: status || undefined, planId: planId || undefined, q: search || undefined, page, pageSize },
+      }),
+  });
+  /** A new filter starts at page 1 and clears the selection. */
+  const refilter = (fn: () => void) => {
+    fn();
+    setPage(1);
+    setSelected([]);
+  };
   const tone: Record<SubscriptionRow['status'], Tone> = { TRIALING: 'info', ACTIVE: 'success', CANCELED: 'neutral' };
   const items = q.data?.items ?? [];
   const allOn = items.length > 0 && items.every((x) => selected.includes(x.business.id));
@@ -46,15 +66,18 @@ export function PlatformSubscriptions() {
           <h1 className="font-display text-3xl font-semibold tracking-tight">{ts('title')}</h1>
           <p className="mt-1 max-w-2xl text-ink-muted">{ts('subtitle')}</p>
         </div>
-        <Select
-          label={t('subsFilter')}
-          value={status}
-          onChange={(e) => {
-            setStatus(e.target.value);
-            setSelected([]);
-          }}
-          wrapperClassName="min-w-40"
-        >
+      </div>
+
+      <form
+        role="search"
+        onSubmit={(e: FormEvent) => {
+          e.preventDefault();
+          refilter(() => setSearch(draft.trim()));
+        }}
+        className="mt-6 flex flex-wrap items-end gap-3"
+      >
+        <Input label={ts('search')} value={draft} onChange={(e) => setDraft(e.target.value)} wrapperClassName="w-full sm:w-72" />
+        <Select label={t('subsFilter')} value={status} onChange={(e) => refilter(() => setStatus(e.target.value))} wrapperClassName="w-44">
           <option value="">{t('allStatuses')}</option>
           {(['ACTIVE', 'TRIALING', 'CANCELED'] as const).map((s) => (
             <option key={s} value={s}>
@@ -62,7 +85,20 @@ export function PlatformSubscriptions() {
             </option>
           ))}
         </Select>
-      </div>
+        <Select label={ts('plan')} value={planId} onChange={(e) => refilter(() => setPlanId(e.target.value))} wrapperClassName="w-56">
+          <option value="">{ts('allPlans')}</option>
+          {(plans.data?.plans ?? []).map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+              {p.industry ? ` · ${ti(`${p.industry}.name`)}` : ''}
+            </option>
+          ))}
+        </Select>
+        <Button type="submit" variant="secondary">
+          <Search size={16} aria-hidden="true" />
+          {ts('search')}
+        </Button>
+      </form>
 
       {selected.length > 0 && (
         <div className="sticky top-16 z-20 mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-brand bg-brand-soft px-4 py-2" role="region" aria-label={tb('selected', { count: selected.length })}>
@@ -135,6 +171,21 @@ export function PlatformSubscriptions() {
           </table>
         )}
       </div>
+      {q.data && (
+        <Pagination
+          page={page}
+          pageSize={pageSize}
+          total={q.data.total}
+          onPage={(n) => {
+            setPage(n);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onPageSize={(n) => {
+            setPageSize(n);
+            setPage(1);
+          }}
+        />
+      )}
       {reminding && <RemindersDialog ids={selected} onClose={() => setReminding(false)} onSent={() => setSelected([])} />}
     </>
   );

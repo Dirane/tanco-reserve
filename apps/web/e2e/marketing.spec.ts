@@ -72,6 +72,18 @@ test('get started: empty submit shows field errors', async ({ page }) => {
   await expect(page.getByLabel('Business name')).toHaveAttribute('aria-invalid', 'true');
 });
 
+test('pricing FAQ: answers are collapsed until a question is opened (keyboard too)', async ({ page }) => {
+  await page.goto('/#pricing');
+  const q = page.getByText('Can I pay for several months at once?');
+  const a = page.getByText('Yes. Pay for 3, 6 or 12 months and save up to 15%.');
+  await expect(a).toBeHidden();
+  await q.click();
+  await expect(a).toBeVisible();
+  await q.focus();
+  await page.keyboard.press('Enter');
+  await expect(a).toBeHidden();
+});
+
 test('landing menu marks the section being read as current', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');

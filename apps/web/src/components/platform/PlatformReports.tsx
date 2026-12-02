@@ -1,10 +1,11 @@
 'use client';
 import { useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { INDUSTRIES } from '@tanco/shared';
+import { Download, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { formatMoney } from '@/lib/format';
-import { Button, Card, CardBody, CardHeader, ErrorState, Input, Skeleton, cn, useToast } from '@/components/ui';
+import { Button, Card, CardBody, CardHeader, ErrorState, Input, Select, Skeleton, cn, useToast } from '@/components/ui';
 import { useDT } from '@/components/dashboard/universal/i18n';
 import { MonthlyBars } from './MonthlyBars';
 import { downloadCsv } from './download';
@@ -19,7 +20,9 @@ interface Report {
   revenueByPlan: { plan: string; revenueMinor: number; bills: number }[];
   revenueByIndustry: { industry: string; revenueMinor: number; businesses: number }[];
   bookingsByIndustry: { industry: string; bookings: number }[];
+  plans: { id: string; name: string; industry: string | null }[];
 }
+type Filters = { industry: string; planId: string; status: string };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 function preset(k: '30d' | '12m' | 'ytd') {
@@ -34,6 +37,7 @@ function preset(k: '30d' | '12m' | 'ytd') {
 export function PlatformReports() {
   const t = useDT('platform.reports');
   const ti = useDT('dashboard.industries');
+  const tp = useDT('platform');
   const tb = useDT('platform.biz');
   const toast = useToast();
   const perms = usePlatformPerms();
@@ -41,7 +45,15 @@ export function PlatformReports() {
   const [draft, setDraft] = useState(range);
   const [active, setActive] = useState<'30d' | '12m' | 'ytd' | null>('12m');
   const [busy, setBusy] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['platform', 'reports', range], queryFn: () => apiFetch<Report>('/v1/platform/reports', { query: range }) });
+  const [filters, setFilters] = useState<Filters>({ industry: '', planId: '', status: '' });
+  const query = { ...range, industry: filters.industry || undefined, planId: filters.planId || undefined, status: filters.status || undefined };
+  const q = useQuery({ queryKey: ['platform', 'reports', query], placeholderData: keepPreviousData, queryFn: () => apiFetch<Report>('/v1/platform/reports', { query }) });
+  const plans = q.data?.plans ?? [];
+  const applied = [
+    filters.industry && ti(`${filters.industry}.name`),
+    filters.planId && (plans.find((p) => p.id === filters.planId)?.name ?? ''),
+    filters.status && tp(`statuses.${filters.status}`),
+  ].filter(Boolean) as string[];
 
   const choose = (k: '30d' | '12m' | 'ytd') => {
     const r = preset(k);
@@ -59,7 +71,12 @@ export function PlatformReports() {
   const exp = async (kind: 'businesses' | 'bills' | 'activity') => {
     setBusy(kind);
     try {
-      await downloadCsv(`/v1/platform/exports/${kind}.csv`, kind === 'businesses' ? `tanco-businesses-${range.to}.csv` : `tanco-${kind}-${range.from}-to-${range.to}.csv`, kind === 'businesses' ? undefined : range);
+      const f = { industry: query.industry, planId: query.planId, status: query.status };
+      await downloadCsv(
+        `/v1/platform/exports/${kind}.csv`,
+        kind === 'businesses' ? `tanco-businesses-${range.to}.csv` : `tanco-${kind}-${range.from}-to-${range.to}.csv`,
+        kind === 'businesses' ? f : kind === 'bills' ? query : range,
+      );
     } catch {
       toast.show(tb('exportFailed'), 'error');
     } finally {
@@ -96,6 +113,46 @@ export function PlatformReports() {
           </Button>
         </form>
       </div>
+
+      <fieldset className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)]">
+        <legend className="sr-only">{t('filters')}</legend>
+        <Select label={t('type')} value={filters.industry} onChange={(e) => setFilters({ ...filters, industry: e.target.value })} wrapperClassName="w-48">
+          <option value="">{t('allTypes')}</option>
+          {INDUSTRIES.map((i) => (
+            <option key={i} value={i}>
+              {ti(`${i}.name`)}
+            </option>
+          ))}
+        </Select>
+        <Select label={t('plan')} value={filters.planId} onChange={(e) => setFilters({ ...filters, planId: e.target.value })} wrapperClassName="w-56">
+          <option value="">{t('allPlans')}</option>
+          {plans.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+              {p.industry ? ` · ${ti(`${p.industry}.name`)}` : ''}
+            </option>
+          ))}
+        </Select>
+        <Select label={t('status')} value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })} wrapperClassName="w-44">
+          <option value="">{t('allStatuses')}</option>
+          {(['LIVE', 'DRAFT', 'SUSPENDED'] as const).map((s) => (
+            <option key={s} value={s}>
+              {tp(`statuses.${s}`)}
+            </option>
+          ))}
+        </Select>
+        {applied.length > 0 && (
+          <Button variant="ghost" onClick={() => setFilters({ industry: '', planId: '', status: '' })}>
+            <X size={16} aria-hidden="true" />
+            {t('clear')}
+          </Button>
+        )}
+        {applied.length > 0 && (
+          <p className="w-full text-sm text-ink-muted" aria-live="polite">
+            {t('filtered', { list: applied.join(' · ') })}
+          </p>
+        )}
+      </fieldset>
 
       {q.isPending ? (
         <Skeleton className="mt-6 h-96" />

@@ -54,6 +54,8 @@ export const tenantsQuerySchema = z.object({
   industry: z.enum(INDUSTRIES).optional(),
   /** Plan state: none (never paid), active, trialing, ending (cancelled, still running), expiring (renews within 14 days), ended. */
   plan: z.enum(BUSINESS_PLAN_FILTERS).optional(),
+  /** Page-based alternative to the cursor (1-based; returns the total). */
+  page: z.coerce.number().int().min(1).max(10_000).optional(),
   cursor: z.string().min(1).max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -153,14 +155,14 @@ export class ControlPlaneService {
       ...(q.plan ? planWhere[q.plan] : {}),
       ...(q.q ? { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { slug: { contains: q.q.toLowerCase() } }, { email: { contains: q.q, mode: 'insensitive' } }] } : {}),
       // Newest first: createdAt desc, id desc.
-      ...(after ? { AND: [{ OR: [{ createdAt: { lt: after.c } }, { createdAt: after.c, id: { lt: after.i } }] }] } : {}),
+      ...(after && !q.page ? { AND: [{ OR: [{ createdAt: { lt: after.c } }, { createdAt: after.c, id: { lt: after.i } }] }] } : {}),
     };
-    const rows = await db.tenant.findMany({
+    const [rows, total] = await Promise.all([db.tenant.findMany({
       where,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: q.limit + 1,
+      ...(q.page ? { skip: (q.page - 1) * q.limit, take: q.limit } : { take: q.limit + 1 }),
       include: { _count: { select: { memberships: true, services: true } }, subscription: { include: { plan: { select: { name: true } } } } },
-    });
+    }), q.page ? db.tenant.count({ where }) : Promise.resolve(null)]);
     const page = rows.slice(0, q.limit);
     const since = new Date(Date.now() - 30 * DAY);
     const counts = page.length
@@ -185,7 +187,8 @@ export class ControlPlaneService {
           ? { plan: r.subscription.plan.name, status: r.subscription.status, cancelAtPeriodEnd: r.subscription.cancelAtPeriodEnd, periodEnd: r.subscription.currentPeriodEnd.toISOString(), termMonths: r.subscription.termMonths }
           : null,
       })),
-      nextCursor: rows.length > q.limit && last ? Buffer.from(JSON.stringify({ c: last.createdAt.toISOString(), i: last.id })).toString('base64url') : null,
+      nextCursor: !q.page && rows.length > q.limit && last ? Buffer.from(JSON.stringify({ c: last.createdAt.toISOString(), i: last.id })).toString('base64url') : null,
+      ...(q.page ? { page: q.page, pageSize: q.limit, total: total! } : {}),
     };
   }
 

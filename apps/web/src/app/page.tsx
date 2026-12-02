@@ -9,9 +9,13 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
   Code2,
   CreditCard,
   LayoutDashboard,
+  Rocket,
+  Settings2,
+  Share2,
   ShieldCheck,
   Smartphone,
   Users,
@@ -24,6 +28,7 @@ import { DEMO_BUSINESSES } from '@/components/marketing/demo-data';
 import { INDUSTRY_ICONS } from '@/components/dashboard/universal/industries';
 import { PlanCard, type PlanInfo } from '@/components/billing/PlanCard';
 import { PlanComparison } from '@/components/billing/PlanComparison';
+import { DashboardVisual, ModelVisual, PaymentVisual, PhoneVisual, type ModelKind } from '@/components/marketing/visuals';
 import { API_URL } from '@/lib/api';
 
 /** The plans for every business type, from the API (prices set by Tanco staff), refreshed every 5 minutes. */
@@ -124,11 +129,11 @@ export default async function LandingPage() {
   const ti = await getTranslations('dashboard.industries');
 
   const models = [
-    { icon: Utensils, title: t('m1Title'), body: t('m1Body'), for: t('m1For') },
-    { icon: CalendarClock, title: t('m2Title'), body: t('m2Body'), for: t('m2For') },
-    { icon: Users, title: t('m3Title'), body: t('m3Body'), for: t('m3For') },
-    { icon: Bike, title: t('m4Title'), body: t('m4Body'), for: t('m4For') },
-    { icon: BedDouble, title: t('m5Title'), body: t('m5Body'), for: t('m5For') },
+    { icon: Utensils, kind: 'tables' as ModelKind, title: t('m1Title'), body: t('m1Body'), for: t('m1For') },
+    { icon: CalendarClock, kind: 'appointments' as ModelKind, title: t('m2Title'), body: t('m2Body'), for: t('m2For') },
+    { icon: Users, kind: 'classes' as ModelKind, title: t('m3Title'), body: t('m3Body'), for: t('m3For') },
+    { icon: Bike, kind: 'rentals' as ModelKind, title: t('m4Title'), body: t('m4Body'), for: t('m4For') },
+    { icon: BedDouble, kind: 'stays' as ModelKind, title: t('m5Title'), body: t('m5Body'), for: t('m5For') },
   ];
   const features = [
     { icon: Smartphone, title: t('f1Title'), body: t('f1Body') },
@@ -139,10 +144,19 @@ export default async function LandingPage() {
     { icon: ShieldCheck, title: t('f6Title'), body: t('f6Body') },
   ];
   const steps = [
-    { title: t('s1Title'), body: t('s1Body') },
-    { title: t('s2Title'), body: t('s2Body') },
-    { title: t('s3Title'), body: t('s3Body') },
+    { icon: Rocket, title: t('s1Title'), body: t('s1Body') },
+    { icon: Settings2, title: t('s2Title'), body: t('s2Body') },
+    { icon: Share2, title: t('s3Title'), body: t('s3Body') },
   ];
+  const stats = (['models', 'templates', 'fees', 'setup'] as const).map((k) => ({ value: t(`stats.${k}Value`), label: t(`stats.${k}`) }));
+  const vl = {
+    party: t('visual.party'),
+    table: t('visual.table'),
+    withStaff: t('visual.withStaff'),
+    seatsLeft: t('visual.seatsLeft'),
+    nights: t('visual.nights'),
+  };
+  const lift = 'transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[var(--shadow-pop)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
 
   return (
     <div className="min-h-dvh bg-canvas">
@@ -176,19 +190,34 @@ export default async function LandingPage() {
           <HeroPreview t={t} />
         </section>
 
+        {/* Key facts */}
+        <section aria-label={t('stats.label')} className="border-y border-line bg-surface">
+          <ul className="mx-auto grid max-w-6xl grid-cols-2 divide-line px-5 sm:px-8 md:grid-cols-4 md:divide-x">
+            {stats.map((x) => (
+              <li key={x.label} className="flex flex-col items-center py-6 text-center md:py-8">
+                <span className="font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl">{x.value}</span>
+                <span className="mt-1 text-sm text-ink-muted">{x.label}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         {/* Booking models */}
-        <section id="solutions" aria-labelledby="solutions-heading" className="scroll-mt-20 border-t border-line bg-surface">
+        <section id="solutions" aria-labelledby="solutions-heading" className="scroll-mt-20">
           <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
             <SectionHeading id="solutions-heading" title={t('modelsTitle')} body={t('modelsBody')} />
             <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {models.map(({ icon: Icon, title, body, for: who }) => (
-                <li key={title} className="flex flex-col rounded-2xl border border-line bg-canvas p-6">
-                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
-                    <Icon size={22} aria-hidden="true" />
-                  </span>
-                  <h3 className="mt-5 text-lg font-semibold text-ink">{title}</h3>
-                  <p className="mt-2 flex-1 leading-relaxed text-ink-muted">{body}</p>
-                  <p className="mt-4 border-t border-line pt-4 text-[15px] font-medium text-ink">{who}</p>
+              {models.map(({ icon: Icon, kind, title, body, for: who }) => (
+                <li key={title} className={`flex flex-col rounded-2xl border border-line bg-surface p-4 shadow-[var(--shadow-card)] ${lift}`}>
+                  <ModelVisual kind={kind} labels={vl} />
+                  <div className="flex flex-1 flex-col px-2 pb-1 pt-4">
+                    <h3 className="flex items-center gap-2 text-lg font-semibold text-ink">
+                      <Icon size={18} aria-hidden="true" className="text-brand" />
+                      {title}
+                    </h3>
+                    <p className="mt-1 text-ink-muted">{body}</p>
+                    <p className="mt-3 text-sm font-medium text-ink-subtle">{who}</p>
+                  </div>
                 </li>
               ))}
               <li className="flex flex-col justify-center rounded-2xl bg-ink p-6 text-white">
@@ -209,38 +238,66 @@ export default async function LandingPage() {
           </div>
         </section>
 
-        {/* Features */}
-        <section id="features" aria-labelledby="features-heading" className="scroll-mt-20">
+        {/* Features: a bento grid with two product previews */}
+        <section id="features" aria-labelledby="features-heading" className="scroll-mt-20 border-y border-line bg-surface">
           <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
             <SectionHeading id="features-heading" title={t('featuresTitle')} body={t('featuresBody')} />
-            <ul className="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
-              {features.map(({ icon: Icon, title, body }) => (
-                <li key={title} className="flex gap-4">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-surface text-brand shadow-[var(--shadow-card)]">
-                    <Icon size={20} aria-hidden="true" />
-                  </span>
-                  <div>
-                    <h3 className="text-lg font-semibold text-ink">{title}</h3>
-                    <p className="mt-1.5 leading-relaxed text-ink-muted">{body}</p>
-                  </div>
-                </li>
-              ))}
+            <ul className="mt-12 grid gap-5 md:grid-cols-6">
+              {/* Three full rows: dashboard (wide) + page, reminders + payments (wide), widget + secure. */}
+              {([
+                [1, 'md:col-span-4'],
+                [0, 'md:col-span-2'],
+                [3, 'md:col-span-2'],
+                [2, 'md:col-span-4'],
+                [4, 'md:col-span-3'],
+                [5, 'md:col-span-3'],
+              ] as const).map(([i, span]) => {
+                const { icon: Icon, title, body } = features[i]!;
+                return (
+                  <li key={title} className={`flex flex-col rounded-2xl border border-line bg-canvas p-6 ${lift} ${span}`}>
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                      <Icon size={20} aria-hidden="true" />
+                    </span>
+                    <h3 className="mt-4 text-lg font-semibold text-ink">{title}</h3>
+                    <p className="mt-1 text-ink-muted">{body}</p>
+                    {i === 1 && (
+                      <div className="mt-5">
+                        <DashboardVisual labels={{ today: t('visual.today'), bookings: t('visual.bookings'), checkedIn: t('visual.checkedIn') }} />
+                      </div>
+                    )}
+                    {i === 2 && (
+                      <div className="mt-5">
+                        <PaymentVisual label={t('visual.paid')} />
+                      </div>
+                    )}
+                    {i === 0 && (
+                      <div className="mt-6 flex flex-1 items-end justify-center">
+                        <PhoneVisual label={t('visual.book')} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </section>
 
         {/* How it works */}
-        <section id="how" aria-labelledby="how-heading" className="scroll-mt-20 border-y border-line bg-surface">
+        <section id="how" aria-labelledby="how-heading" className="scroll-mt-20">
           <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
-            <SectionHeading id="how-heading" title={t('howTitle')} body={t('howBody')} />
-            <ol className="mt-12 grid gap-5 md:grid-cols-3">
+            <SectionHeading id="how-heading" title={t('howTitle')} body={t('howBody')} center />
+            <ol className="relative mt-14 grid gap-10 md:grid-cols-3 md:gap-6">
+              <span aria-hidden="true" className="absolute left-[16.66%] right-[16.66%] top-7 hidden h-0.5 bg-gradient-to-r from-brand/40 via-brand to-brand/40 md:block" />
               {steps.map((s, i) => (
-                <li key={s.title} className="rounded-2xl border border-line bg-canvas p-6">
-                  <span className="tabular flex h-10 w-10 items-center justify-center rounded-full bg-brand font-semibold text-white" aria-hidden="true">
-                    {i + 1}
+                <li key={s.title} className="relative flex flex-col items-center text-center">
+                  <span className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-brand text-white shadow-[var(--shadow-pop)]">
+                    <s.icon size={24} aria-hidden="true" />
+                    <span className="tabular absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full border-2 border-canvas bg-ink text-xs font-semibold text-white" aria-hidden="true">
+                      {i + 1}
+                    </span>
                   </span>
                   <h3 className="mt-5 text-lg font-semibold text-ink">{s.title}</h3>
-                  <p className="mt-2 leading-relaxed text-ink-muted">{s.body}</p>
+                  <p className="mt-1 max-w-xs text-ink-muted">{s.body}</p>
                 </li>
               ))}
             </ol>
@@ -248,7 +305,7 @@ export default async function LandingPage() {
         </section>
 
         {/* Live demos: what a customer sees */}
-        <section id="demos" aria-labelledby="demos-heading" className="scroll-mt-20">
+        <section id="demos" aria-labelledby="demos-heading" className="scroll-mt-20 border-t border-line bg-surface">
           <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
             <SectionHeading id="demos-heading" title={t('demosTitle')} body={t('demosBody')} />
             <ul className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -257,7 +314,7 @@ export default async function LandingPage() {
                   <Link
                     href={`/${slug}`}
                     aria-label={t('demoBook', { name })}
-                    className="group flex h-full items-start gap-4 rounded-2xl border border-line bg-surface p-5 shadow-[var(--shadow-card)] transition-colors hover:border-brand/50 focus-visible:outline-3"
+                    className={`group flex h-full items-start gap-4 rounded-2xl border border-line bg-canvas p-5 hover:border-brand/50 focus-visible:outline-3 ${lift}`}
                   >
                     <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-soft text-brand">
                       <Icon size={20} aria-hidden="true" />
@@ -288,7 +345,7 @@ export default async function LandingPage() {
         </section>
 
         {/* Pricing: flat monthly plans, nothing on top */}
-        <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-20 border-t border-line bg-surface">
+        <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-20 border-t border-line">
           <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
             <p className="text-sm font-semibold uppercase tracking-wide text-brand">{tb('pricing.eyebrow')}</p>
             <SectionHeading id="pricing-heading" title={tb('pricing.title')} body={tb('pricing.body')} />
@@ -297,6 +354,7 @@ export default async function LandingPage() {
                 <li key={p.id}>
                   <PlanCard
                     plan={p}
+                    hideNoFees
                     footer={
                       <LinkButton href={`/get-started?plan=${encodeURIComponent(p.id)}`} variant={p.highlighted ? 'primary' : 'secondary'} size="lg" block>
                         {p.trialDays > 0 ? tb('startFree') : tb('choose', { plan: p.name })}
@@ -306,19 +364,30 @@ export default async function LandingPage() {
                 </li>
               ))}
             </ul>
-            <div className="mt-16">
-              <PlanComparison plans={plans} />
-            </div>
-            <div className="mt-14 max-w-3xl">
-              <h3 className="font-display text-2xl font-semibold tracking-tight">{tb('pricing.faqTitle')}</h3>
-              <dl className="mt-4 divide-y divide-line border-y border-line">
-                {(['fees', 'change', 'cancel', 'types'] as const).map((k) => (
-                  <div key={k} className="py-4">
-                    <dt className="font-semibold text-ink">{tb(`pricing.faq.${k}Q`)}</dt>
-                    <dd className="mt-1 text-ink-muted">{tb(`pricing.faq.${k}A`)}</dd>
-                  </div>
+            <details className="group/cmp mt-10 rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)]">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                {tb('compare.title')}
+                <ChevronDown size={20} aria-hidden="true" className="shrink-0 text-ink-muted transition-transform duration-200 group-open/cmp:rotate-180 motion-reduce:transition-none" />
+              </summary>
+              <div className="border-t border-line p-4 sm:p-6">
+                <PlanComparison plans={plans} hideHeading />
+              </div>
+            </details>
+            <div className="mx-auto mt-16 max-w-3xl">
+              <h3 className="text-center font-display text-2xl font-semibold tracking-tight sm:text-3xl">{tb('pricing.faqTitle')}</h3>
+              <div className="mt-6 flex flex-col gap-3">
+                {(['fees', 'periods', 'change', 'cancel', 'trial', 'types'] as const).map((k) => (
+                  <details key={k} className="group/faq rounded-2xl border border-line bg-surface shadow-[var(--shadow-card)] open:border-brand/40">
+                    <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-4 px-5 py-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
+                      {tb(`pricing.faq.${k}Q`)}
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-muted transition-colors group-open/faq:bg-brand group-open/faq:text-white">
+                        <ChevronDown size={18} aria-hidden="true" className="transition-transform duration-200 group-open/faq:rotate-180 motion-reduce:transition-none" />
+                      </span>
+                    </summary>
+                    <p className="px-5 pb-5 leading-relaxed text-ink-muted">{tb(`pricing.faq.${k}A`)}</p>
+                  </details>
                 ))}
-              </dl>
+              </div>
             </div>
           </div>
         </section>

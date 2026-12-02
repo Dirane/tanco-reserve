@@ -62,6 +62,8 @@ test('admin adds a support member; they set a password and only see businesses, 
   await expect(samTabs.getByRole('link')).toHaveText(['Overview', 'Businesses']);
   // Support can open a business and help its admins, but not suspend it.
   await samTabs.getByRole('link', { name: 'Businesses' }).click();
+  await sam.getByLabel('Search').fill('bike');
+  await sam.getByRole('button', { name: 'Search' }).click();
   await sam.getByRole('link', { name: /City Bike Rentals/ }).click();
   await expect(sam.getByRole('heading', { level: 1, name: 'City Bike Rentals' })).toBeVisible();
   await expect(sam.getByRole('button', { name: /^Suspend/ })).toHaveCount(0);
@@ -71,6 +73,12 @@ test('admin adds a support member; they set a password and only see businesses, 
   await sam.goto('/platform/staff');
   await expect(sam.getByRole('heading', { level: 1, name: 'Not part of your access' })).toBeVisible();
   await sam.goBack();
+  // Everyone can open their own account, whatever their privileges.
+  await sam.goto('/platform/account');
+  await expect(sam.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(samTabs.locator('[aria-current="page"]')).toHaveCount(0);
+  await sam.goBack();
+  await expect(sam.getByRole('heading', { level: 1, name: 'City Bike Rentals' })).toBeVisible();
 
   // The admin promotes Sam to Operations: after a reload Sam sees the activity log and suspend buttons.
   await page.getByRole('row', { name: /Sam Support/ }).getByRole('button', { name: /Edit/ }).click();

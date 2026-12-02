@@ -765,8 +765,8 @@
         "subtitle": "Webhooks send booking events to your own systems, signed so you can trust them."
       },
       "account": {
-        "title": "Account",
-        "subtitle": "Your sign-in details."
+        "title": "Your account",
+        "subtitle": "Profile, password and sign-in security."
       }
     },
     "developers": {
@@ -853,7 +853,7 @@
       "inviteBodyManager": "They'll get an email with a temporary password. Managers can add managers and hosts; ask an owner to add another owner."
     },
     "account": {
-      "menuLink": "Account & password",
+      "menuLink": "Your account",
       "forcedTitle": "Choose a new password to continue",
       "forcedBody": "You signed in with a temporary password. Set your own password before using the dashboard.",
       "profileTitle": "Profile",
@@ -872,7 +872,26 @@
       "wrongCurrent": "Your current password isn't right.",
       "rateLimited": "Too many attempts. Please wait a minute.",
       "failed": "Couldn't change the password. Please try again.",
-      "changed": "Password changed"
+      "changed": "Password changed",
+      "profileBody": "How you appear to your team and in activity logs.",
+      "save": "Save",
+      "saved": "Name saved",
+      "nameRequired": "Enter your name.",
+      "securityTitle": "Sign-in and security",
+      "twoStep": "Two-step sign-in",
+      "twoStepOn": "On: a 6-digit code is emailed each time you sign in.",
+      "twoStepOff": "Off",
+      "twoStepRequired": "Required for your role.",
+      "lastSignIn": "Last sign-in",
+      "memberSince": "Member since",
+      "sessionsTitle": "Signed-in devices",
+      "sessionsBody": "Signed in on a shared or lost device? Sign out everywhere else. You stay signed in here.",
+      "signOutOthers": "Sign out everywhere else",
+      "signedOutOthers": "Signed out on every other device",
+      "accessTitle": "Your access",
+      "businesses": "Businesses",
+      "platformAccess": "Tanco platform console",
+      "noBusinesses": "No business memberships."
     },
     "customers": {
       "title": "Customers",
@@ -1106,7 +1125,7 @@
   },
   "signup": {
     "title": "Create your business account",
-    "subtitle": "Takes about two minutes. You can change everything later.",
+    "subtitle": "About two minutes. Change anything later.",
     "businessTitle": "Your business",
     "businessName": "Business name",
     "industry": "What kind of business is it?",
@@ -1121,7 +1140,7 @@
     "submit": "Create account",
     "haveAccount": "Already have an account?",
     "signIn": "Sign in",
-    "draftNote": "Your booking page stays private until you pay for your plan and go live at the end of setup.",
+    "draftNote": "Your page stays private until you pay and go live.",
     "errors": {
       "fix": "Please check the highlighted fields.",
       "businessName": "Enter your business name (at least 2 characters).",
@@ -1137,13 +1156,13 @@
     },
     "eyebrow": "Get started",
     "asideTitle": "Your booking page, live today.",
-    "asideBody": "Answer a few questions and we set up services, hours and booking rules for your industry.",
+    "asideBody": "We set up services, hours and rules for your industry.",
     "step1": "Choose your plan",
     "step2": "Create your account",
     "step3": "Set up your business",
-    "asidePoint1": "No card needed until the payment step",
-    "asidePoint2": "Works for tables, appointments, classes, rentals and stays",
-    "asidePoint3": "Invite your team when you're ready",
+    "asidePoint1": "No card until the payment step",
+    "asidePoint2": "Tables, appointments, classes, rentals, stays",
+    "asidePoint3": "Invite your team any time",
     "missingIntro": "To continue, {items}.",
     "needBusiness": "add your business name",
     "needIndustry": "choose the kind of business",
@@ -1514,7 +1533,8 @@
       "activity": "Activity",
       "noAccessTitle": "Not part of your access",
       "noAccessBody": "Your privileges don’t include this page. Ask a Tanco admin if you need it.",
-      "signedInAs": "Signed in as"
+      "signedInAs": "Signed in as",
+      "account": "Your account"
     },
     "ov": {
       "title": "Overview",
@@ -1688,17 +1708,34 @@
     },
     "rem": {
       "title": "Send payment reminders",
-      "body": "Each business gets the reminder that fits its plan: finish paying to go live, renewal coming up, plan ending, or plan ended. Emails go to the business’s owners.",
+      "body": "Check or edit each message before sending. The greeting, the button to Plan & billing and the footer are added for you.",
       "count": "{count, plural, one {# business selected} other {# businesses selected}}",
       "force": "Also send to businesses reminded in the last 24 hours",
       "confirm": "Send reminders",
       "result": "{sent, plural, =0 {No reminders sent} one {# reminder sent} other {# reminders sent}}{skipped, plural, =0 {} other {, # skipped}}",
       "skippedTitle": "Not sent",
-      "close": "Close"
+      "close": "Close",
+      "loading": "Preparing the messages…",
+      "recipients": "{count, plural, one {# business} other {# businesses}}",
+      "remindedRecently": "{count, plural, one {# was} other {# were}} reminded in the last 24 hours and will be skipped unless you tick the box below.",
+      "subject": "Subject",
+      "message": "Message",
+      "placeholders": "Placeholders: {list}. They are filled in for each business.",
+      "previewFor": "Preview for {business}",
+      "button": "Button: {cta}",
+      "reset": "Use the standard message",
+      "edited": "Edited",
+      "unknown": "Unknown placeholder {name}. Use {allowed}.",
+      "nothingToSend": "None of the selected businesses has anything to be reminded about.",
+      "skippedPreview": "{count, plural, one {# business has} other {# businesses have}} nothing to be reminded about and will be skipped.",
+      "back": "Cancel"
     },
     "subs": {
       "title": "Subscriptions",
-      "subtitle": "Every business’s plan, renewal and payment state. Select businesses to send payment reminders."
+      "subtitle": "Every business’s plan, renewal and payment state. Select businesses to send payment reminders.",
+      "search": "Search businesses",
+      "plan": "Plan",
+      "allPlans": "All plans"
     },
     "reports": {
       "title": "Reports",
@@ -1734,7 +1771,23 @@
       "exportsBody": "CSV files open in any spreadsheet. Business data and counts only — never customer details.",
       "exportBusinesses": "Businesses and plans",
       "exportBills": "Bills in this period",
-      "exportActivity": "Activity log in this period"
+      "exportActivity": "Activity log in this period",
+      "filters": "Filters",
+      "type": "Business type",
+      "allTypes": "All types",
+      "allPlans": "All plans",
+      "status": "Business status",
+      "allStatuses": "All statuses",
+      "clear": "Clear filters",
+      "filtered": "Filtered: {list}"
+    },
+    "pager": {
+      "label": "Pages",
+      "showing": "{from}–{to} of {total}",
+      "prev": "Previous page",
+      "next": "Next page",
+      "page": "Page {n}",
+      "perPage": "Per page"
     }
   }
 }

@@ -493,14 +493,29 @@ export class BillingService {
     };
   }
 
-  async subscriptions(q: { status?: 'TRIALING' | 'ACTIVE' | 'CANCELED'; planId?: string }) {
-    const rows = await this.prisma.system.subscription.findMany({
-      where: { ...(q.status ? { status: q.status } : {}), ...(q.planId ? { planId: q.planId } : {}) },
-      include: { plan: true, promotion: true, tenant: { select: { id: true, name: true, slug: true, industry: true, status: true } } },
-      orderBy: { currentPeriodEnd: 'asc' },
-      take: 500,
-    });
+  /** Subscriptions, soonest renewal first, a page at a time (filters: status, plan, business name). */
+  async subscriptions(q: { status?: 'TRIALING' | 'ACTIVE' | 'CANCELED'; planId?: string; q?: string; page?: number; pageSize?: number }) {
+    const pageSize = q.pageSize ?? 25;
+    const page = q.page ?? 1;
+    const where: Prisma.SubscriptionWhereInput = {
+      ...(q.status ? { status: q.status } : {}),
+      ...(q.planId ? { planId: q.planId } : {}),
+      ...(q.q ? { tenant: { OR: [{ name: { contains: q.q, mode: 'insensitive' } }, { slug: { contains: q.q.toLowerCase() } }] } } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.system.subscription.findMany({
+        where,
+        include: { plan: true, promotion: true, tenant: { select: { id: true, name: true, slug: true, industry: true, status: true } } },
+        orderBy: [{ currentPeriodEnd: 'asc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.system.subscription.count({ where }),
+    ]);
     return {
+      page,
+      pageSize,
+      total,
       items: rows.map((s) => ({
         business: { id: s.tenant.id, name: s.tenant.name, slug: s.tenant.slug, industry: s.tenant.industry, status: s.tenant.status },
         ...subscriptionView(s),

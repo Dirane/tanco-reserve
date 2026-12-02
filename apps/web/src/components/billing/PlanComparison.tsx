@@ -10,7 +10,7 @@ import { planPrice, type PlanInfo } from './PlanCard';
  * Feature-by-feature comparison of the plans, ending with every fee (all "None" apart from the monthly price).
  * Wide screens show every plan side by side; phones show one plan at a time with a plan switcher.
  */
-export function PlanComparison({ plans, currentPlanId, action, headingLevel = 3 }: { plans: PlanInfo[]; currentPlanId?: string | null; action?: (p: PlanInfo) => ReactNode; headingLevel?: 2 | 3 }) {
+export function PlanComparison({ plans, currentPlanId, action, headingLevel = 3, hideHeading }: { plans: PlanInfo[]; currentPlanId?: string | null; action?: (p: PlanInfo) => ReactNode; headingLevel?: 2 | 3; hideHeading?: boolean }) {
   const t = useTranslations('billing.compare');
   const tb = useTranslations('billing');
   const [mobilePlan, setMobilePlan] = useState(() => currentPlanId ?? plans.find((p) => p.highlighted)?.id ?? plans[0]?.id);
@@ -23,8 +23,12 @@ export function PlanComparison({ plans, currentPlanId, action, headingLevel = 3 
 
   return (
     <div>
-      <H className="font-display text-2xl font-semibold tracking-tight">{t('title')}</H>
-      <p className="mt-1 text-ink-muted">{t('body')}</p>
+      {!hideHeading && (
+        <>
+          <H className="font-display text-2xl font-semibold tracking-tight">{t('title')}</H>
+          <p className="mt-1 text-ink-muted">{t('body')}</p>
+        </>
+      )}
       {plans.length > 1 && (
         <div role="group" aria-label={t('showPlan')} className="mt-4 flex gap-2 md:hidden">
           {plans.map((p) => (
