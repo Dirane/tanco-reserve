@@ -4,8 +4,10 @@ import { useTranslations } from 'next-intl';
 import { CalendarDays, Clock, CreditCard, Users } from 'lucide-react';
 import { Alert, Button, Checkbox, Input, Textarea } from '@/components/ui';
 import { formatDate, formatMoney, formatTime } from '@/lib/format';
+import { offersOccasions, type Occasion } from '@tanco/shared';
 import type { Catalog, Hold } from '@/lib/types';
 import { Countdown } from './Countdown';
+import { OccasionPicker } from './OccasionPicker';
 import { SubmitReadiness } from './SubmitReadiness';
 import { SummaryList } from './SummaryList';
 
@@ -14,6 +16,7 @@ export interface GuestDetails {
   email: string;
   phone: string;
   note: string;
+  occasion: Occasion | null;
   policy: boolean;
   sms: boolean;
 }
@@ -42,7 +45,7 @@ export function DetailsForm({
 }) {
   const t = useTranslations('booking.details');
   const zone = catalog.tenant.time_zone;
-  const [values, setValues] = useState<GuestDetails>({ name: '', email: '', phone: '', note: '', policy: false, sms: false });
+  const [values, setValues] = useState<GuestDetails>({ name: '', email: '', phone: '', note: '', occasion: null, policy: false, sms: false });
   const [errors, setErrors] = useState<Partial<Record<keyof GuestDetails, string>>>({});
   const nameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
@@ -162,6 +165,7 @@ export function DetailsForm({
           onChange={(e) => set('phone', e.target.value)}
           error={err('phone', 'guest.phone')}
         />
+        {offersOccasions(catalog.tenant.industry) && <OccasionPicker value={values.occasion} onChange={(o) => set('occasion', o)} />}
         <Textarea
           label={t('note')}
           name="note"

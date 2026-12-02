@@ -1,4 +1,6 @@
 'use client';
+import { offersOccasions, type Occasion } from '@tanco/shared';
+import { OccasionPicker } from '@/components/booking/OccasionPicker';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { DateTime } from 'luxon';
@@ -93,6 +95,7 @@ function BookingForm({ service: s, zone }: { service: Service; zone: string }) {
   const [custom, setCustom] = useState<Record<string, string | number | boolean>>({});
   const [guest, setGuest] = useState({ name: '', email: '', phone: '' });
   const [note, setNote] = useState('');
+  const [occasion, setOccasion] = useState<Occasion | null>(null);
   const [source, setSource] = useState<'PHONE' | 'WALK_IN' | 'STAFF'>('PHONE');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -131,6 +134,7 @@ function BookingForm({ service: s, zone }: { service: Service; zone: string }) {
       source,
       guest: { name: guest.name.trim(), ...(guest.email.trim() ? { email: guest.email.trim() } : {}), ...(guest.phone.trim() ? { phone: guest.phone.trim() } : {}) },
       ...(note.trim() ? { note: note.trim() } : {}),
+      ...(occasion && offersOccasions(tenant.data?.industry) ? { occasion } : {}),
     };
     if (s.model === 'TIME_SLOT' || s.model === 'RESOURCE_WINDOW') {
       if (!time) errs.time = t('errors.time');
@@ -321,6 +325,11 @@ function BookingForm({ service: s, zone }: { service: Service; zone: string }) {
               <option value="WALK_IN">{t('sources.WALK_IN')}</option>
               <option value="STAFF">{t('sources.STAFF')}</option>
             </Select>
+            {offersOccasions(tenant.data?.industry) && (
+              <div className="sm:col-span-2">
+                <OccasionPicker value={occasion} onChange={setOccasion} />
+              </div>
+            )}
             <Textarea wrapperClassName="sm:col-span-2" label={t('note')} optional={t('optional')} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
           </CardBody>
         </Card>

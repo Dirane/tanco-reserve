@@ -333,6 +333,7 @@ export class PublicService {
       const extra: Prisma.ReservationUncheckedUpdateManyInput = {
         guestId: guest.id,
         note: input.note ?? null,
+        occasion: input.occasion ?? null,
         consentVersion: input.consent_version,
         source,
       };

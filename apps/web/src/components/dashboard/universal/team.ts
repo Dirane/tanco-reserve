@@ -1,11 +1,16 @@
+import { memberChangeBlock, type MemberChangeBlock, type Role } from '@tanco/shared';
 import type { Member } from '@/lib/types';
 
 /**
- * Why a member's role can't be changed (or the member removed) from the UI — mirrors the API rule
- * "never removes/demotes the last OWNER; cannot change own role". null = allowed.
+ * Why the signed-in person can't change this member's role or remove them (null = allowed).
+ * Same rules the API enforces (see @tanco/shared team.ts): owners manage everyone; managers manage managers and
+ * hosts only; nobody changes themselves; the last owner stays.
  */
-export function roleChangeBlock(m: Pick<Member, 'userId' | 'role'>, members: readonly Pick<Member, 'role'>[], selfUserId: string | undefined): 'self' | 'lastOwner' | null {
-  if (selfUserId && m.userId === selfUserId) return 'self';
-  if (m.role === 'OWNER' && members.filter((x) => x.role === 'OWNER').length <= 1) return 'lastOwner';
-  return null;
+export function roleChangeBlock(
+  actor: Role | null | undefined,
+  m: Pick<Member, 'userId' | 'role'>,
+  members: readonly Pick<Member, 'role'>[],
+  selfUserId: string | undefined,
+): MemberChangeBlock | null {
+  return memberChangeBlock(actor, m, members, selfUserId);
 }

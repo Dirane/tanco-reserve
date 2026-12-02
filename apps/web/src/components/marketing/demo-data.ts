@@ -6,7 +6,7 @@ export type DemoBusiness = { slug: string; name: string; kind: string; offer: st
 export const DEMO_BUSINESSES: DemoBusiness[] = [
   { slug: 'bella-trattoria', name: 'Bella Trattoria', kind: 'Restaurant', offer: 'Tables for 1–12, deposits for large groups', icon: Utensils },
   { slug: 'luxe-hair-studio', name: 'Luxe Hair Studio', kind: 'Hair salon', offer: 'Cuts and colour with the stylist you choose', icon: Scissors },
-  { slug: 'bright-smile-dental', name: 'Bright Smile Dental', kind: 'Dental clinic', offer: 'Check-ups booked with a dentist and a room', icon: Stethoscope },
+  { slug: 'bright-smile-clinic', name: 'Bright Smile Clinic', kind: 'Medical clinic', offer: 'Check-ups booked with a doctor and a room', icon: Stethoscope },
   { slug: 'peak-fitness', name: 'Peak Fitness', kind: 'Fitness studio', offer: 'Group classes with limited spaces and a waitlist', icon: Dumbbell },
   { slug: 'harbor-view-inn', name: 'Harbor View Inn', kind: 'Hotel', offer: 'Nightly stays with weekend rates', icon: BedDouble },
   { slug: 'city-bike-rentals', name: 'City Bike Rentals', kind: 'Bike rental', offer: 'Bikes by the hour, as many as you need', icon: Bike },
@@ -19,7 +19,7 @@ export const DEMO_ACCOUNTS: { email: string; label: string }[] = [
   { email: 'manager@demo.tanco', label: 'Bella Trattoria · manager' },
   { email: 'host@demo.tanco', label: 'Bella Trattoria · host' },
   { email: 'manager@salon.demo.tanco', label: 'Luxe Hair Studio · manager' },
-  { email: 'manager@dental.demo.tanco', label: 'Bright Smile Dental · manager' },
+  { email: 'manager@clinic.demo.tanco', label: 'Bright Smile Clinic · manager' },
   { email: 'manager@fitness.demo.tanco', label: 'Peak Fitness · manager' },
   { email: 'manager@hotel.demo.tanco', label: 'Harbor View Inn · manager' },
   { email: 'manager@bikes.demo.tanco', label: 'City Bike Rentals · manager' },

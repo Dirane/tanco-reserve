@@ -57,7 +57,7 @@ describe('admin: tenancy and roles', () => {
     await http().post('/v1/admin/tables').set(auth(host)).send({}).expect(403);
   });
 
-  it('MANAGER can edit rules but not members, widget, audit or go-live', async () => {
+  it('MANAGER can edit rules and see the team, but not widget, audit, integrations or go-live', async () => {
     const fx = await createRestaurantTenant();
     const mgr = await login(fx.users.MANAGER.email);
     const rules = await http().get('/v1/admin/booking-rules').set(auth(mgr)).expect(200);
@@ -66,7 +66,8 @@ describe('admin: tenancy and roles', () => {
     expect(put.body.revision).toBe(revision + 1);
     expect(put.body.maxParty).toBe(8);
     expect(updatedAt).toBeTruthy();
-    for (const path of ['/v1/admin/members', '/v1/admin/widget', '/v1/admin/audit', '/v1/admin/integrations'])
+    await http().get('/v1/admin/members').set(auth(mgr)).expect(200);
+    for (const path of ['/v1/admin/widget', '/v1/admin/audit', '/v1/admin/integrations'])
       await http().get(path).set(auth(mgr)).expect(403);
     await http().post('/v1/admin/tenant/go-live').set(auth(mgr)).expect(403);
   });

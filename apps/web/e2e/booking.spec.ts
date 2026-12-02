@@ -17,13 +17,17 @@ test.describe('diner booking', () => {
     await firstSlot.click();
 
     await expect(page.getByRole('timer')).toBeVisible();
-    await page.getByLabel('Full name').fill('Mobile Tester');
+    await page.getByLabel('Name', { exact: true }).fill('Mobile Tester');
     await page.getByLabel('Email', { exact: true }).fill(email);
+    // Special occasion: one tap, no typing.
+    await page.getByRole('group', { name: /Special occasion/ }).getByText('Birthday').click();
+    await expect(page.getByRole('radio', { name: 'Birthday' })).toBeChecked();
     await page.getByLabel(/I agree to the booking and cancellation policy/).check();
     await page.getByRole('button', { name: 'Confirm booking' }).click();
 
     await expect(page).toHaveURL(/\/bella-trattoria\/confirmed\?token=/);
     await expect(page.getByRole('heading', { name: "You're booked!" })).toBeVisible();
+    await expect(page.getByText('Birthday', { exact: true })).toBeVisible();
     await expect(page.getByText(/^TR-[A-Z0-9]{6}$/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'Add to calendar' })).toHaveAttribute('href', /\/ics$/);
 
@@ -63,7 +67,7 @@ test.describe('diner booking', () => {
     await expect(page.getByRole('timer')).toBeVisible();
     await axe();
 
-    await page.getByLabel('Full name').focus();
+    await page.getByLabel('Name', { exact: true }).focus();
     await page.keyboard.type('Keyboard Tester');
     await page.keyboard.press('Tab');
     await page.keyboard.type(uniqueEmail('kbd'));

@@ -14,6 +14,7 @@ import { PageHeader, StatCard } from './PageHeader';
 import { useDateParam } from './useDateParam';
 import { useIndustry } from './universal/hooks';
 import { ServiceToday } from './universal/ServiceToday';
+import { OccasionBadge } from '@/components/booking/OccasionBadge';
 
 const FILTERS = ['ALL', 'UPCOMING', 'SEATED', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 
@@ -192,6 +193,7 @@ function BookingRow({ booking: b, onOpen }: { booking: AdminBooking; onOpen: () 
           <span className={cn('flex items-center gap-2 truncate font-semibold', faded && 'text-ink-muted')}>
             {b.guest.name}
             {b.note && <StickyNote size={14} aria-label={t('hasNote')} className="shrink-0 text-warning" />}
+            <OccasionBadge occasion={b.occasion} compact />
             {b.guest.tags.slice(0, 2).map((tag) => (
               <span key={tag} className="hidden rounded bg-info-soft px-1.5 text-[11px] font-semibold text-info md:inline">
                 {tag}

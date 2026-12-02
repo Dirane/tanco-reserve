@@ -4,7 +4,7 @@ import { API_URL, uniqueEmail } from './helpers';
 
 /**
  * Helpers for the universal (non-restaurant) booking specs. They target the demo tenants seeded by
- * `pnpm db:seed`: luxe-hair-studio, bright-smile-dental, peak-fitness, harbor-view-inn,
+ * `pnpm db:seed`: luxe-hair-studio, bright-smile-clinic, peak-fitness, harbor-view-inn,
  * city-bike-rentals, sparkle-auto-spa. Services are found by model/properties, not hard-coded ids.
  */
 
@@ -85,7 +85,7 @@ export function continueButton(page: Page) {
 /** Fill name + email, any required intake fields with plausible values, and accept the terms. */
 export async function fillDetails(page: Page, service: E2EService, prefix: string, opts: { skipIntake?: boolean } = {}) {
   const email = uniqueEmail(prefix);
-  await page.getByLabel('Full name').fill(`${prefix} Tester`);
+  await page.getByLabel('Name', { exact: true }).fill(`${prefix} Tester`);
   await page.getByLabel('Email', { exact: true }).fill(email);
   if (!opts.skipIntake) {
     for (const f of service.intake_fields.filter((x) => x.required)) {

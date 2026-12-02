@@ -198,7 +198,7 @@ export function ServiceSlotPicker({
         </div>
         <LiveAnnouncer message={announce} />
         {availability.isPending ? (
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-busy="true" aria-label={t('loadingTimes')}>
+          <div role="status" className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-busy="true" aria-label={t('loadingTimes')}>
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} className="h-12" />
             ))}

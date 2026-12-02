@@ -5,7 +5,7 @@ test('CAPACITY_SESSION: week view with seats meter → book 2 spots → manage �
   const { service } = await findService(request, 'peak-fitness', (s) => s.model === 'CAPACITY_SESSION' && s.payment_mode !== 'FULL_PREPAY' && s.payment_mode !== 'DEPOSIT', 'is a class paid on arrival');
   await page.goto(`/peak-fitness/s/${service.id}`);
   await expect(page.getByRole('heading', { level: 2, name: service.name })).toBeVisible();
-  if (service.max_quantity > 1) await page.getByRole('button', { name: 'Increase How many spots?' }).click();
+  if (service.max_quantity > 1) await page.getByRole('button', { name: 'Increase Spots' }).click();
 
   // Book next week or later: a class later today can be inside the online-cancellation cutoff, which would
   // (correctly) disable "Cancel booking" and make this test depend on the time of day. Sundays skip two weeks.

@@ -19,7 +19,7 @@ test.describe('TIME_SLOT services', () => {
     const { date } = await findSlotDate(request, 'luxe-hair-studio', service.id);
     await page.goto(`/luxe-hair-studio/s/${service.id}`);
     await expect(page.getByRole('heading', { level: 2, name: service.name })).toBeVisible();
-    if (service.staff.length) await expect(page.getByRole('button', { name: 'Any available' })).toHaveAttribute('aria-pressed', 'true');
+    if (service.staff.length) await expect(page.getByRole('button', { name: 'Anyone' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByLabel('Another date').fill(date);
     const slot = page.getByRole('group', { name: 'Times' }).getByRole('button').first();
     await slot.click();
@@ -36,10 +36,10 @@ test.describe('TIME_SLOT services', () => {
     await expect(page.getByText(service.name).first()).toBeVisible();
   });
 
-  test('dental new-patient exam needs approval → request received', async ({ page, request }) => {
-    const { service } = await findService(request, 'bright-smile-dental', (s) => s.model === 'TIME_SLOT' && s.requires_approval, 'requires approval');
-    const { date } = await findSlotDate(request, 'bright-smile-dental', service.id);
-    await page.goto(`/bright-smile-dental/s/${service.id}`);
+  test('medical new-patient exam needs approval → request received', async ({ page, request }) => {
+    const { service } = await findService(request, 'bright-smile-clinic', (s) => s.model === 'TIME_SLOT' && s.requires_approval, 'requires approval');
+    const { date } = await findSlotDate(request, 'bright-smile-clinic', service.id);
+    await page.goto(`/bright-smile-clinic/s/${service.id}`);
     await page.getByLabel('Another date').fill(date);
     await page.getByRole('group', { name: 'Times' }).getByRole('button').first().click();
     await continueButton(page).click();

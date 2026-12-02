@@ -1,10 +1,11 @@
 'use client';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { BadgeCheck, CalendarX2, CreditCard } from 'lucide-react';
-import { APPROVAL_HOURS, type Quote } from '@tanco/shared';
+import { APPROVAL_HOURS, offersOccasions, type Occasion, type Quote } from '@tanco/shared';
 import { formatMoney } from '@/lib/format';
 import type { PublicService, UniversalCatalog } from '@/lib/types-public';
 import { Alert, Button, Checkbox, Input, Textarea } from '@/components/ui';
+import { OccasionPicker } from '../OccasionPicker';
 import { SubmitReadiness } from '../SubmitReadiness';
 import { IntakeFields } from './IntakeFields';
 import { initialIntake, intakeIssues, toCustomFields, type IntakeValues } from './lib/intake';
@@ -17,6 +18,8 @@ export interface ServiceGuestDetails {
   email: string;
   phone: string;
   note: string;
+  /** Optional special occasion (birthday, …); only offered for some business types. */
+  occasion?: Occasion | null;
   sms: boolean;
   policy: boolean;
   customFields: Record<string, string | number | boolean>;
@@ -50,6 +53,8 @@ export function ServiceDetailsForm({
   const labels = useServiceLabels();
   const fields = service.intake_fields ?? [];
   const [values, setValues] = useState({ name: '', email: '', phone: '', note: '', sms: false, policy: false });
+  const [occasion, setOccasion] = useState<Occasion | null>(null);
+  const showOccasion = offersOccasions(catalog.tenant.industry);
   const [intake, setIntake] = useState<IntakeValues>(() => initialIntake(fields));
   const [errors, setErrors] = useState<Partial<Record<GuestKey, string>>>({});
   const [intakeErrors, setIntakeErrors] = useState<Record<string, string | undefined>>({});
@@ -94,7 +99,7 @@ export function ServiceDetailsForm({
     const firstIntake = fields.find((f) => ie[f.key]);
     if (firstIntake) return intakeRefs.current[firstIntake.key]?.focus();
     if (e.policy) return policyRef.current?.focus();
-    onSubmit({ ...values, customFields: toCustomFields(fields, intake) });
+    onSubmit({ ...values, occasion: showOccasion ? occasion : null, customFields: toCustomFields(fields, intake) });
   };
 
   const err = (k: GuestKey, server: string) => errors[k] ?? serverErrors[server];
@@ -151,6 +156,7 @@ export function ServiceDetailsForm({
         error={err('phone', 'guest.phone')}
       />
       <IntakeFields fields={fields} values={intake} errors={mergedIntakeErrors} onChange={setField} refs={intakeRefs} />
+      {showOccasion && <OccasionPicker value={occasion} onChange={setOccasion} />}
       <Textarea
         label={t('note')}
         name="note"

@@ -10,6 +10,8 @@ export const QUEUES = {
   CLEANUP_IDEMPOTENCY: 'cleanup-idempotency',
   /** One outbound webhook delivery attempt (docs/universal-design.md §8). */
   WEBHOOK_DELIVER: 'webhook-deliver',
+  /** Monthly subscription bills, trial ends and scheduled cancellations. */
+  RENEW_SUBSCRIPTIONS: 'renew-subscriptions',
 } as const;
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
 
@@ -20,6 +22,7 @@ export const RETRY = { retryLimit: 5, retryDelay: 10, retryBackoff: true } as co
 export const SCHEDULES: Partial<Record<QueueName, string>> = {
   [QUEUES.EXPIRE_HOLDS]: '* * * * *', // every minute
   [QUEUES.CLEANUP_IDEMPOTENCY]: '0 * * * *', // hourly
+  [QUEUES.RENEW_SUBSCRIPTIONS]: '5 * * * *', // hourly, 5 past
 };
 
 export interface SendJobOptions {

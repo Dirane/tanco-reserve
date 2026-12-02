@@ -3,6 +3,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, LogOut, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { normalizePlatformPermissions, platformAccessLevel, type PlatformPermission } from '@tanco/shared';
+import { PlatformStaff, LevelBadge } from './PlatformStaff';
+import { PlatformActivity } from './PlatformActivity';
+import { PlatformBilling } from './PlatformBilling';
+import { PlatformPasswordSetup } from './PlatformPasswordSetup';
 import { apiFetch, isApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { Logo } from '@/components/Logo';
@@ -81,13 +86,78 @@ export function PlatformConsole() {
         </div>
       </header>
       <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        {session.platformAdmin ? <Console /> : <EmptyState icon={ShieldAlert} headingLevel={1} title={t('noAccessTitle')} description={t('noAccessBody')} />}
+        {session.platformAdmin ? <PlatformHome /> : <EmptyState icon={ShieldAlert} headingLevel={1} title={t('noAccessTitle')} description={t('noAccessBody')} />}
       </main>
     </div>
   );
 }
 
-function Console() {
+const TABS: { id: 'businesses' | 'staff' | 'activity' | 'billing'; needs: PlatformPermission }[] = [
+  { id: 'businesses', needs: 'tenants.view' },
+  { id: 'staff', needs: 'staff.manage' },
+  { id: 'activity', needs: 'activity.view' },
+  { id: 'billing', needs: 'billing.manage' },
+];
+type TabId = (typeof TABS)[number]['id'];
+
+/**
+ * Signed-in Tanco staff: first-sign-in password step, then one tab per area their privileges allow.
+ * Privileges come fresh from /v1/auth/me (another admin may have changed them); the API enforces them anyway.
+ */
+function PlatformHome() {
+  const t = useDT('platform');
+  const { session } = useAuth();
+  const me = useQuery({
+    queryKey: ['platform', 'me', session?.user.id],
+    queryFn: () => apiFetch<{ platformPermissions?: string[]; mustChangePassword?: boolean }>('/v1/auth/me'),
+    enabled: !session?.mustChangePassword,
+  });
+  const perms = normalizePlatformPermissions(me.data?.platformPermissions ?? session?.platformPermissions ?? []);
+  const tabs = TABS.filter((x) => perms.includes(x.needs));
+  const [tab, setTab] = useState<TabId | null>(null);
+  useEffect(() => {
+    const fromHash = window.location.hash.slice(1) as TabId;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the tab from the address once
+    if (TABS.some((x) => x.id === fromHash)) setTab(fromHash);
+  }, []);
+  const current = tabs.find((x) => x.id === tab)?.id ?? tabs[0]?.id ?? null;
+  const choose = (id: TabId) => {
+    setTab(id);
+    window.history.replaceState(null, '', `#${id}`);
+  };
+
+  if (session?.mustChangePassword) return <PlatformPasswordSetup />;
+  if (me.isPending && !session?.platformPermissions?.length) return <PageSpinner label={t('loading')} />;
+  if (!tabs.length) return <EmptyState icon={ShieldAlert} headingLevel={1} title={t('noPrivilegesTitle')} description={t('noPrivilegesBody')} />;
+  return (
+    <>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line">
+        <nav aria-label={t('tabsLabel')} className="-mb-px flex gap-1 overflow-x-auto">
+          {tabs.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              onClick={() => choose(x.id)}
+              aria-current={current === x.id ? 'page' : undefined}
+              className={`min-h-11 whitespace-nowrap border-b-2 px-4 text-sm font-medium transition-colors ${current === x.id ? 'border-brand text-ink' : 'border-transparent text-ink-muted hover:text-ink'}`}
+            >
+              {t(`tabs.${x.id}`)}
+            </button>
+          ))}
+        </nav>
+        <p className="flex items-center gap-2 pb-2 text-sm text-ink-muted">
+          {t('yourAccess')} <LevelBadge level={platformAccessLevel(perms)} />
+        </p>
+      </div>
+      {current === 'businesses' && <Console canSuspend={perms.includes('tenants.suspend')} />}
+      {current === 'staff' && <PlatformStaff />}
+      {current === 'activity' && <PlatformActivity />}
+      {current === 'billing' && <PlatformBilling />}
+    </>
+  );
+}
+
+function Console({ canSuspend }: { canSuspend: boolean }) {
   const t = useDT('platform');
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
@@ -161,7 +231,7 @@ function Console() {
                 <th scope="col" className="px-4 py-3 text-right font-semibold">{t('team')}</th>
                 <th scope="col" className="px-4 py-3 text-right font-semibold">{t('bookings30d')}</th>
                 <th scope="col" className="px-4 py-3 font-semibold">{t('created')}</th>
-                <th scope="col" className="px-4 py-3 text-right font-semibold"><span className="sr-only">{t('actions')}</span></th>
+                {canSuspend && <th scope="col" className="px-4 py-3 text-right font-semibold"><span className="sr-only">{t('actions')}</span></th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -180,7 +250,7 @@ function Console() {
                   <td className="px-4 py-3 text-right tabular">{x.members}</td>
                   <td className="px-4 py-3 text-right tabular">{x.bookingsLast30Days}</td>
                   <td className="px-4 py-3 text-ink-muted">{date(x.createdAt)}</td>
-                  <td className="px-4 py-3 text-right">
+                  {canSuspend && <td className="px-4 py-3 text-right">
                     {x.status === 'SUSPENDED' ? (
                       <Button size="sm" variant="secondary" className="min-h-11" onClick={() => setAction({ kind: 'reactivate', tenant: x })}>
                         {t('reactivate')}
@@ -192,7 +262,7 @@ function Console() {
                         <span className="sr-only"> {x.name}</span>
                       </Button>
                     )}
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>

@@ -15,6 +15,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { BookingModule } from './booking/booking.module';
 import { PlatformModule } from './platform/platform.module';
 import { ControlPlaneModule } from './control-plane/control-plane.controller';
+import { BillingModule } from './billing/billing.controller';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { ControlPlaneModule } from './control-plane/control-plane.controller';
     DevModule,
     PlatformModule,
     ControlPlaneModule,
+    BillingModule,
   ],
   controllers: [HealthController, DocsController],
   providers: [

@@ -7,7 +7,7 @@ import { Logo } from '@/components/Logo';
 import { LinkButton } from '@/components/ui/Button';
 import { cn } from '@/components/ui/cn';
 
-const SECTIONS = ['solutions', 'features', 'how', 'demos'] as const;
+const SECTIONS = ['solutions', 'features', 'how', 'demos', 'pricing'] as const;
 type Section = (typeof SECTIONS)[number];
 
 /**
@@ -57,6 +57,7 @@ export function SiteHeader() {
     { id: 'features', href: '/#features', label: t('navFeatures') },
     { id: 'how', href: '/#how', label: t('navHow') },
     { id: 'demos', href: '/#demos', label: t('navDemos') },
+    { id: 'pricing', href: '/#pricing', label: t('navPricing') },
   ];
 
   useEffect(() => {

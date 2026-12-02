@@ -40,7 +40,9 @@ export function SignupForm() {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const parsed = signupSchema.safeParse({ ...v, businessName: v.businessName.trim(), ownerName: v.ownerName.trim(), email: v.email.trim().toLowerCase() });
+    // A plan picked on the pricing page (/signup?plan=…) starts with the account.
+    const planId = new URLSearchParams(window.location.search).get('plan')?.slice(0, 64) || undefined;
+    const parsed = signupSchema.safeParse({ ...v, businessName: v.businessName.trim(), ownerName: v.ownerName.trim(), email: v.email.trim().toLowerCase(), ...(planId ? { planId } : {}) });
     if (!parsed.success) {
       const errs: Record<string, string> = {};
       for (const i of parsed.error.issues) {

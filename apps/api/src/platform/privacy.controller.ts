@@ -85,6 +85,7 @@ export class PrivacyController {
           checkIn: r.checkIn,
           checkOut: r.checkOut,
           note: r.note,
+          occasion: r.occasion,
           customFields: r.customFields,
           consentVersion: r.consentVersion,
           cancelReason: r.cancelReason,

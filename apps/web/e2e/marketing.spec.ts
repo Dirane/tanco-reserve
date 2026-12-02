@@ -85,8 +85,11 @@ test('landing menu marks the section being read as current', async ({ page }) =>
   await page.evaluate(() => window.scrollTo(0, document.getElementById('how')!.offsetTop - 40));
   await expect(current).toHaveText('How it works');
 
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => window.scrollTo(0, document.getElementById('demos')!.offsetTop - 40));
   await expect(current).toHaveText('Live demos');
+
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(current).toHaveText('Pricing');
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(current).toHaveCount(0);

@@ -14,6 +14,7 @@ import {
   Inbox,
   ListChecks,
   Plug,
+  Receipt,
   ScrollText,
   SlidersHorizontal,
   Sparkles,
@@ -57,6 +58,7 @@ export type NavKey =
   | 'rules'
   | 'widget'
   | 'team'
+  | 'billing'
   | 'audit'
   | 'payments'
   | 'integrations'
@@ -90,7 +92,8 @@ export const NAV_SETTINGS: NavItem[] = [
   { href: '/dashboard/settings/hours', key: 'hours', icon: Clock3, access: 'manager' },
   { href: '/dashboard/settings/rules', key: 'rules', icon: SlidersHorizontal, access: 'manager' },
   { href: '/dashboard/settings/widget', key: 'widget', icon: Code2, access: 'owner' },
-  { href: '/dashboard/settings/team', key: 'team', icon: Users, access: 'owner' },
+  { href: '/dashboard/settings/team', key: 'team', icon: Users, access: 'manager' },
+  { href: '/dashboard/settings/billing', key: 'billing', icon: Receipt, access: 'owner' },
   { href: '/dashboard/settings/audit', key: 'audit', icon: ScrollText, access: 'owner' },
   { href: '/dashboard/settings/payments', key: 'payments', icon: CreditCard, access: 'manager' },
   { href: '/dashboard/settings/integrations', key: 'integrations', icon: Plug, access: 'owner' },
@@ -99,7 +102,7 @@ export const NAV_SETTINGS: NavItem[] = [
 
 export const NAV_DEV: NavItem[] = [{ href: '/dev/inbox', key: 'devInbox', icon: Inbox, access: 'manager', external: true }];
 
-/* ---------- Service businesses (salon, dental, fitness, hotel, rental, auto, …) ---------- */
+/* ---------- Service businesses (salon, medical, fitness, hotel, rental, auto, …) ---------- */
 
 const SERVICE_MAIN: (NavItem & { needs?: 'CAPACITY_SESSION' | 'NIGHTLY_STAY' })[] = [
   { href: '/dashboard', key: 'today', icon: CalendarDays, access: 'all' },
@@ -120,7 +123,8 @@ const SERVICE_SETTINGS: NavItem[] = [
   { href: '/dashboard/settings/business', key: 'business', icon: Store, access: 'manager' },
   { href: '/dashboard/settings/hours', key: 'openingHours', icon: Clock3, access: 'manager' },
   { href: '/dashboard/settings/widget', key: 'widget', icon: Code2, access: 'owner' },
-  { href: '/dashboard/settings/team', key: 'team', icon: Users, access: 'owner' },
+  { href: '/dashboard/settings/team', key: 'team', icon: Users, access: 'manager' },
+  { href: '/dashboard/settings/billing', key: 'billing', icon: Receipt, access: 'owner' },
   { href: '/dashboard/settings/audit', key: 'audit', icon: ScrollText, access: 'owner' },
   { href: '/dashboard/settings/payments', key: 'payments', icon: CreditCard, access: 'manager' },
   { href: '/dashboard/settings/integrations', key: 'integrations', icon: Plug, access: 'owner' },

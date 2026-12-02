@@ -4,6 +4,7 @@ import { AUTH_PROVIDER, OidcAuthProvider, SimulatedAuthProvider } from './auth-p
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthGuard, RolesGuard, TenantGuard } from './guards';
+import { BillingService } from '../billing/billing.service';
 
 /**
  * Staff authentication and tenancy. AUTH_MODE picks the provider (simulated | oidc).
@@ -17,7 +18,8 @@ import { AuthGuard, RolesGuard, TenantGuard } from './guards';
     AuthGuard,
     TenantGuard,
     RolesGuard,
+    BillingService,
   ],
-  exports: [AUTH_PROVIDER, AuthService, AuthGuard, TenantGuard, RolesGuard],
+  exports: [AUTH_PROVIDER, AuthService, AuthGuard, TenantGuard, RolesGuard, BillingService],
 })
 export class AuthModule {}

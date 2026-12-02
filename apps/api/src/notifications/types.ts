@@ -52,6 +52,8 @@ export interface NotificationContext {
   timezone: string;
   location: string | null;
   note: string | null;
+  /** Special occasion label ("Birthday"), when the customer chose one. */
+  occasion?: string | null;
   cancel_reason: string | null;
   manage_url: string;
   ics_url: string;

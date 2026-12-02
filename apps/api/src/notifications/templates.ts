@@ -56,12 +56,14 @@ function detailsRows(ctx: NotificationContext): [string, string | null | undefin
       ['Date', ctx.local_date_label],
       ['Time', `${ctx.local_time_label} (${ctx.timezone})`],
       ['Guests', String(ctx.party_size)],
+      ['Occasion', ctx.occasion],
       ['Name', ctx.guest_name],
       ['Reference', ctx.reference],
       ['Location', ctx.location],
     ];
   }
   const tail: [string, string | null | undefined][] = [
+    ['Occasion', ctx.occasion],
     ['Name', ctx.guest_name],
     ['Reference', ctx.reference],
     ['Total', ctx.total_formatted],

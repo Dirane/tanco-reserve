@@ -36,6 +36,7 @@ export interface AdminServiceBookingInput {
   source: BookingSource;
   guest: { name: string; email?: string; phone?: string };
   note?: string;
+  occasion?: string;
   customFields?: Record<string, string | number | boolean>;
 }
 
@@ -387,7 +388,7 @@ export class ServiceBookingService {
           const customFields = checkCustomFields(service.intakeFields, input.customFields, true);
           const guest = await upsertGuest(tx, r.id, input.guest);
           const held = await this.inventory.hold(tx, r, service, p, { source: input.source, holdMinutes: null, actor, guestId: guest.id, note: input.note });
-          await this.state.transition(tx, held, 'CONFIRMED', actor, { extra: { customFields, holdExpiresAt: null } });
+          await this.state.transition(tx, held, 'CONFIRMED', actor, { extra: { customFields, occasion: input.occasion ?? null, holdExpiresAt: null } });
           return held.id;
         }),
       async () => {

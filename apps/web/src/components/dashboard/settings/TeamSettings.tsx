@@ -9,12 +9,14 @@ import { Alert, Badge, Button, Card, CardBody, CardHeader, Dialog, ErrorState, I
 import { useAdminMutation, useAdminQuery } from '../hooks';
 import { useDT } from '../universal/i18n';
 import { roleChangeBlock } from '../universal/team';
+import { assignableRoles } from '@tanco/shared';
 
 export function TeamSettings() {
   const t = useTranslations('dashboard.settings.team');
   const tr = useTranslations('dashboard.roles');
   const toast = useToast();
-  const { session } = useAuth();
+  const { session, role: myRole } = useAuth();
+  const roles = assignableRoles(myRole);
   const q = useAdminQuery<{ items: Member[] }>(['members'], '/v1/admin/members');
   const [v, setV] = useState<{ name: string; email: string; role: Role }>({ name: '', email: '', role: 'HOST' });
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -67,6 +69,7 @@ export function TeamSettings() {
                   <span className="block truncate text-sm text-ink-muted">{m.email}</span>
                 </span>
                 <RoleCell
+                  actor={myRole}
                   member={m}
                   members={q.data.items}
                   selfId={session?.user.id}
@@ -80,7 +83,7 @@ export function TeamSettings() {
                     }
                   }}
                 />
-                {roleChangeBlock(m, q.data.items, session?.user.id) === null && (
+                {roleChangeBlock(myRole, m, q.data.items, session?.user.id) === null && (
                   <Button variant="ghost" size="sm" className="h-11 w-11 px-0 text-danger" aria-label={t('remove', { name: m.name })} onClick={() => setRemoving(m)}>
                     <Trash2 size={15} aria-hidden="true" />
                   </Button>
@@ -92,7 +95,7 @@ export function TeamSettings() {
       </Card>
 
       <Card className="self-start">
-        <CardHeader title={t('inviteTitle')} description={t('inviteBody')} />
+        <CardHeader title={t('inviteTitle')} description={myRole === 'OWNER' ? t('inviteBody') : tx('inviteBodyManager')} />
         <CardBody>
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             {formError && (
@@ -115,7 +118,7 @@ export function TeamSettings() {
             <Input label={t('name')} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} error={errors.name} />
             <Input label={t('email')} type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} error={errors.email} />
             <Select label={t('role')} value={v.role} onChange={(e) => setV({ ...v, role: e.target.value as Role })} hint={t(`roleHint.${v.role}`)}>
-              {(['HOST', 'MANAGER', 'OWNER'] as const).map((r) => (
+              {roles.map((r) => (
                 <option key={r} value={r}>
                   {tr(r)}
                 </option>
@@ -163,10 +166,10 @@ export function TeamSettings() {
   );
 }
 
-function RoleCell({ member: m, members, selfId, pending, onChange }: { member: Member; members: Member[]; selfId?: string; pending: boolean; onChange: (r: Role) => void }) {
+function RoleCell({ actor, member: m, members, selfId, pending, onChange }: { actor: Role | null; member: Member; members: Member[]; selfId?: string; pending: boolean; onChange: (r: Role) => void }) {
   const tr = useTranslations('dashboard.roles');
   const tx = useDT('dashboard.team');
-  const block = roleChangeBlock(m, members, selfId);
+  const block = roleChangeBlock(actor, m, members, selfId);
   if (block)
     return (
       <span className="flex flex-col items-end gap-0.5 text-right">
@@ -183,7 +186,7 @@ function RoleCell({ member: m, members, selfId, pending, onChange }: { member: M
         onChange={(e) => onChange(e.target.value as Role)}
         className="min-h-11 rounded-xl border border-line-strong bg-surface px-3 text-sm font-medium"
       >
-        {(['HOST', 'MANAGER', 'OWNER'] as const).map((r) => (
+        {assignableRoles(actor).map((r) => (
           <option key={r} value={r}>
             {tr(r)}
           </option>

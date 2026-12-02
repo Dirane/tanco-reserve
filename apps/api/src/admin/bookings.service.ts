@@ -70,6 +70,7 @@ export class AdminBookingsService {
         tableName: table?.name ?? null,
         areaName: table?.area.name ?? null,
         note: r.note,
+        occasion: r.occasion,
         guest: r.guest
           ? { id: r.guest.id, name: r.guest.name, email: r.guest.email, phone: r.guest.phone, visitCount: r.guest.visitCount, tags: r.guest.tags }
           : null,
@@ -333,6 +334,7 @@ export class AdminBookingsService {
             status: 'HELD',
             source: input.source,
             note: input.note ?? null,
+            occasion: input.occasion ?? null,
             manageToken: randomToken(),
           },
         });

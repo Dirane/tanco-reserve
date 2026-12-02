@@ -18,6 +18,10 @@ interface Session {
   tenantId: string | null;
   /** Tanco operator (platform console). */
   platformAdmin?: boolean;
+  /** Platform console privileges; empty for business staff. */
+  platformPermissions?: string[];
+  /** Temporary password in use: the user must set their own first. */
+  mustChangePassword?: boolean;
 }
 
 interface AuthContextValue {
@@ -29,6 +33,8 @@ interface AuthContextValue {
   verifyMfa: (challengeId: string, code: string) => Promise<Membership[]>;
   logout: () => Promise<void>;
   switchTenant: (tenantId: string) => void;
+  /** Replace the session with one the API returned (e.g. after a password change, which revokes older tokens). */
+  adoptSession: (res: LoginResponse) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -83,7 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!res.accessToken || !res.user) throw new Error('Unexpected login response');
       const memberships = res.memberships ?? [];
       queryClient.clear();
-      apply({ accessToken: res.accessToken, user: res.user, memberships, tenantId: memberships[0]?.tenantId ?? null, platformAdmin: !!res.platformAdmin });
+      apply(sessionFrom(res, memberships[0]?.tenantId ?? null));
       return memberships;
     },
     [apply, queryClient],
@@ -116,6 +122,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
   }, [apply, queryClient]);
 
+  const adoptSession = useCallback(
+    (res: LoginResponse) => {
+      // Keep the business the user was working in when they are still a member of it.
+      const keep = session?.tenantId && res.memberships?.some((m) => m.tenantId === session.tenantId) ? session.tenantId : null;
+      apply(sessionFrom(res, keep ?? res.memberships?.[0]?.tenantId ?? null));
+    },
+    [apply, session],
+  );
+
   const switchTenant = useCallback(
     (tenantId: string) => {
       if (!session) return;
@@ -131,11 +146,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<AuthContextValue>(
-    () => ({ ready, session, membership, role: membership?.role ?? null, login, verifyMfa, logout, switchTenant }),
-    [ready, session, membership, login, verifyMfa, logout, switchTenant],
+    () => ({ ready, session, membership, role: membership?.role ?? null, login, verifyMfa, logout, switchTenant, adoptSession }),
+    [ready, session, membership, login, verifyMfa, logout, switchTenant, adoptSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function sessionFrom(res: LoginResponse, tenantId: string | null): Session {
+  if (!res.accessToken || !res.user) throw new Error('Unexpected login response');
+  return {
+    accessToken: res.accessToken,
+    user: res.user,
+    memberships: res.memberships ?? [],
+    tenantId,
+    platformAdmin: !!res.platformAdmin,
+    platformPermissions: res.platformPermissions ?? [],
+    mustChangePassword: !!res.mustChangePassword,
+  };
 }
 
 export function useAuth() {

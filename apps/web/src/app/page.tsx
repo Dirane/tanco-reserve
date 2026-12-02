@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { INDUSTRIES } from '@tanco/shared';
+import { DEFAULT_PLANS, INDUSTRIES, PLAN_CURRENCY } from '@tanco/shared';
 import {
   ArrowRight,
   BedDouble,
@@ -22,6 +22,23 @@ import { SiteHeader } from '@/components/marketing/SiteHeader';
 import { SiteFooter } from '@/components/marketing/SiteFooter';
 import { DEMO_BUSINESSES } from '@/components/marketing/demo-data';
 import { INDUSTRY_ICONS } from '@/components/dashboard/universal/industries';
+import { PlanCard, type PlanInfo } from '@/components/billing/PlanCard';
+import { PlanComparison } from '@/components/billing/PlanComparison';
+import { API_URL } from '@/lib/api';
+
+/** The plans for every business type, from the API (prices set by Tanco staff), refreshed every 5 minutes. */
+async function loadPlans(): Promise<PlanInfo[]> {
+  try {
+    const r = await fetch(`${API_URL}/v1/billing/plans`, { next: { revalidate: 300 } });
+    if (r.ok) {
+      const body = (await r.json()) as { plans: PlanInfo[] };
+      if (body.plans.length) return body.plans;
+    }
+  } catch {
+    // API not reachable (e.g. a static build): show the default price list.
+  }
+  return DEFAULT_PLANS.map((p) => ({ id: `plan_${p.key}`, name: p.name, description: p.description, priceMinor: p.priceMinor, currency: PLAN_CURRENCY, trialDays: 14, features: p.features, includes: p.includes, highlighted: 'highlighted' in p && p.highlighted }));
+}
 
 function SectionHeading({ id, title, body, center }: { id: string; title: string; body?: string; center?: boolean }) {
   return (
@@ -102,6 +119,8 @@ function HeroPreview({ t }: { t: (k: 'previewService' | 'previewMeta' | 'preview
 
 export default async function LandingPage() {
   const t = await getTranslations('landing');
+  const tb = await getTranslations('billing');
+  const plans = await loadPlans();
   const ti = await getTranslations('dashboard.industries');
 
   const models = [
@@ -265,6 +284,42 @@ export default async function LandingPage() {
                 </Link>
               </li>
             </ul>
+          </div>
+        </section>
+
+        {/* Pricing: flat monthly plans, nothing on top */}
+        <section id="pricing" aria-labelledby="pricing-heading" className="scroll-mt-20 border-t border-line bg-surface">
+          <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
+            <p className="text-sm font-semibold uppercase tracking-wide text-brand">{tb('pricing.eyebrow')}</p>
+            <SectionHeading id="pricing-heading" title={tb('pricing.title')} body={tb('pricing.body')} />
+            <ul className="mt-12 grid gap-6 md:grid-cols-3">
+              {plans.map((p) => (
+                <li key={p.id}>
+                  <PlanCard
+                    plan={p}
+                    footer={
+                      <LinkButton href={`/signup?plan=${encodeURIComponent(p.id)}`} variant={p.highlighted ? 'primary' : 'secondary'} size="lg" block>
+                        {p.trialDays > 0 ? tb('startFree') : tb('choose', { plan: p.name })}
+                      </LinkButton>
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+            <div className="mt-16">
+              <PlanComparison plans={plans} />
+            </div>
+            <div className="mt-14 max-w-3xl">
+              <h3 className="font-display text-2xl font-semibold tracking-tight">{tb('pricing.faqTitle')}</h3>
+              <dl className="mt-4 divide-y divide-line border-y border-line">
+                {(['fees', 'change', 'cancel', 'types'] as const).map((k) => (
+                  <div key={k} className="py-4">
+                    <dt className="font-semibold text-ink">{tb(`pricing.faq.${k}Q`)}</dt>
+                    <dd className="mt-1 text-ink-muted">{tb(`pricing.faq.${k}A`)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </div>
         </section>
 

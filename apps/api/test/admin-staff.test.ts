@@ -101,7 +101,7 @@ describe('admin: reports, guests, members, audit, payments', () => {
 
     await http().post('/v1/admin/members').set(auth(owner)).send({ email: 'newhost@example.com', name: 'Again', role: 'HOST' }).expect(422);
     await http().post('/v1/admin/members').set(auth(owner)).send({ email: 'bad', name: 'X', role: 'HOST' }).expect(400);
-    await http().post('/v1/admin/members').set(auth(await login(fx.users.MANAGER.email))).send({ email: 'z@example.com', name: 'Z', role: 'HOST' }).expect(403);
+    await http().post('/v1/admin/members').set(auth(await login(fx.users.HOST.email))).send({ email: 'z@example.com', name: 'Z', role: 'HOST' }).expect(403);
 
     const list = await http().get('/v1/admin/members').set(auth(owner)).expect(200);
     expect(list.body.items.map((m: { role: string }) => m.role).sort()).toEqual(['HOST', 'HOST', 'MANAGER', 'OWNER']);

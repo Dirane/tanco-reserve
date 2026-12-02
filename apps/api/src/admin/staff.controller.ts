@@ -3,7 +3,7 @@ import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { DateTime } from 'luxon';
-import { guestPatchSchema, inviteMemberSchema, memberRoleSchema } from '@tanco/shared';
+import { assignableRoles, guestPatchSchema, inviteMemberSchema, memberRoleSchema } from '@tanco/shared';
 import { PrismaService, type Tx } from '../db/prisma.service';
 import { AuditService } from '../core/audit.service';
 import { Errors } from '../common/errors';
@@ -197,7 +197,7 @@ export class StaffController {
   /* ---------- Members ---------- */
 
   @Get('members')
-  @Roles('OWNER')
+  @Roles('OWNER', 'MANAGER')
   members(@CurrentTenant() t: TenantContext) {
     return this.prisma.tenantTx(t.tenantId, async (tx) => {
       const rows = await tx.membership.findMany({ where: { tenantId: t.tenantId }, include: { user: true }, orderBy: { createdAt: 'asc' } });
@@ -206,9 +206,11 @@ export class StaffController {
   }
 
   @Post('members')
-  @Roles('OWNER')
+  @Roles('OWNER', 'MANAGER')
   async invite(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Body() body: unknown) {
     const input = parse(inviteMemberSchema, body);
+    // Managers add managers and hosts; only an owner adds an owner (no privilege escalation).
+    if (!assignableRoles(t.role).includes(input.role)) throw Errors.forbidden('Only an owner can add an owner');
     const tempPassword = randomToken(12);
     const result = await this.prisma.tenantTx(t.tenantId, async (tx) => {
       let user = await tx.user.findUnique({ where: { email: input.email } });
@@ -253,13 +255,15 @@ export class StaffController {
   }
 
   @Patch('members/:id')
-  @Roles('OWNER')
+  @Roles('OWNER', 'MANAGER')
   changeRole(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string, @Body() body: unknown) {
     const { role } = parse(memberRoleSchema, body);
     return this.prisma.tenantTx(t.tenantId, async (tx) => {
       const m = await tx.membership.findFirst({ where: { id, tenantId: t.tenantId }, include: { user: true } });
       if (!m) throw Errors.notFound('Member');
-      if (m.userId === u.id) throw Errors.policy('You cannot change your own role; ask another owner');
+      if (m.userId === u.id) throw Errors.policy('You cannot change your own role; ask an owner');
+      if (m.role === 'OWNER' && t.role !== 'OWNER') throw Errors.forbidden('Only an owner can change an owner');
+      if (!assignableRoles(t.role).includes(role)) throw Errors.forbidden('Only an owner can make someone an owner');
       const view = (r: typeof role) => ({ id: m.id, userId: m.userId, name: m.user.name, email: m.user.email, role: r });
       if (m.role === role) return view(role);
       if (m.role === 'OWNER' && (await this.ownerCount(tx, t.tenantId)) <= 1) throw Errors.policy('A business must keep at least one owner');
@@ -271,13 +275,14 @@ export class StaffController {
 
   @Delete('members/:id')
   @HttpCode(204)
-  @Roles('OWNER')
+  @Roles('OWNER', 'MANAGER')
   removeMember(@CurrentTenant() t: TenantContext, @CurrentUser() u: AuthUser, @Param('id') id: string) {
     return this.prisma.tenantTx(t.tenantId, async (tx) => {
       const m = await tx.membership.findFirst({ where: { id, tenantId: t.tenantId }, include: { user: true } });
       if (!m) throw Errors.notFound('Member');
+      if (m.userId === u.id) throw Errors.policy('You cannot remove yourself; ask an owner');
+      if (m.role === 'OWNER' && t.role !== 'OWNER') throw Errors.forbidden('Only an owner can remove an owner');
       if (m.role === 'OWNER' && (await this.ownerCount(tx, t.tenantId)) <= 1) throw Errors.policy('A business must keep at least one owner');
-      if (m.userId === u.id) throw Errors.policy('You cannot remove yourself; ask another owner');
       await tx.membership.delete({ where: { id } });
       await this.audit.record(tx, t.tenantId, actorOf(u), 'member.removed', 'Membership', id, { userId: m.userId, email: m.user.email, role: m.role }, undefined);
     });

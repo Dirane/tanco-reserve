@@ -20,7 +20,7 @@ describe('platform control plane', () => {
 
   async function operator(opts: { mfa?: boolean } = {}) {
     const email = `ops-${Math.random().toString(36).slice(2, 7)}@tanco.test`;
-    await ownerDb.user.create({ data: { email, name: 'Ops', passwordHash: await bcrypt.hash('password123', 4), isPlatformAdmin: true, mfaEnabled: opts.mfa ?? true } });
+    await ownerDb.user.create({ data: { email, name: 'Ops', passwordHash: await bcrypt.hash('password123', 4), isPlatformAdmin: true, platformPermissions: ['tenants.view', 'tenants.suspend', 'staff.manage', 'activity.view'], mfaEnabled: opts.mfa ?? true } });
     const r = await http().post('/v1/auth/login').send({ email, password: 'password123' }).expect(200);
     if (!r.body.challengeId) return r.body.accessToken as string;
     const msg = await ownerDb.simMessage.findFirstOrThrow({ where: { to: email }, orderBy: { createdAt: 'desc' } });

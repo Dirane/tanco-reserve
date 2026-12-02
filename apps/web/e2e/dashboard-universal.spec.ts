@@ -9,7 +9,7 @@ import { latestInbox, staffLogin, uniqueEmail } from './helpers';
 
 const MANAGERS = {
   salon: 'manager@salon.demo.tanco',
-  dental: 'manager@dental.demo.tanco',
+  clinic: 'manager@clinic.demo.tanco',
   fitness: 'manager@fitness.demo.tanco',
   hotel: 'manager@hotel.demo.tanco',
   bikes: 'manager@bikes.demo.tanco',
@@ -147,7 +147,7 @@ test('bulk-create a weekly class schedule', async ({ page, request }) => {
 });
 
 test('approve a pending request from Today', async ({ page, request }) => {
-  await staffLogin(page, request, MANAGERS.dental);
+  await staffLogin(page, request, MANAGERS.clinic);
   const approve = page.getByRole('button', { name: /^Approve – / }).first();
   await expect(approve).toBeVisible();
   const label = (await approve.getAttribute('aria-label')) ?? '';

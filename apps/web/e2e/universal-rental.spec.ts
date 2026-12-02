@@ -8,8 +8,8 @@ test('RESOURCE_WINDOW: duration + quantity steppers → start time with "N left"
   const { date } = await findSlotDate(request, 'city-bike-rentals', service.id, { quantity: qty, duration_minutes: service.duration_minutes * (longer ? 2 : 1) });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/city-bike-rentals/s/${service.id}`);
-  if (longer) await page.getByRole('button', { name: 'Increase How long?' }).click();
-  if (qty > 1) await page.getByRole('button', { name: 'Increase How many?' }).click();
+  if (longer) await page.getByRole('button', { name: 'Increase Duration' }).click();
+  if (qty > 1) await page.getByRole('button', { name: 'Increase Quantity' }).click();
   await page.getByLabel('Another date').fill(date);
   const slot = page.getByRole('group', { name: 'Times' }).getByRole('button').filter({ hasText: /left/ }).first();
   await slot.click();

@@ -132,25 +132,25 @@ const salon: IndustryTemplate = {
   ],
 };
 
-const DENTISTS = ['Dr. Anika Patel', 'Dr. Daniel Kim'];
-const OPERATORIES = ['Operatory 1', 'Operatory 2'];
+const DOCTORS = ['Dr. Anika Patel', 'Dr. Daniel Kim'];
+const EXAM_ROOMS = ['Exam room 1', 'Exam room 2'];
 const medical: IndustryTemplate = {
   industry: 'medical',
   version: INDUSTRY_TEMPLATE_VERSION,
-  label: 'Medical / dental / wellness',
+  label: 'Medical',
   description: 'Appointments with a provider and a treatment room. Minimal intake (no clinical data), new-patient exams are approved by staff.',
   businessHours: [{ weekdays: WEEKDAYS, startTime: '08:00', endTime: '17:00' }],
   resources: [
-    staff('Dr. Anika Patel', 'General dentist'),
-    staff('Dr. Daniel Kim', 'General dentist', [{ weekdays: [1, 2, 3, 4], startTime: '09:00', endTime: '17:00' }]),
-    staff('Hygienist Maria Lopez', 'Dental hygienist'),
-    ...OPERATORIES.map((name, i) => ({ resource: { type: 'ROOM' as const, name, sortOrder: i } })),
+    staff('Dr. Anika Patel', 'General practitioner'),
+    staff('Dr. Daniel Kim', 'Family physician', [{ weekdays: [1, 2, 3, 4], startTime: '09:00', endTime: '17:00' }]),
+    staff('Nurse Maria Lopez', 'Practice nurse'),
+    ...EXAM_ROOMS.map((name, i) => ({ resource: { type: 'ROOM' as const, name, sortOrder: i } })),
   ],
   services: [
     {
       service: {
         model: 'TIME_SLOT',
-        name: 'Check-up & clean',
+        name: 'General check-up',
         category: 'Preventive',
         durationMinutes: 45,
         bufferAfterMinutes: 10,
@@ -160,14 +160,14 @@ const medical: IndustryTemplate = {
         intakeFields: [{ key: 'new_patient', label: 'Are you a new patient?', type: 'select', options: ['No', 'Yes'], required: true }],
         sortOrder: 0,
       },
-      links: [...linksTo(['Hygienist Maria Lopez', ...DENTISTS], 'provider'), ...linksTo(OPERATORIES, 'room')],
+      links: [...linksTo(['Nurse Maria Lopez', ...DOCTORS], 'provider'), ...linksTo(EXAM_ROOMS, 'room')],
     },
     {
       service: {
         model: 'TIME_SLOT',
         name: 'New patient exam',
         category: 'Consultation',
-        description: 'Comprehensive first visit with X-rays. Our team confirms your request within one business day.',
+        description: 'Comprehensive first visit. Our team confirms your request within one business day.',
         durationMinutes: 60,
         bufferAfterMinutes: 10,
         priceMinor: 15000,
@@ -177,11 +177,11 @@ const medical: IndustryTemplate = {
         cancelCutoffMinutes: 1440,
         sortOrder: 1,
       },
-      links: [...linksTo(DENTISTS, 'provider'), ...linksTo(OPERATORIES, 'room')],
+      links: [...linksTo(DOCTORS, 'provider'), ...linksTo(EXAM_ROOMS, 'room')],
     },
     {
       service: { model: 'TIME_SLOT', name: 'Emergency visit', category: 'Urgent', durationMinutes: 30, bufferAfterMinutes: 15, priceMinor: 9000, paymentMode: 'PAY_ON_ARRIVAL', minNoticeMinutes: 30, cancelCutoffMinutes: 60, sortOrder: 2 },
-      links: [...linksTo(DENTISTS, 'provider'), ...linksTo(OPERATORIES, 'room')],
+      links: [...linksTo(DOCTORS, 'provider'), ...linksTo(EXAM_ROOMS, 'room')],
     },
   ],
 };
@@ -780,5 +780,7 @@ export const signupSchema = z.object({
   ownerName: z.string().trim().min(1).max(120),
   email: z.email().max(254),
   password: newPasswordSchema,
+  /** Plan picked on the pricing page: starts at once (free trial when the plan has one). Ignored if not offered. */
+  planId: z.string().min(1).max(64).optional(),
 }).superRefine((v, ctx) => refineNewPassword(v.password, ctx, ['password'], [v.email, v.ownerName, v.businessName]));
 export type SignupInput = z.infer<typeof signupSchema>;

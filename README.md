@@ -7,7 +7,7 @@ One engine covers every booking model:
 | Model | Example businesses | What the customer picks |
 |---|---|---|
 | `TABLE_PARTY` | restaurants, cafés | date, time, party size |
-| `TIME_SLOT` | salons, dental, consultants, car services | service, optional staff member, time |
+| `TIME_SLOT` | salons, medical, consultants, car services | service, optional staff member, time |
 | `CAPACITY_SESSION` | fitness classes, tutoring, tours | a scheduled session and seats |
 | `RESOURCE_WINDOW` | bike / equipment / venue rental | date, start, duration, quantity |
 | `NIGHTLY_STAY` | hotels, short stays | check-in and check-out dates, rooms |
@@ -133,13 +133,15 @@ drop the old column in a later release). `migrate deploy` runs as a one-off job 
 
 ## Demo logins (after `pnpm db:seed`)
 
-Password for every login: `demo1234`. `owner@demo.tanco` owns every business. MFA codes appear in the Dev Inbox.
+Password for every login: `demo1234`. `owner@demo.tanco` owns every business except Sushi Kaze (`sushi.owner@demo.tanco`). MFA codes appear in the Dev Inbox.
+
+Tanco staff privileges (assigned per person in the console's **Staff** tab): `tenants.view` (see businesses), `tenants.suspend` (suspend/reactivate), `staff.manage` (add staff, change privileges), `activity.view` (platform activity log). Levels are shortcuts: Support, Operations, Admin, or a custom mix.
 
 | Business | Booking page | Model | Manager login |
 |---|---|---|---|
 | Bella Trattoria | http://localhost:3000/bella-trattoria | TABLE_PARTY | `manager@demo.tanco` (also `host@demo.tanco`) |
 | Luxe Hair Studio | http://localhost:3000/luxe-hair-studio | TIME_SLOT, deposit on colour | `manager@salon.demo.tanco` |
-| Bright Smile Dental | http://localhost:3000/bright-smile-dental | TIME_SLOT provider + room, approval | `manager@dental.demo.tanco` |
+| Bright Smile Clinic | http://localhost:3000/bright-smile-clinic | TIME_SLOT provider + room, approval | `manager@clinic.demo.tanco` |
 | Peak Fitness | http://localhost:3000/peak-fitness | CAPACITY_SESSION classes | `manager@fitness.demo.tanco` |
 | Harbor View Inn | http://localhost:3000/harbor-view-inn | NIGHTLY_STAY, 20 % deposit | `manager@hotel.demo.tanco` |
 | City Bike Rentals | http://localhost:3000/city-bike-rentals | RESOURCE_WINDOW hourly | `manager@bikes.demo.tanco` |
@@ -148,7 +150,7 @@ Password for every login: `demo1234`. `owner@demo.tanco` owns every business. MF
 | | |
 |---|---|
 | Staff dashboard | http://localhost:3000/login · new business: http://localhost:3000/signup |
-| Tanco platform console | http://localhost:3000/platform · `admin@tanco.demo` (MFA required) |
+| Tanco platform console | http://localhost:3000/platform (MFA required) · `admin@tanco.demo` (Admin: businesses, staff, activity, billing) · `support@tanco.demo` (Support: view businesses) |
 | Dev Inbox (simulated email / SMS / webhooks) | http://localhost:3000/dev/inbox |
 | Widget demo | http://localhost:3000/widget/demo.html |
 | API reference | http://localhost:3001/docs (`/openapi.json`, `/health`, `/ready`) |
@@ -191,6 +193,21 @@ Set the mode and keys in `apps/api/.env`, then restart the API and worker.
 | Staff sign-in (OIDC, e.g. Auth0) | `AUTH_MODE=oidc` | `OIDC_ISSUER`, `OIDC_AUDIENCE` |
 | Breached-password check | `PASSWORD_BREACH_CHECK=pwned` | none (free Pwned Passwords range API; only a 5-character hash prefix leaves the server, fails open) |
 | Maps on booking pages | (web) | `NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY` in `apps/web/.env.local`, restricted to the Maps Embed API and your domains |
+
+### Subscriptions
+
+Businesses pay one flat monthly price for their plan, with no booking fees, per-guest fees or other charges
+(`packages/shared/src/billing.ts`, `apps/api/src/billing`):
+- Default plans for every business type: Basic $25, Core $50, Pro $100 (seeded once, then managed in the platform
+  console → Billing by staff with the `billing.manage` privilege). A business type can get plans of its own, which
+  then replace the defaults for that type.
+- Owners choose, switch or cancel in the dashboard → Plan & billing; picking a plan on the website pricing section
+  (`/#pricing`) starts it at signup. A first plan starts with its free trial; a switch applies at once and the new
+  price starts with the next bill; cancelling stops renewal at the end of the paid month. Price changes by Tanco
+  apply to new choices; current subscribers keep their price.
+- Promotion codes: percent or amount off, for N bills or every bill, with optional dates, plan list and use limit
+  (demo code `WELCOME20`). Each code once per business.
+- The worker bills renewals hourly (`renew-subscriptions`). Payments are recorded through the simulated provider.
 
 ### Password policy
 

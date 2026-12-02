@@ -23,7 +23,7 @@ test('submit is muted until details, required questions and terms are complete',
   await expect(submit).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByText('To continue, add your name, add an email or phone number, answer the required questions, and accept the booking terms.')).toBeVisible();
 
-  await page.getByLabel('Full name').fill('Constraint Tester');
+  await page.getByLabel('Name', { exact: true }).fill('Constraint Tester');
   await page.getByLabel('Email', { exact: true }).fill(uniqueEmail('constraints'));
   const plate = service.intake_fields.find((f) => f.required)!;
   await page.getByLabel(new RegExp(`^${plate.label}`)).fill('AB12 CDE');

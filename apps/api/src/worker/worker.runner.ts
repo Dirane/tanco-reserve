@@ -10,6 +10,7 @@ import { MaintenanceService } from './maintenance.service';
 import { OutboxRelayService } from './outbox-relay.service';
 import { PgBossService } from './pg-boss.service';
 import { WebhookDeliveryService, type WebhookDeliverJob } from './webhook-delivery.service';
+import { BillingService } from '../billing/billing.service';
 
 /** Relay poll interval (OUTBOX_RELAY_INTERVAL_MS, default 2000) and pg-boss poll (WORKER_POLL_SECONDS, default 2). */
 const relayIntervalMs = () => Number(process.env.OUTBOX_RELAY_INTERVAL_MS || 2000);
@@ -34,6 +35,7 @@ export class WorkerRunner implements OnApplicationShutdown {
     @Inject(HoldExpiryService) private readonly holds: HoldExpiryService,
     @Inject(MaintenanceService) private readonly maintenance: MaintenanceService,
     @Inject(WebhookDeliveryService) private readonly webhooks: WebhookDeliveryService,
+    @Inject(BillingService) private readonly billing: BillingService,
   ) {}
 
   async start() {
@@ -55,6 +57,10 @@ export class WorkerRunner implements OnApplicationShutdown {
     await work(QUEUES.CLEANUP_IDEMPOTENCY, async () => {
       const n = await this.maintenance.cleanupIdempotencyKeys();
       if (n) this.log.log(`deleted ${n} idempotency key(s)`);
+    });
+    await work(QUEUES.RENEW_SUBSCRIPTIONS, async () => {
+      const r = await this.billing.renewDue();
+      if (r.renewed || r.canceled) this.log.log(`subscriptions: ${r.renewed} billed, ${r.canceled} ended`);
     });
     await work<WebhookDeliverJob>(QUEUES.WEBHOOK_DELIVER, async (j) => {
       await this.webhooks.deliver(j.deliveryId);

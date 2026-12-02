@@ -12,6 +12,7 @@ import { usePublicBooking } from './hooks';
 import { SummaryList } from './SummaryList';
 import { ServiceConfirmation } from './universal/ServiceConfirmation';
 import { postToParent } from './universal/lib/embed';
+import { OccasionBadge } from './OccasionBadge';
 
 export function BookingSummaryCard({ booking }: { booking: PublicBooking }) {
   const t = useTranslations('booking.confirmed');
@@ -34,6 +35,7 @@ export function BookingSummaryCard({ booking }: { booking: PublicBooking }) {
           ...(booking.tenant.address ? [{ icon: MapPin, label: t('address'), value: booking.tenant.address, wide: true }] : []),
         ]}
       />
+      {booking.occasion && <OccasionBadge occasion={booking.occasion} className="mt-4 px-3 py-1 text-sm" />}
       {booking.note && (
         <p className="mt-4 rounded-xl bg-surface-muted px-4 py-3 text-sm text-ink-muted">
           <span className="font-medium text-ink">{t('note')}: </span>

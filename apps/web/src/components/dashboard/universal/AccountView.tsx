@@ -7,6 +7,7 @@ import { checkPassword, passwordChangeSchema } from '@tanco/shared';
 import { useTranslations } from 'next-intl';
 import { apiFetch, isApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import type { LoginResponse } from '@/lib/types';
 import { Alert, Button, Card, CardBody, CardHeader, Input, PasswordInput, PasswordStrength, useToast } from '@/components/ui';
 import { PageHeader } from '../PageHeader';
 import { mustChangePassword, useMe } from './hooks';
@@ -20,7 +21,7 @@ export function AccountView() {
   const router = useRouter();
   const toast = useToast();
   const qc = useQueryClient();
-  const { session } = useAuth();
+  const { session, adoptSession } = useAuth();
   const me = useMe();
   const forced = mustChangePassword(me.data) || sp.get('required') === '1';
   const [v, setV] = useState({ currentPassword: '', newPassword: '', confirm: '' });
@@ -41,7 +42,8 @@ export function AccountView() {
     setBusy(true);
     setFormError(null);
     try {
-      await apiFetch('/v1/auth/password', { method: 'POST', body: { currentPassword: v.currentPassword, newPassword: v.newPassword } });
+      // The change revokes every older token, including this one: switch to the fresh session it returns.
+      adoptSession(await apiFetch<LoginResponse>('/v1/auth/password', { method: 'POST', body: { currentPassword: v.currentPassword, newPassword: v.newPassword } }));
       await qc.invalidateQueries({ queryKey: ['me'] });
       setV({ currentPassword: '', newPassword: '', confirm: '' });
       toast.show(t('changed'));

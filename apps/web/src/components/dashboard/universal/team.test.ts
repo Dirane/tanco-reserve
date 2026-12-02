@@ -8,10 +8,19 @@ describe('team role rules', () => {
     { userId: 'u2', role: 'MANAGER' as const },
   ];
   it('blocks own role and the last owner', () => {
-    expect(roleChangeBlock(members[0]!, members, 'u1')).toBe('self');
-    expect(roleChangeBlock(members[0]!, members, 'u9')).toBe('lastOwner');
-    expect(roleChangeBlock(members[1]!, members, 'u1')).toBeNull();
-    expect(roleChangeBlock(members[0]!, [...members, { userId: 'u3', role: 'OWNER' }], 'u3')).toBeNull();
+    expect(roleChangeBlock('OWNER', members[0]!, members, 'u1')).toBe('self');
+    expect(roleChangeBlock('OWNER', members[0]!, members, 'u9')).toBe('lastOwner');
+    expect(roleChangeBlock('OWNER', members[1]!, members, 'u1')).toBeNull();
+    expect(roleChangeBlock('OWNER', members[0]!, [...members, { userId: 'u3', role: 'OWNER' }], 'u3')).toBeNull();
+  });
+
+  it('managers manage managers and hosts only; hosts manage nobody', () => {
+    const team = [...members, { userId: 'u3', role: 'HOST' as const }, { userId: 'u4', role: 'MANAGER' as const }];
+    expect(roleChangeBlock('MANAGER', team[0]!, team, 'u2')).toBe('ownerOnly');
+    expect(roleChangeBlock('MANAGER', team[1]!, team, 'u2')).toBe('self');
+    expect(roleChangeBlock('MANAGER', team[2]!, team, 'u2')).toBeNull();
+    expect(roleChangeBlock('MANAGER', team[3]!, team, 'u2')).toBeNull();
+    expect(roleChangeBlock('HOST', team[3]!, team, 'u3')).toBe('noAccess');
   });
 });
 

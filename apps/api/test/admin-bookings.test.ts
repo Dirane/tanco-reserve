@@ -70,6 +70,15 @@ describe('admin: staff bookings', () => {
     await http().get('/v1/admin/bookings?status=NOPE').set(auth(host)).expect(400);
   });
 
+  it('staff can record a special occasion; it shows in the booking list', async () => {
+    const date = localDate(2);
+    const r = await book({ start: localInstant(date, '19:00'), partySize: 2, source: 'PHONE', guest: { name: 'Bo', phone: '+13125550101' }, occasion: 'anniversary' }).expect(201);
+    expect(r.body.occasion).toBe('anniversary');
+    const list = await http().get('/v1/admin/bookings').query({ date }).set(auth(host)).expect(200);
+    expect(JSON.stringify(list.body)).toContain('"occasion":"anniversary"');
+    await book({ start: localInstant(date, '20:00'), partySize: 2, guest: { name: 'Cy', phone: '+13125550102' }, occasion: 'party' }).expect(400);
+  });
+
   it('validates the body; non-walk-in needs a start; unknown table 404', async () => {
     await book({ partySize: 2, guest: { name: 'X' } }).expect(400);
     await book({ start: 'tomorrow', partySize: 2, guest: { name: 'X' } }).expect(400);

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DateTime } from 'luxon';
+import { occasionLabel } from '@tanco/shared';
 import { env } from '../config/env';
 import { PrismaService } from '../db/prisma.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../integrations/ports';
@@ -67,6 +68,7 @@ export class NotificationContextService {
       timezone: zone,
       location: r.tenant.address,
       note: r.note,
+      occasion: occasionLabel(r.occasion),
       cancel_reason: r.cancelReason,
       manage_url: manageUrl(r.manageToken),
       ics_url: `${env().API_PUBLIC_URL}/v1/public/bookings/${r.manageToken}/ics`,

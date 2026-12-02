@@ -15,7 +15,7 @@ test('join the waitlist from a fully booked day, see the status page and leave',
   await expect(form.getByRole('heading', { name: 'Join the waitlist' })).toBeFocused();
   await form.getByRole('button', { name: 'Join the waitlist' }).click();
   await expect(form.getByText('Please enter your name.')).toBeVisible();
-  await form.getByLabel('Full name').fill('Waitlist Tester');
+  await form.getByLabel('Name', { exact: true }).fill('Waitlist Tester');
   await form.getByLabel('Email', { exact: true }).fill(uniqueEmail('waitlist'));
   await form.getByRole('button', { name: 'Join the waitlist' }).click();
   await expect(page.getByText("You're on the waitlist")).toBeVisible();

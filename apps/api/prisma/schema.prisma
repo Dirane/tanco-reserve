@@ -120,31 +120,31 @@ enum NotificationStatus {
 }
 
 model Tenant {
-  id              String            @id @default(cuid())
-  slug            String            @unique
+  id              String          @id @default(cuid())
+  slug            String          @unique
   name            String
   description     String?
   address         String?
   phone           String?
   email           String?
-  timeZone        String            @default("America/Chicago")
-  status          TenantStatus  @default(DRAFT)
+  timeZone        String          @default("America/Chicago")
+  status          TenantStatus    @default(DRAFT)
   /// Set by the platform control plane; cleared on reactivation (status goes back to suspendedFrom).
-  suspendedAt     DateTime?         @db.Timestamptz(3)
+  suspendedAt     DateTime?       @db.Timestamptz(3)
   suspendedReason String?
   suspendedFrom   TenantStatus?
   templateVersion String?
-  industry        String            @default("restaurant")
-  publicKey       String            @unique
-  allowedOrigins  String[]          @default([])
-  accentColor     String            @default("#0F766E")
+  industry        String          @default("restaurant")
+  publicKey       String          @unique
+  allowedOrigins  String[]        @default([])
+  accentColor     String          @default("#0F766E")
   logoUrl         String?
   /// Public links for the booking page header (https only). instagram is a handle without "@".
   menuUrl         String?
   websiteUrl      String?
   instagram       String?
-  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime          @updatedAt @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
   memberships     Membership[]
   areas           Area[]
   tables          DiningTable[]
@@ -155,34 +155,37 @@ model Tenant {
   reservations    Reservation[]
   services        Service[]
   resources       Resource[]
+  subscription    Subscription?
 }
 
 model User {
-  id                 String       @id @default(cuid())
-  email              String       @unique @db.Citext
-  name               String
-  passwordHash       String?
-  externalId         String?      @unique // subject from the OIDC provider (Auth0) when live
-  mfaEnabled         Boolean      @default(false)
+  id                  String       @id @default(cuid())
+  email               String       @unique @db.Citext
+  name                String
+  passwordHash        String?
+  externalId          String?      @unique // subject from the OIDC provider (Auth0) when live
+  mfaEnabled          Boolean      @default(false)
   /// Tanco staff with access to the platform control plane (/v1/platform). Requires mfaEnabled.
-  isPlatformAdmin    Boolean      @default(false)
-  mustChangePassword Boolean      @default(false)
-  failedLogins       Int          @default(0)
-  lockedUntil        DateTime?    @db.Timestamptz(3)
+  isPlatformAdmin     Boolean      @default(false)
+  /// Platform console privileges (see PLATFORM_PERMISSIONS in @tanco/shared). Only meaningful when isPlatformAdmin.
+  platformPermissions String[]     @default([])
+  mustChangePassword  Boolean      @default(false)
+  failedLogins        Int          @default(0)
+  lockedUntil         DateTime?    @db.Timestamptz(3)
   /// Tokens issued before this instant are rejected (a password change revokes old sessions).
-  tokensValidAfter   DateTime?    @db.Timestamptz(3)
-  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
-  memberships        Membership[]
+  tokensValidAfter    DateTime?    @db.Timestamptz(3)
+  createdAt           DateTime     @default(now()) @db.Timestamptz(3)
+  memberships         Membership[]
 }
 
 model Membership {
-  id           String     @id @default(cuid())
-  tenantId String
-  userId       String
-  role         Role
-  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  role      Role
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, userId])
 }
@@ -199,74 +202,74 @@ model MfaChallenge {
 
 model Area {
   id             String        @id @default(cuid())
-  tenantId   String
+  tenantId       String
   name           String
   onlineBookable Boolean       @default(true)
   sortOrder      Int           @default(0)
-  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tables         DiningTable[]
 
   @@unique([tenantId, name])
 }
 
 model DiningTable {
-  id             String     @id @default(cuid())
-  tenantId   String
+  id             String  @id @default(cuid())
+  tenantId       String
   areaId         String
   name           String
   minSeats       Int
   maxSeats       Int
-  onlineBookable Boolean    @default(true)
-  active         Boolean    @default(true)
-  tenant     Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  area           Area       @relation(fields: [areaId], references: [id], onDelete: Cascade)
+  onlineBookable Boolean @default(true)
+  active         Boolean @default(true)
+  tenant         Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  area           Area    @relation(fields: [areaId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, name])
 }
 
 model ServicePeriod {
-  id           String     @id @default(cuid())
-  tenantId String
-  name         String
-  weekday      Int // ISO weekday 1 = Monday ... 7 = Sunday
-  startTime    String // HH:mm first seating, local time
-  endTime      String // HH:mm last seating, local time
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id        String @id @default(cuid())
+  tenantId  String
+  name      String
+  weekday   Int // ISO weekday 1 = Monday ... 7 = Sunday
+  startTime String // HH:mm first seating, local time
+  endTime   String // HH:mm last seating, local time
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, weekday])
 }
 
 model Closure {
-  id           String     @id @default(cuid())
+  id       String  @id @default(cuid())
   tenantId String
-  date         String // YYYY-MM-DD local date
-  reason       String?
-  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  date     String // YYYY-MM-DD local date
+  reason   String?
+  tenant   Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, date])
 }
 
 model BookingRules {
-  id                   String     @id @default(cuid())
-  tenantId         String     @unique
-  slotMinutes          Int        @default(15)
-  maxDaysAhead         Int        @default(60)
-  minNoticeMinutes     Int        @default(120)
-  minParty             Int        @default(1)
-  maxParty             Int        @default(6)
-  cancelCutoffMinutes  Int        @default(120)
+  id                   String   @id @default(cuid())
+  tenantId             String   @unique
+  slotMinutes          Int      @default(15)
+  maxDaysAhead         Int      @default(60)
+  minNoticeMinutes     Int      @default(120)
+  minParty             Int      @default(1)
+  maxParty             Int      @default(6)
+  cancelCutoffMinutes  Int      @default(120)
   depositFromPartySize Int?
-  depositPerGuestMinor Int        @default(0)
-  currency             String     @default("USD")
+  depositPerGuestMinor Int      @default(0)
+  currency             String   @default("USD")
   turnTimes            Json
-  revision             Int        @default(1)
-  updatedAt            DateTime   @updatedAt @db.Timestamptz(3)
-  tenant           Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  revision             Int      @default(1)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(3)
+  tenant               Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 model Guest {
   id               String        @id @default(cuid())
-  tenantId     String
+  tenantId         String
   name             String
   email            String?       @db.Citext
   phone            String?
@@ -279,7 +282,7 @@ model Guest {
   emailInvalid     Boolean       @default(false)
   createdAt        DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime      @updatedAt @db.Timestamptz(3)
-  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant           Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   reservations     Reservation[]
 
   @@unique([tenantId, email])
@@ -288,7 +291,7 @@ model Guest {
 
 model Reservation {
   id                  String               @id @default(cuid())
-  tenantId        String
+  tenantId            String
   guestId             String?
   tableId             String?
   areaId              String?
@@ -298,6 +301,8 @@ model Reservation {
   status              ReservationStatus
   source              BookingSource        @default(WIDGET)
   note                String?
+  /// Special occasion chosen by the customer (birthday, anniversary, …); see OCCASIONS in @tanco/shared.
+  occasion            String?
   holdToken           String?              @unique
   manageToken         String               @unique
   holdExpiresAt       DateTime?            @db.Timestamptz(3)
@@ -323,7 +328,7 @@ model Reservation {
   version             Int                  @default(1)
   createdAt           DateTime             @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime             @updatedAt @db.Timestamptz(3)
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   guest               Guest?               @relation(fields: [guestId], references: [id])
   allocations         TableAllocation[]
   resourceAllocations ResourceAllocation[]
@@ -339,7 +344,7 @@ model Reservation {
 
 model TableAllocation {
   id            String                   @id @default(cuid())
-  tenantId  String
+  tenantId      String
   reservationId String
   tableId       String
   period        Unsupported("tstzrange")
@@ -351,34 +356,34 @@ model TableAllocation {
 }
 
 model OutboxEvent {
-  id           String    @id @default(cuid())
-  tenantId String
-  type         String
-  payload      Json
-  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
-  processedAt  DateTime? @db.Timestamptz(3)
+  id          String    @id @default(cuid())
+  tenantId    String
+  type        String
+  payload     Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
 
   @@index([processedAt, createdAt])
 }
 
 model AuditLog {
-  id           String   @id @default(cuid())
-  tenantId String
-  actorId      String? // user id, or null for diner/system
-  actorType    String   @default("USER") // USER | GUEST | SYSTEM
-  action       String
-  entity       String
-  entityId     String?
-  before       Json?
-  after        Json?
-  at           DateTime @default(now()) @db.Timestamptz(3)
+  id        String   @id @default(cuid())
+  tenantId  String
+  actorId   String? // user id, or null for diner/system
+  actorType String   @default("USER") // USER | GUEST | SYSTEM
+  action    String
+  entity    String
+  entityId  String?
+  before    Json?
+  after     Json?
+  at        DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([tenantId, at])
 }
 
 model Notification {
   id                String             @id @default(cuid())
-  tenantId      String
+  tenantId          String
   reservationId     String
   type              String
   channel           String             @default("email")
@@ -396,7 +401,7 @@ model Notification {
 model IdempotencyKey {
   id           String   @id @default(cuid())
   key          String
-  tenantId String
+  tenantId     String
   scope        String
   requestHash  String
   statusCode   Int
@@ -408,7 +413,7 @@ model IdempotencyKey {
 
 model Payment {
   id               String        @id @default(cuid())
-  tenantId     String
+  tenantId         String
   reservationId    String
   provider         String // simulated | stripe
   sessionId        String        @unique
@@ -424,7 +429,7 @@ model Payment {
 
 model CalendarConnection {
   id             String    @id @default(cuid())
-  tenantId   String    @unique
+  tenantId       String    @unique
   provider       String // ics | google
   calendarId     String?
   secretRef      String? // pointer to encrypted token (Secrets Manager in production)
@@ -436,7 +441,7 @@ model CalendarConnection {
 
 model CalendarEventLink {
   id              String @id @default(cuid())
-  tenantId    String
+  tenantId        String
   reservationId   String @unique
   externalEventId String
   provider        String
@@ -444,32 +449,32 @@ model CalendarEventLink {
 
 /// Simulated email/SMS captured for the Dev Inbox (no real message is sent).
 model SimMessage {
-  id           String   @id @default(cuid())
-  tenantId String?
-  channel      String // email | sms
-  to           String
-  subject      String?
-  body         String
-  html         String?
-  status       String   @default("DELIVERED")
-  meta         Json?
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  id        String   @id @default(cuid())
+  tenantId  String?
+  channel   String // email | sms
+  to        String
+  subject   String?
+  body      String
+  html      String?
+  status    String   @default("DELIVERED")
+  meta      Json?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([createdAt])
 }
 
 /// Simulated payment provider sessions (the "Stripe test mode" stand-in).
 model SimCheckoutSession {
-  id           String   @id
-  tenantId String
-  amountMinor  Int
-  currency     String
-  description  String
-  successUrl   String
-  cancelUrl    String
-  status       String   @default("OPEN") // OPEN | PAID | DECLINED | EXPIRED
-  metadata     Json
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  id          String   @id
+  tenantId    String
+  amountMinor Int
+  currency    String
+  description String
+  successUrl  String
+  cancelUrl   String
+  status      String   @default("OPEN") // OPEN | PAID | DECLINED | EXPIRED
+  metadata    Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
 }
 
 /**
@@ -478,7 +483,7 @@ model SimCheckoutSession {
 
 model Service {
   id                  String            @id @default(cuid())
-  tenantId        String
+  tenantId            String
   name                String
   description         String?
   category            String?
@@ -512,7 +517,7 @@ model Service {
   revision            Int               @default(1)
   createdAt           DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt           DateTime          @updatedAt @db.Timestamptz(3)
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant              Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   links               ServiceResource[]
   sessions            Session[]
   rates               RateOverride[]
@@ -523,61 +528,61 @@ model Service {
 }
 
 model Resource {
-  id           String               @id @default(cuid())
-  tenantId String
-  type         ResourceType
-  name         String
-  description  String?
-  userId       String?
-  capacity     Int                  @default(1)
-  attributes   Json                 @default("{}")
-  color        String?
-  active       Boolean              @default(true)
-  sortOrder    Int                  @default(0)
-  createdAt    DateTime             @default(now()) @db.Timestamptz(3)
-  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  links        ServiceResource[]
-  hours        ResourceHours[]
-  allocations  ResourceAllocation[]
+  id          String               @id @default(cuid())
+  tenantId    String
+  type        ResourceType
+  name        String
+  description String?
+  userId      String?
+  capacity    Int                  @default(1)
+  attributes  Json                 @default("{}")
+  color       String?
+  active      Boolean              @default(true)
+  sortOrder   Int                  @default(0)
+  createdAt   DateTime             @default(now()) @db.Timestamptz(3)
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  links       ServiceResource[]
+  hours       ResourceHours[]
+  allocations ResourceAllocation[]
 
   @@unique([tenantId, name])
 }
 
 model ServiceResource {
-  id           String   @id @default(cuid())
-  tenantId String
-  serviceId    String
-  resourceId   String
-  role         String   @default("primary")
-  service      Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  resource     Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid())
+  tenantId   String
+  serviceId  String
+  resourceId String
+  role       String   @default("primary")
+  service    Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
 
   @@unique([serviceId, resourceId, role])
   @@index([tenantId])
 }
 
 model ResourceHours {
-  id           String   @id @default(cuid())
-  tenantId String
-  resourceId   String
-  weekday      Int // ISO weekday 1 = Monday
-  startTime    String // HH:mm local
-  endTime      String // HH:mm local
-  resource     Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  id         String   @id @default(cuid())
+  tenantId   String
+  resourceId String
+  weekday    Int // ISO weekday 1 = Monday
+  startTime  String // HH:mm local
+  endTime    String // HH:mm local
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
 
   @@index([resourceId, weekday])
 }
 
 /// Staff leave, maintenance, emergency closure. resourceId null = the whole business.
 model Blackout {
-  id           String   @id @default(cuid())
-  tenantId String
-  resourceId   String?
-  startAt      DateTime @db.Timestamptz(3)
-  endAt        DateTime @db.Timestamptz(3)
-  reason       String?
-  createdById  String?
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  id          String   @id @default(cuid())
+  tenantId    String
+  resourceId  String?
+  startAt     DateTime @db.Timestamptz(3)
+  endAt       DateTime @db.Timestamptz(3)
+  reason      String?
+  createdById String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([tenantId, startAt])
 }
@@ -585,7 +590,7 @@ model Blackout {
 /// A scheduled occurrence of a CAPACITY_SESSION service (class, tour, group lesson).
 model Session {
   id           String               @id @default(cuid())
-  tenantId String
+  tenantId     String
   serviceId    String
   resourceId   String?
   startAt      DateTime             @db.Timestamptz(3)
@@ -606,7 +611,7 @@ model Session {
 /// Exclusive occupation of a resource. Guarded by the no_resource_double_booking exclusion constraint.
 model ResourceAllocation {
   id            String                   @id @default(cuid())
-  tenantId  String
+  tenantId      String
   reservationId String?
   sessionId     String?
   resourceId    String
@@ -623,19 +628,19 @@ model ResourceAllocation {
 
 /// Nightly price for one date (NIGHTLY_STAY), overrides Service.priceMinor.
 model RateOverride {
-  id           String  @id @default(cuid())
-  tenantId String
-  serviceId    String
-  date         String // YYYY-MM-DD
-  priceMinor   Int
-  service      Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  id         String  @id @default(cuid())
+  tenantId   String
+  serviceId  String
+  date       String // YYYY-MM-DD
+  priceMinor Int
+  service    Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@unique([serviceId, date])
 }
 
 model WaitlistEntry {
   id                 String         @id @default(cuid())
-  tenantId       String
+  tenantId           String
   serviceId          String?
   sessionId          String?
   date               String // YYYY-MM-DD local
@@ -657,23 +662,23 @@ model WaitlistEntry {
 }
 
 model WebhookEndpoint {
-  id           String            @id @default(cuid())
-  tenantId String
-  url          String
-  description  String?
-  events       String[]          @default(["*"])
-  secretEnc    String
-  active       Boolean           @default(true)
-  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
-  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
-  deliveries   WebhookDelivery[]
+  id          String            @id @default(cuid())
+  tenantId    String
+  url         String
+  description String?
+  events      String[]          @default(["*"])
+  secretEnc   String
+  active      Boolean           @default(true)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(3)
+  deliveries  WebhookDelivery[]
 
   @@index([tenantId])
 }
 
 model WebhookDelivery {
   id             String                @id @default(cuid())
-  tenantId   String
+  tenantId       String
   endpointId     String
   eventId        String
   eventType      String
@@ -689,4 +694,123 @@ model WebhookDelivery {
 
   @@unique([endpointId, eventId])
   @@index([status, nextAttemptAt])
+}
+
+/// Who did what in the platform console (staff changes, suspensions). Not tenant data: no tenantId, no RLS,
+/// read and written only through the system role.
+model PlatformAuditLog {
+  id       String   @id @default(cuid())
+  actorId  String
+  action   String
+  entity   String
+  entityId String
+  before   Json?
+  after    Json?
+  at       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([at])
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  CANCELED
+}
+
+enum PromotionKind {
+  PERCENT
+  AMOUNT
+}
+
+/// A monthly plan businesses subscribe to. Flat price: no booking or per-guest fees. Managed by Tanco staff.
+/// industry null = offered to every business type that has no plans of its own.
+model SubscriptionPlan {
+  id            String         @id @default(cuid())
+  name          String
+  description   String         @default("")
+  industry      String?
+  priceMinor    Int
+  currency      String         @default("USD")
+  trialDays     Int            @default(0)
+  features      String[]       @default([])
+  /// Comparison-table features included (PLAN_FEATURE_GROUPS keys in @tanco/shared).
+  includes      String[]       @default([])
+  highlighted   Boolean        @default(false)
+  active        Boolean        @default(true)
+  sortOrder     Int            @default(0)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+  subscriptions Subscription[]
+
+  @@index([industry, active])
+}
+
+/// A promotion code for subscriptions (percent or fixed amount off the monthly price, for N months or forever).
+model Promotion {
+  id              String         @id @default(cuid())
+  code            String         @unique
+  description     String         @default("")
+  kind            PromotionKind
+  value           Int
+  durationMonths  Int?
+  planIds         String[]       @default([])
+  startsAt        DateTime?      @db.Timestamptz(3)
+  endsAt          DateTime?      @db.Timestamptz(3)
+  maxRedemptions  Int?
+  redemptionCount Int            @default(0)
+  active          Boolean        @default(true)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+  subscriptions   Subscription[]
+}
+
+/// One per business. priceMinor is locked when the plan is chosen (price changes apply to new choices).
+model Subscription {
+  id                 String                @id @default(cuid())
+  tenantId           String                @unique
+  planId             String
+  status             SubscriptionStatus
+  priceMinor         Int
+  currency           String                @default("USD")
+  promotionId        String?
+  /// Bills left with the promotion's discount; null = every bill (while promotionId is set).
+  discountBillsLeft  Int?
+  /// Promotions this business has already used (each code once per business).
+  usedPromotionIds   String[]              @default([])
+  /// Set on the first subscription: the free trial is only for first-time subscribers.
+  trialUsed          Boolean               @default(false)
+  currentPeriodStart DateTime              @db.Timestamptz(3)
+  currentPeriodEnd   DateTime              @db.Timestamptz(3)
+  cancelAtPeriodEnd  Boolean               @default(false)
+  canceledAt         DateTime?             @db.Timestamptz(3)
+  createdAt          DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime              @updatedAt @db.Timestamptz(3)
+  tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  plan               SubscriptionPlan      @relation(fields: [planId], references: [id])
+  promotion          Promotion?            @relation(fields: [promotionId], references: [id])
+  invoices           SubscriptionInvoice[]
+
+  @@index([status, currentPeriodEnd])
+}
+
+/// A monthly bill. totalMinor = amountMinor - discountMinor; nothing else is ever added.
+model SubscriptionInvoice {
+  id             String       @id @default(cuid())
+  tenantId       String
+  subscriptionId String
+  planName       String
+  periodStart    DateTime     @db.Timestamptz(3)
+  periodEnd      DateTime     @db.Timestamptz(3)
+  amountMinor    Int
+  discountMinor  Int          @default(0)
+  totalMinor     Int
+  currency       String       @default("USD")
+  promotionCode  String?
+  status         String       @default("PAID")
+  paidAt         DateTime?    @db.Timestamptz(3)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, periodStart])
+  @@index([tenantId, createdAt])
 }

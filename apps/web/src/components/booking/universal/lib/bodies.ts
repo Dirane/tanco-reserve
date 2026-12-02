@@ -18,6 +18,7 @@ export function bookingBody(holdToken: string, d: ServiceGuestDetails, consentVe
       sms_consent: d.sms,
     },
     ...(d.note.trim() ? { note: d.note.trim() } : {}),
+    ...(d.occasion ? { occasion: d.occasion } : {}),
     ...(Object.keys(d.customFields).length ? { custom_fields: d.customFields } : {}),
     policy_accepted: true,
     consent_version: consentVersion,

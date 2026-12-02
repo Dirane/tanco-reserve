@@ -45,7 +45,7 @@ export class AuthController {
   @UseGuards(AuthGuard)
   async me(@CurrentUser() user: AuthUser) {
     const mustChangePassword = await this.auth.mustChangePassword(user.id);
-    return { user: { ...user, mustChangePassword }, mustChangePassword, platformAdmin: await this.auth.isPlatformAdmin(user.id), memberships: await this.auth.membershipDetails(user.id) };
+    return { user: { ...user, mustChangePassword }, mustChangePassword, platformAdmin: await this.auth.isPlatformAdmin(user.id), platformPermissions: await this.auth.platformPermissions(user.id), memberships: await this.auth.membershipDetails(user.id) };
   }
 
   @Post('password')

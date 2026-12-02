@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { newPasswordSchema, refineNewPassword } from '../password';
+import { OCCASIONS } from '../occasions';
 import {
   BOOKING_SOURCES,
   EVENT_TYPES,
@@ -315,6 +316,7 @@ export const adminServiceBookingSchema = z
     source: z.enum(BOOKING_SOURCES).default('PHONE'),
     guest: z.object({ name: z.string().trim().min(1).max(120), email: z.email().optional(), phone: z.string().max(30).optional() }),
     note: z.string().max(500).optional(),
+    occasion: z.enum(OCCASIONS).optional(),
     customFields: customFieldValuesSchema,
   })
   .refine((h) => h.start || h.sessionId || (h.checkIn && h.checkOut), { message: 'Provide start, sessionId, or checkIn and checkOut', path: ['start'] });

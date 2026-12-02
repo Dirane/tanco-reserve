@@ -1,4 +1,6 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable, SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { normalizePlatformPermissions, type PlatformPermission } from '@tanco/shared';
 import type { Prisma, TenantStatus } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../db/prisma.service';
@@ -15,17 +17,32 @@ import type { AuthedRequest } from '../auth/types';
  * write in the affected business's own audit log (actorType PLATFORM), so the owner can see what Tanco did.
  */
 
-/** After AuthGuard: the caller must be a platform admin with MFA enrolled (so their session passed a code). */
+export const PLATFORM_PERMISSION_KEY = 'platform:permission';
+/** Route needs this platform privilege (checked by PlatformAdminGuard on top of staff + MFA). */
+export const RequirePlatform = (permission: PlatformPermission) => SetMetadata(PLATFORM_PERMISSION_KEY, permission);
+
+/**
+ * After AuthGuard: the caller must be Tanco staff with MFA enrolled (so their session passed a code) and, when the
+ * route names one, hold that privilege. Privileges are read from the database on every request, so a change by
+ * another admin applies at once.
+ */
 @Injectable()
 export class PlatformAdminGuard implements CanActivate {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(ctx: ExecutionContext) {
-    const req = ctx.switchToHttp().getRequest<AuthedRequest>();
+    const req = ctx.switchToHttp().getRequest<AuthedRequest & { platformPermissions?: PlatformPermission[] }>();
     if (!req.user) throw Errors.unauthenticated();
-    const u = await this.prisma.system.user.findUnique({ where: { id: req.user.id }, select: { isPlatformAdmin: true, mfaEnabled: true } });
+    const u = await this.prisma.system.user.findUnique({ where: { id: req.user.id }, select: { isPlatformAdmin: true, mfaEnabled: true, platformPermissions: true } });
     if (!u?.isPlatformAdmin) throw Errors.forbidden('Platform access only');
     if (!u.mfaEnabled) throw Errors.forbidden('Platform access requires two-step verification on your account');
+    const perms = normalizePlatformPermissions(u.platformPermissions);
+    req.platformPermissions = perms;
+    const needed = this.reflector.getAllAndOverride<PlatformPermission | undefined>(PLATFORM_PERMISSION_KEY, [ctx.getHandler(), ctx.getClass()]);
+    if (needed && !perms.includes(needed)) throw Errors.forbidden('Your platform access does not include this');
     return true;
   }
 }
@@ -145,6 +162,7 @@ export class ControlPlaneService {
       await tx.auditLog.create({
         data: { tenantId: id, actorId, actorType: 'PLATFORM', action: 'platform.suspend', entity: 'Tenant', entityId: id, before: { status: r.status }, after: { status: 'SUSPENDED', reason } },
       });
+      await tx.platformAuditLog.create({ data: { actorId, action: 'tenant.suspended', entity: 'Tenant', entityId: id, before: { status: r.status, name: r.name }, after: { status: 'SUSPENDED', reason, name: r.name } } });
       return updated;
     });
     invalidateEmbedOrigins();
@@ -162,6 +180,7 @@ export class ControlPlaneService {
       await tx.auditLog.create({
         data: { tenantId: id, actorId, actorType: 'PLATFORM', action: 'platform.reactivate', entity: 'Tenant', entityId: id, before: { status: 'SUSPENDED', reason: r.suspendedReason }, after: { status: to } },
       });
+      await tx.platformAuditLog.create({ data: { actorId, action: 'tenant.reactivated', entity: 'Tenant', entityId: id, before: { status: 'SUSPENDED', name: r.name }, after: { status: to, name: r.name } } });
       return updated;
     });
     invalidateEmbedOrigins();

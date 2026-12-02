@@ -145,6 +145,7 @@ function Flow({ catalog }: { catalog: Catalog }) {
             sms_consent: d.sms,
           },
           ...(d.note.trim() ? { note: d.note.trim() } : {}),
+          ...(d.occasion ? { occasion: d.occasion } : {}),
           policy_accepted: true,
           consent_version: catalog.policy.consent_version,
         },

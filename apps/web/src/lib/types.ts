@@ -1,4 +1,4 @@
-import type { BookingSource, ReservationStatus, TenantStatus, Role } from '@tanco/shared';
+import type { BookingSource, Occasion, ReservationStatus, TenantStatus, Role } from '@tanco/shared';
 
 export type { BookingSource, ReservationStatus, TenantStatus, Role };
 
@@ -97,6 +97,7 @@ export interface PublicBooking {
   party_size: number;
   guest_name: string;
   note: string | null;
+  occasion?: Occasion | string | null;
   can_cancel: boolean;
   can_reschedule: boolean;
   cancel_cutoff_at: string | null;
@@ -159,6 +160,10 @@ export interface LoginResponse {
   challengeId?: string;
   /** Tanco operator: may open the platform console. */
   platformAdmin?: boolean;
+  /** Platform console privileges (tenants.view, tenants.suspend, staff.manage, activity.view). */
+  platformPermissions?: string[];
+  /** Signed in with a temporary password: must choose a new one before anything else. */
+  mustChangePassword?: boolean;
 }
 
 export interface Tenant {
@@ -243,6 +248,7 @@ export interface AdminBooking {
   tableName: string | null;
   areaName: string | null;
   note: string | null;
+  occasion?: Occasion | string | null;
   guest: { id: string; name: string; email: string | null; phone: string | null; visitCount: number; tags: string[] };
   deposit: { amountMinor: number; currency: string; status: string } | null;
   version: number;

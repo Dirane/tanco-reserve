@@ -13,6 +13,7 @@ import { useDateParam } from '../useDateParam';
 import { useDT } from './i18n';
 import { quantityOf, serviceLine } from './ServiceBookingDetails';
 import { INACTIVE_STATUSES, StatusBadge } from './status';
+import { OccasionBadge } from '@/components/booking/OccasionBadge';
 
 const FILTERS = ['ALL', 'UPCOMING', 'PENDING_APPROVAL', 'CHECKED_IN', 'COMPLETED', 'CANCELLED', 'NO_SHOW'] as const;
 type Filter = (typeof FILTERS)[number];
@@ -191,6 +192,7 @@ export function AgendaRow({ booking: b, zone, onOpen }: { booking: UniversalBook
           <span className={cn('flex items-center gap-2 truncate font-semibold', faded && 'text-ink-muted')}>
             {b.guest.name}
             {b.note && <StickyNote size={14} aria-label={t('hasNote')} className="shrink-0 text-warning" />}
+            <OccasionBadge occasion={b.occasion} compact />
           </span>
           <span className="block truncate text-sm text-ink-muted">
             {serviceLine(b) || '—'}

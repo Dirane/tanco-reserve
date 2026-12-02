@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { staffLogin } from './helpers';
+import { staffLogin, uniqueEmail } from './helpers';
 
 test('manager logs in and sees the Today list', async ({ page, request }) => {
   await staffLogin(page, request, 'manager@demo.tanco');
@@ -38,4 +38,32 @@ test('number fields: clearing and retyping gives the typed value (no "03")', asy
   await expect(party).toHaveValue('3');
   await party.blur();
   await expect(party).toHaveValue('3');
+});
+
+test('manager manages the team: adds a host, but cannot add or change owners', async ({ page, request }) => {
+  await staffLogin(page, request, 'manager@demo.tanco');
+  const nav = page.getByRole('navigation', { name: 'Dashboard' }).first();
+  await nav.getByRole('link', { name: 'Team' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/settings\/team$/);
+
+  // Owners are shown, but a manager can't change or remove them.
+  const ownerRow = page.getByRole('listitem').filter({ hasText: 'owner@demo.tanco' });
+  await expect(ownerRow.getByText('Only an owner can change an owner.')).toBeVisible();
+  await expect(ownerRow.getByRole('button', { name: /Remove/ })).toHaveCount(0);
+
+  // The role list offers Host and Manager only.
+  const role = page.getByLabel('Role', { exact: true });
+  await expect(role.locator('option')).toHaveText(['Host', 'Manager']);
+  const email = uniqueEmail('new.host');
+  await page.getByLabel('Name', { exact: true }).fill('New Host');
+  await page.getByLabel('Email', { exact: true }).fill(email);
+  await page.getByRole('button', { name: 'Send invite' }).click();
+  await expect(page.getByText(`Invite sent to ${email}`)).toBeVisible();
+  const row = page.getByRole('listitem').filter({ hasText: email });
+  await expect(row).toBeVisible();
+
+  // Clean up: the manager removes the person they added.
+  await row.getByRole('button', { name: 'Remove New Host' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(page.getByText('Member removed')).toBeVisible();
 });

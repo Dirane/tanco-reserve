@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { BOOKING_SOURCES, RESERVATION_STATUSES, ROLES } from './constants';
 import { RESTAURANT_STYLES } from './templates/restaurant.v1';
+import { OCCASIONS } from './occasions';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:mm');
@@ -41,6 +42,8 @@ export const confirmBookingSchema = z.object({
   hold_token: z.string().min(16).max(128),
   guest: guestSchema,
   note: z.string().max(500).optional(),
+  /** Special occasion (birthday, anniversary, …), optional. */
+  occasion: z.enum(OCCASIONS).optional(),
   policy_accepted: z.literal(true),
   consent_version: z.string().min(1).max(40),
   /** Service intake answers, validated against the service's intake_fields by the API. */
@@ -145,6 +148,7 @@ export const adminBookingSchema = z.object({
     phone: z.string().max(30).optional(),
   }),
   note: z.string().max(500).optional(),
+  occasion: z.enum(OCCASIONS).optional(),
 });
 
 export const adminPatchBookingSchema = z.object({

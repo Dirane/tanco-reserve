@@ -93,7 +93,7 @@ describe('industry templates v1', () => {
     const svc = (k: keyof typeof INDUSTRY_TEMPLATES, name: string) => INDUSTRY_TEMPLATES[k].services.find((s) => s.service.name === name)!.service;
     expect(svc('salon', 'Colour & highlights')).toMatchObject({ paymentMode: 'DEPOSIT', depositMinor: 3000 });
     expect(svc('medical', 'New patient exam').requiresApproval).toBe(true);
-    expect(svc('medical', 'Check-up & clean').intakeFields?.map((f) => f.key)).toEqual(['new_patient']);
+    expect(svc('medical', 'General check-up').intakeFields?.map((f) => f.key)).toEqual(['new_patient']);
     expect(svc('auto', 'Express exterior wash').intakeFields?.find((f) => f.key === 'vehicle_plate')?.required).toBe(true);
     expect(svc('hotel', 'Deluxe King')).toMatchObject({ model: 'NIGHTLY_STAY', priceUnit: 'PER_NIGHT', paymentMode: 'DEPOSIT', depositPercent: 20 });
     expect(svc('rental', 'City bike rental')).toMatchObject({ model: 'RESOURCE_WINDOW', priceUnit: 'PER_UNIT_TIME', durationMinutes: 60, maxDurationMinutes: 480 });

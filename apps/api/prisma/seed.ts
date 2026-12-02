@@ -4,16 +4,18 @@
  *  - Sushi Kaze (DRAFT tenant)
  *  - Six LIVE service businesses built from the industry templates (packages/shared/src/templates/industries.ts),
  *    one per booking model, each with a few bookings so dashboards are not empty.
- * Logins (password demo1234): owner@demo.tanco (MFA on; OWNER of every demo business), manager@demo.tanco,
+ * Logins (password demo1234): owner@demo.tanco (MFA on; OWNER of every demo business except Sushi Kaze), manager@demo.tanco,
  * host@demo.tanco (Bella), sushi.*@demo.tanco (Sushi Kaze), manager@<short>.demo.tanco per service business (MFA off),
- * admin@tanco.demo (Tanco platform admin: platform console only, MFA on).
+ * Tanco staff (platform console only, MFA on): admin@tanco.demo (all privileges), support@tanco.demo (view businesses).
+ * Billing: the Basic/Core/Pro plans ($25/$50/$100, kept if already edited), promotion code WELCOME20, and demo subscriptions
+ * (Bella: Core, paying; Luxe: Basic, free trial; Bright Smile: Pro with WELCOME20; Peak Fitness: Core, cancelling; others: no plan).
  * Run: pnpm db:seed
  */
 import { Prisma, PrismaClient, type BookingSource, type ReservationStatus, type Service } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'node:crypto';
 import { DateTime } from 'luxon';
-import { generateTables, industryTemplate, quoteFor, restaurantTemplateV1, turnMinutesFor, type Industry } from '@tanco/shared';
+import { addMonth, DEFAULT_PLANS, discountFor, generateTables, industryTemplate, quoteFor, restaurantTemplateV1, turnMinutesFor, type Industry, PLATFORM_ACCESS_LEVELS } from '@tanco/shared';
 import { AllocationService } from '../src/core/allocation.service';
 import { applyIndustryTemplate } from '../src/platform/template-setup';
 
@@ -73,18 +75,18 @@ const SERVICE_TENANTS: ServiceTenantDef[] = [
     ],
   },
   {
-    slug: 'bright-smile-dental',
-    name: 'Bright Smile Dental',
+    slug: 'bright-smile-clinic',
+    name: 'Bright Smile Clinic',
     industry: 'medical',
-    short: 'dental',
+    short: 'clinic',
     zone: 'America/Chicago',
     accent: '#0369A1',
-    description: 'Family and cosmetic dentistry. New patients welcome.',
+    description: 'Family medicine and check-ups. New patients welcome.',
     address: '600 N Michigan Ave, Chicago, IL 60611',
     phone: '+1 312 555 0123',
     bookings: [
-      { service: 'Check-up & clean', day: 1, time: '09:00', guest: ['Liam Garcia', 'liam@example.com'], customFields: { new_patient: 'No' } },
-      { service: 'Check-up & clean', day: 1, time: '09:00', guest: ['Sophia Lee', 'sophia@example.com'], customFields: { new_patient: 'No' } },
+      { service: 'General check-up', day: 1, time: '09:00', guest: ['Liam Garcia', 'liam@example.com'], customFields: { new_patient: 'No' } },
+      { service: 'General check-up', day: 1, time: '09:00', guest: ['Sophia Lee', 'sophia@example.com'], customFields: { new_patient: 'No' } },
       { service: 'New patient exam', day: 2, time: '10:00', status: 'PENDING_APPROVAL', guest: ['Lucas Davis', 'lucas@example.com'] },
       { service: 'Emergency visit', day: 1, time: '14:00', source: 'PHONE', guest: ['Isabella Wilson', 'isabella@example.com'] },
     ],
@@ -157,7 +159,8 @@ const SERVICE_TENANTS: ServiceTenantDef[] = [
   },
 ];
 
-const ALL_SLUGS = ['bella-trattoria', 'sushi-kaze', ...SERVICE_TENANTS.map((t) => t.slug)];
+// bright-smile-dental: the clinic's old slug, removed on reseed.
+const ALL_SLUGS = ['bella-trattoria', 'sushi-kaze', 'bright-smile-dental', ...SERVICE_TENANTS.map((t) => t.slug)];
 
 async function asTenant<T>(rid: string, fn: (tx: Tx) => Promise<T>) {
   return db.$transaction(
@@ -261,11 +264,11 @@ async function seedTenants(hash: string) {
       const day = DateTime.now().setZone(ZONE).plus({ days: 1 }).toISODate()!;
       const sample = [
         { name: 'Maria Rossi', email: 'maria@example.com', party: 2, time: '18:30', status: 'CONFIRMED' as const },
-        { name: 'James Chen', email: 'james@example.com', party: 4, time: '19:00', status: 'CONFIRMED' as const },
+        { name: 'James Chen', email: 'james@example.com', party: 4, time: '19:00', status: 'CONFIRMED' as const, occasion: 'birthday' },
         { name: 'Aisha Bello', email: 'aisha@example.com', party: 3, time: '19:30', status: 'CONFIRMED' as const },
         { name: 'Tom Walker', email: 'tom@example.com', party: 6, time: '20:00', status: 'CONFIRMED' as const },
         { name: 'Sofia Garcia', email: 'sofia@example.com', party: 2, time: '20:15', status: 'CANCELLED' as const },
-      ];
+      ] as { name: string; email: string; party: number; time: string; status: 'CONFIRMED' | 'CANCELLED'; occasion?: string }[];
       const used = new Set<string>();
       for (const s of sample) {
         const guest = await tx.guest.create({ data: { tenantId: r.id, name: s.name, email: s.email, visitCount: Math.floor(Math.random() * 5) } });
@@ -276,7 +279,7 @@ async function seedTenants(hash: string) {
           data: {
             tenantId: r.id, guestId: guest.id, tableId: table.id, areaId: table.areaId, partySize: s.party,
             startAt: start.toJSDate(), endAt: end.toJSDate(), status: s.status, source: 'WIDGET',
-            manageToken: token(), consentVersion: '2026-11-v1',
+            manageToken: token(), consentVersion: '2026-11-v1', occasion: s.occasion ?? null,
             cancelledAt: s.status === 'CANCELLED' ? new Date() : null,
           },
         });
@@ -447,16 +450,88 @@ function pick(svc: Service & { links: { role: string; resourceId: string; resour
   return out;
 }
 
+const DAY_MS = 86_400_000;
+
+/** Default plans (created once; prices edited in the platform console are kept), a demo code and demo subscriptions. */
+async function seedBilling() {
+  for (const [i, p] of DEFAULT_PLANS.entries()) {
+    await db.subscriptionPlan.upsert({
+      where: { id: `plan_${p.key}` },
+      update: {},
+      create: { id: `plan_${p.key}`, name: p.name, description: p.description, priceMinor: p.priceMinor, trialDays: 14, features: [...p.features], includes: [...p.includes], highlighted: 'highlighted' in p && p.highlighted, sortOrder: i },
+    });
+  }
+  const welcome = await db.promotion.upsert({
+    where: { code: 'WELCOME20' },
+    update: {},
+    create: { code: 'WELCOME20', description: '20% off your first 3 months', kind: 'PERCENT', value: 20, durationMonths: 3, redemptionCount: 1 },
+  });
+  const now = new Date();
+  const demo: { slug: string; plan: string; status: 'ACTIVE' | 'TRIALING'; bills: number; promo?: boolean; canceling?: boolean }[] = [
+    { slug: 'bella-trattoria', plan: 'plan_core', status: 'ACTIVE', bills: 3 },
+    { slug: 'luxe-hair-studio', plan: 'plan_basic', status: 'TRIALING', bills: 0 },
+    { slug: 'bright-smile-clinic', plan: 'plan_pro', status: 'ACTIVE', bills: 1, promo: true },
+    { slug: 'peak-fitness', plan: 'plan_core', status: 'ACTIVE', bills: 2, canceling: true },
+  ];
+  for (const d of demo) {
+    const tenant = await db.tenant.findUnique({ where: { slug: d.slug } });
+    const plan = await db.subscriptionPlan.findUniqueOrThrow({ where: { id: d.plan } });
+    if (!tenant) continue;
+    await asTenant(tenant.id, async (tx) => {
+      // Current period started 10 days ago (trial: 5 days ago, 14-day trial).
+      const start = new Date(now.getTime() - (d.status === 'TRIALING' ? 5 : 10) * DAY_MS);
+      const end = d.status === 'TRIALING' ? new Date(start.getTime() + 14 * DAY_MS) : addMonth(start);
+      const discountLeft = d.promo ? (welcome.durationMonths ?? 0) - d.bills : null;
+      const sub = await tx.subscription.create({
+        data: {
+          tenantId: tenant.id,
+          planId: plan.id,
+          status: d.status,
+          priceMinor: plan.priceMinor,
+          promotionId: d.promo ? welcome.id : null,
+          discountBillsLeft: discountLeft,
+          usedPromotionIds: d.promo ? [welcome.id] : [],
+          trialUsed: true,
+          currentPeriodStart: start,
+          currentPeriodEnd: end,
+          cancelAtPeriodEnd: !!d.canceling,
+        },
+      });
+      for (let i = d.bills - 1; i >= 0; i--) {
+        const periodStart = addMonth(start, -i);
+        const discountMinor = d.promo ? discountFor(plan.priceMinor, welcome) : 0;
+        await tx.subscriptionInvoice.create({
+          data: {
+            tenantId: tenant.id,
+            subscriptionId: sub.id,
+            planName: plan.name,
+            periodStart,
+            periodEnd: addMonth(periodStart),
+            amountMinor: plan.priceMinor,
+            discountMinor,
+            totalMinor: plan.priceMinor - discountMinor,
+            promotionCode: d.promo ? welcome.code : null,
+            paidAt: periodStart,
+          },
+        });
+      }
+    });
+  }
+}
+
 async function main() {
   await wipe();
   const hash = await bcrypt.hash('demo1234', 10);
   await seedTenants(hash);
   const owner = await db.user.findUniqueOrThrow({ where: { email: 'owner@demo.tanco' } });
-  // Tanco operator for the platform console (/platform): no business membership, MFA required.
+  // Tanco staff for the platform console (/platform): no business membership, MFA required.
   const admin = await upsertUser('admin@tanco.demo', 'Tanco Platform Admin', hash, true);
-  await db.user.update({ where: { id: admin.id }, data: { isPlatformAdmin: true } });
+  await db.user.update({ where: { id: admin.id }, data: { isPlatformAdmin: true, platformPermissions: [...PLATFORM_ACCESS_LEVELS.admin] } });
+  const support = await upsertUser('support@tanco.demo', 'Tanco Support', hash, true);
+  await db.user.update({ where: { id: support.id }, data: { isPlatformAdmin: true, platformPermissions: [...PLATFORM_ACCESS_LEVELS.support] } });
   const results = [];
   for (const def of SERVICE_TENANTS) results.push(await seedServiceTenant(def, owner, hash));
+  await seedBilling();
 
   const rows = [
     { business: 'Bella Trattoria', slug: 'bella-trattoria', industry: 'restaurant', model: 'TABLE_PARTY', status: 'LIVE', manager: 'manager@demo.tanco', services: '-', resources: '14 tables', bookings: 5 },
@@ -475,8 +550,9 @@ async function main() {
   ];
   console.table(rows);
   console.log('Booking pages: http://localhost:3000/<slug>   Dashboard: http://localhost:3000/login');
-  console.log('Password for every demo login: demo1234. owner@demo.tanco (MFA code in the Dev Inbox) owns every demo business.');
-  console.log('Platform console: admin@tanco.demo (Tanco operator, MFA code in the Dev Inbox) → http://localhost:3000/platform');
+  console.log('Password for every demo login: demo1234. owner@demo.tanco (MFA code in the Dev Inbox) owns every demo business except Sushi Kaze (sushi.owner@demo.tanco).');
+  console.log('Platform console → http://localhost:3000/platform (MFA code in the Dev Inbox): admin@tanco.demo (Admin: everything) · support@tanco.demo (Support: view businesses)');
+  console.log('Plans: Basic $25, Core $50, Pro $100 a month (edit in the platform console → Billing). Demo promotion code: WELCOME20.');
 }
 
 main()

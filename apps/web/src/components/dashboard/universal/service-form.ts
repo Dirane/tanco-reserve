@@ -307,7 +307,7 @@ export function previewQuote(d: ServiceDraft, sample: QuoteSample): Quote | null
   );
 }
 
-/** Suggested resource roles per model ("provider" + "room" for a dental check-up, etc.). */
+/** Suggested resource roles per model ("provider" + "room" for a medical check-up, etc.). */
 /**
  * A "role" in the API is a requirement of the service: each booking takes one free resource per role
  * (e.g. one `provider` and one `room`). The UI never shows the key; it shows a requirement label.

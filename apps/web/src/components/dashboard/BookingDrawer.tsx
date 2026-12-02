@@ -11,6 +11,7 @@ import { asItems, useAdminMutation, useAdminQuery, type ListResponse } from './h
 import type { UniversalBooking } from '@/lib/types-admin';
 import { isServiceBooking, ServiceBookingDetails, ServiceMove } from './universal/ServiceBookingDetails';
 import { StatusBadge } from './universal/status';
+import { OccasionBadge } from '@/components/booking/OccasionBadge';
 
 export function BookingDrawer({ booking, timeZone, onClose }: { booking: AdminBooking | null; timeZone: string; onClose: () => void }) {
   const t = useTranslations('dashboard.drawer');
@@ -29,6 +30,7 @@ export function BookingDrawer({ booking, timeZone, onClose }: { booking: AdminBo
 function DrawerBody({ booking, timeZone }: { booking: AdminBooking; timeZone: string }) {
   const t = useTranslations('dashboard.drawer');
   const ts = useTranslations('dashboard.sources');
+  const tOcc = useTranslations('occasion');
   const toast = useToast();
   const local = inZone(booking.start, timeZone);
   const [note, setNote] = useState(booking.note ?? '');
@@ -118,6 +120,14 @@ function DrawerBody({ booking, timeZone }: { booking: AdminBooking; timeZone: st
                 <Mail size={13} aria-hidden="true" />
                 {booking.guest.email}
               </a>
+            </dd>
+          </div>
+        )}
+        {booking.occasion && (
+          <div>
+            <dt className="text-ink-subtle">{tOcc('title')}</dt>
+            <dd>
+              <OccasionBadge occasion={booking.occasion} />
             </dd>
           </div>
         )}

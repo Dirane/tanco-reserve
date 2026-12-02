@@ -4,6 +4,7 @@ import type { DateTime as LuxonDateTime } from 'luxon';
 import type * as Shared from '@tanco/shared';
 import { SimulatedPaymentProvider } from '../src/integrations/payment/simulated-payment.provider';
 import { suspendSchema } from '../src/control-plane/control-plane.service';
+import { z } from 'zod';
 import type { Auth, CallInput, DocRecorder, OpMeta } from './recorder';
 
 /**
@@ -205,7 +206,7 @@ async function firstSlotDate(slug: string, serviceId: string, extra: Body = {}) 
 
 /* ------------------------------ public: services ------------------------------ */
 
-let dentalPending = '';
+let clinicPending = '';
 async function services() {
   const tagA = 'Public · Services';
   const salon = await bookService('luxe-hair-studio', "Men's cut");
@@ -249,16 +250,16 @@ async function services() {
   const rh = await call(hold, { url: '/v1/public/booking-holds', headers: { 'Idempotency-Key': KEY() }, body: { tenant: 'harbor-view-inn', service_id: room.id, check_in: arrival, check_out: departure, quantity: 1 }, example: `Hotel room, ${nights} nights` }, 201);
   await call(book, { url: '/v1/public/bookings', headers: { 'Idempotency-Key': KEY() }, body: { hold_token: rh.hold_token, guest: { name: 'Olivia Brandt', email: 'olivia.brandt@example.com' }, note: 'Late arrival around 22:00', ...consent }, example: 'Stay with 20% deposit → checkout' }, 201);
 
-  // Approval + intake fields (dental new-patient exam).
-  const exam = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'bright-smile-dental' }, requiresApproval: true } });
-  const edate = await firstSlotDate('bright-smile-dental', exam.id);
-  const eav = await raw('GET', `/v1/public/services/${exam.id}/availability`, { tenant: 'bright-smile-dental', date: edate });
-  const eh = await raw('POST', '/v1/public/booking-holds', undefined, { tenant: 'bright-smile-dental', service_id: exam.id, start: eav.slots[0].start });
+  // Approval + intake fields (medical new-patient exam).
+  const exam = await DB.service.findFirstOrThrow({ where: { tenant: { slug: 'bright-smile-clinic' }, requiresApproval: true } });
+  const edate = await firstSlotDate('bright-smile-clinic', exam.id);
+  const eav = await raw('GET', `/v1/public/services/${exam.id}/availability`, { tenant: 'bright-smile-clinic', date: edate });
+  const eh = await raw('POST', '/v1/public/booking-holds', undefined, { tenant: 'bright-smile-clinic', service_id: exam.id, start: eav.slots[0].start });
   const fields = (exam.intakeFields as Body[]) ?? [];
   const answers = Object.fromEntries(fields.map((f) => [f.key, f.type === 'checkbox' ? true : f.type === 'select' ? f.options[0] : f.type === 'number' ? 1 : f.type === 'date' ? '1990-04-12' : 'First visit']));
   if (fields.some((f) => f.required)) await call(book, { url: '/v1/public/bookings', headers: { 'Idempotency-Key': KEY() }, body: { hold_token: eh.hold_token, guest: { name: 'Ruth Okafor', email: 'ruth.okafor@example.com' }, custom_fields: {}, ...consent }, example: 'Missing required intake answer' }, 400);
   const eb = await call(book, { url: '/v1/public/bookings', headers: { 'Idempotency-Key': KEY() }, body: { hold_token: eh.hold_token, guest: { name: 'Ruth Okafor', email: 'ruth.okafor@example.com', phone: '+1 415 555 0199' }, custom_fields: answers, ...consent }, example: 'Request that needs approval' }, 201);
-  dentalPending = eb.booking?.reference ?? '';
+  clinicPending = eb.booking?.reference ?? '';
 }
 
 /* ------------------------------ waitlist ------------------------------ */
@@ -378,11 +379,11 @@ async function adminStaff(tok: string, owner: string) {
   await call({ ...t, method: 'GET', route: '/v1/admin/reports/bookings', summary: 'KPIs: bookings, covers, revenue, by day/service/source, cancellation and no-show rates' }, { url: '/v1/admin/reports/bookings', token: tok, query: { from: DT.now().minus({ days: 30 }).toISODate()!, to: DT.now().plus({ days: 30 }).toISODate()! } }, 200);
   await call({ ...t, method: 'GET', route: '/v1/admin/audit', summary: 'Audit log (actor, action, before/after)', ...own }, { url: '/v1/admin/audit', ...O, query: { limit: 3 } }, 200);
   await call({ ...t, method: 'GET', route: '/v1/admin/payments', summary: 'Payments and refunds' }, { url: '/v1/admin/payments', token: tok }, 200);
-  await call({ ...t, method: 'GET', route: '/v1/admin/members', summary: 'Team members and roles', ...own }, { url: '/v1/admin/members', ...O }, 200);
-  const inv = await call({ ...t, method: 'POST', route: '/v1/admin/members', summary: 'Invite a member (emails a temporary password they must change)', body: Sx.inviteMemberSchema, ...own }, { url: '/v1/admin/members', ...O, body: { email: 'jordan.host@example.com', name: 'Jordan Reyes', role: 'HOST' } }, 201);
+  await call({ ...t, method: 'GET', route: '/v1/admin/members', summary: 'Team members and roles', roles: ['OWNER', 'MANAGER'] }, { url: '/v1/admin/members', ...O }, 200);
+  const inv = await call({ ...t, method: 'POST', route: '/v1/admin/members', summary: 'Invite a member (emails a temporary password they must change)', description: 'Owners invite any role; managers invite managers and hosts only.', body: Sx.inviteMemberSchema, roles: ['OWNER', 'MANAGER'] }, { url: '/v1/admin/members', ...O, body: { email: 'jordan.host@example.com', name: 'Jordan Reyes', role: 'HOST' } }, 201);
   const mid = inv.id ?? inv.membership?.id;
-  await call({ ...t, method: 'PATCH', route: '/v1/admin/members/{id}', summary: 'Change a member’s role (OWNER; never the last owner or yourself)', roles: ['OWNER'], body: Sx.memberRoleSchema }, { url: `/v1/admin/members/${mid}`, ...O, body: { role: 'MANAGER' } }, 200);
-  await call({ ...t, method: 'DELETE', route: '/v1/admin/members/{id}', summary: 'Remove a member', roles: ['OWNER'] }, { url: `/v1/admin/members/${mid}`, ...O }, 204);
+  await call({ ...t, method: 'PATCH', route: '/v1/admin/members/{id}', summary: 'Change a member’s role (never your own; the last owner stays)', description: 'Managers change managers and hosts between those two roles; only owners change or create owners.', roles: ['OWNER', 'MANAGER'], body: Sx.memberRoleSchema }, { url: `/v1/admin/members/${mid}`, ...O, body: { role: 'MANAGER' } }, 200);
+  await call({ ...t, method: 'DELETE', route: '/v1/admin/members/{id}', summary: 'Remove a member (not yourself; managers cannot remove owners)', roles: ['OWNER', 'MANAGER'] }, { url: `/v1/admin/members/${mid}`, ...O }, 204);
 }
 
 /* ------------------------------ admin: universal ------------------------------ */
@@ -430,17 +431,17 @@ async function universalAdmin(owner: string, fitness: string, hotel: string) {
   await call({ ...bt, method: 'PUT', route: '/v1/admin/services/{id}/rates', summary: 'Set (or clear with null) nightly price overrides', body: Sx.ratesSchema }, { url: `/v1/admin/services/${room.id}/rates`, token: hotel, body: { rates: [{ date: rFrom, priceMinor: 21000 }, { date: DT.fromISO(rFrom).plus({ days: 1 }).toISODate(), priceMinor: null }] } }, 200);
   await call({ ...bt, method: 'GET', route: '/v1/admin/services/{id}/rates', summary: 'Base price and overrides in a range' }, { url: `/v1/admin/services/${room.id}/rates`, token: hotel, query: { from: rFrom, to: DT.fromISO(rFrom).plus({ days: 6 }).toISODate()! } }, 200);
 
-  // Approvals + waitlist (dental, as owner).
-  const dental = await DB.tenant.findUniqueOrThrow({ where: { slug: 'bright-smile-dental' } });
-  const D = { 'X-Tenant-Id': dental.id };
+  // Approvals + waitlist (medical clinic, as owner).
+  const clinic = await DB.tenant.findUniqueOrThrow({ where: { slug: 'bright-smile-clinic' } });
+  const D = { 'X-Tenant-Id': clinic.id };
   const at = { tag: 'Admin · Bookings', roles: ['OWNER', 'MANAGER', 'HOST'] };
   const ap = await call({ ...at, method: 'GET', route: '/v1/admin/approvals', summary: 'Requests waiting for approval' }, { url: '/v1/admin/approvals', token: owner, headers: D }, 200);
   const pending = items(ap)[0];
-  if (pending) await call({ ...at, method: 'POST', route: '/v1/admin/bookings/{id}/status', summary: 'Change status (seat, check in, complete, no-show, cancel, approve, reject)', body: Sx.statusChangeSchema }, { url: `/v1/admin/bookings/${pending.id}/status`, token: owner, headers: D, body: { status: 'CONFIRMED' }, example: `Approve a request${dentalPending ? ` (${dentalPending})` : ''}` }, 200);
+  if (pending) await call({ ...at, method: 'POST', route: '/v1/admin/bookings/{id}/status', summary: 'Change status (seat, check in, complete, no-show, cancel, approve, reject)', body: Sx.statusChangeSchema }, { url: `/v1/admin/bookings/${pending.id}/status`, token: owner, headers: D, body: { status: 'CONFIRMED' }, example: `Approve a request${clinicPending ? ` (${clinicPending})` : ''}` }, 200);
   const svcBook: OpMeta = { ...at, method: 'POST', route: '/v1/admin/bookings', summary: 'Create a booking as staff (phone, walk-in, or any service model)', body: Sx.adminServiceBookingSchema, idempotent: true };
-  const clean = await DB.service.findFirstOrThrow({ where: { tenantId: dental.id, requiresApproval: false, active: true } });
-  const cdate = await firstSlotDate('bright-smile-dental', clean.id);
-  const cav = await raw('GET', `/v1/public/services/${clean.id}/availability`, { tenant: 'bright-smile-dental', date: cdate });
+  const clean = await DB.service.findFirstOrThrow({ where: { tenantId: clinic.id, requiresApproval: false, active: true } });
+  const cdate = await firstSlotDate('bright-smile-clinic', clean.id);
+  const cav = await raw('GET', `/v1/public/services/${clean.id}/availability`, { tenant: 'bright-smile-clinic', date: cdate });
   await call(svcBook, { url: '/v1/admin/bookings', token: owner, headers: { ...D, 'Idempotency-Key': KEY() }, body: { serviceId: clean.id, start: cav.slots[0].start, source: 'PHONE', guest: { name: 'Victor Hale', phone: '+1 415 555 0123' } }, example: 'Phone booking for an appointment (provider + room)' }, 201);
 
   const wt = { tag: 'Admin · Waitlist', roles: ['OWNER', 'MANAGER', 'HOST'] };
@@ -509,7 +510,8 @@ async function controlPlane() {
   const ses = await raw('POST', '/v1/auth/mfa/verify', undefined, { challengeId: login.challengeId, code: await mfaCode('admin@tanco.demo') });
   const tok = ses.accessToken as string;
   const t = { tag: 'Platform (Tanco operators)', roles: ['PLATFORM_ADMIN'] };
-  const note = 'Tanco operators only: `isPlatformAdmin` users with MFA. Cross-tenant by design, counts only (no customer data); every write is recorded in the business\'s own audit log.';
+  const priv = (p: string) => `Tanco staff with MFA and the \`${p}\` privilege.`;
+  const note = 'Tanco staff only (platform access + MFA) with the `tenants.view` privilege. Cross-tenant by design, counts only (no customer data); every write is recorded in the business\'s own audit log and the platform activity log.';
   await call({ ...t, method: 'GET', route: '/v1/platform/overview', summary: 'Platform totals (businesses by status and industry, recent bookings)', description: note }, { url: '/v1/platform/overview', token: tok }, 200);
   await call({ ...t, method: 'GET', route: '/v1/platform/tenants', summary: 'All businesses (search, status filter, cursor pagination)', description: note }, { url: '/v1/platform/tenants', token: tok, query: { limit: 3 } }, 200);
   const sushi = await DB.tenant.findUniqueOrThrow({ where: { slug: 'sushi-kaze' } });
@@ -519,6 +521,70 @@ async function controlPlane() {
   await call({ ...t, method: 'POST', route: '/v1/platform/tenants/{id}/reactivate', summary: 'Lift a suspension (restores the previous status)' } as OpMeta, { url: `/v1/platform/tenants/${sushi.id}/reactivate`, token: tok }, 200);
   const owner = (await raw('POST', '/v1/auth/login', undefined, { email: 'manager@demo.tanco', password: 'demo1234' })).accessToken;
   await call({ ...t, method: 'GET', route: '/v1/platform/tenants', summary: 'All businesses (search, status filter, cursor pagination)' }, { url: '/v1/platform/tenants', token: owner, example: 'A business user is refused' }, 403);
+
+  // Staff management (privileges: tenants.view, tenants.suspend, staff.manage, activity.view).
+  await call({ ...t, method: 'GET', route: '/v1/platform/staff', summary: 'Tanco staff with their privileges and access level', description: priv('staff.manage') }, { url: '/v1/platform/staff', token: tok }, 200);
+  const create: OpMeta = { ...t, method: 'POST', route: '/v1/platform/staff', summary: 'Give someone platform access (new people get a temporary password by email; two-step sign-in is always on)', description: `${priv('staff.manage')} Privileges are normalised: \`tenants.suspend\` adds \`tenants.view\`.`, body: Sx.platformStaffCreateSchema } as OpMeta;
+  const added = await call(create, { url: '/v1/platform/staff', token: tok, body: { email: 'ops.lead@tanco.example', name: 'Ops Lead', permissions: ['tenants.suspend', 'activity.view'] } }, 201);
+  await call(create, { url: '/v1/platform/staff', token: tok, body: { email: 'ops.lead@tanco.example', name: 'Ops Lead', permissions: ['tenants.view'] }, example: 'Already has platform access' }, 422);
+  const update: OpMeta = { ...t, method: 'PATCH', route: '/v1/platform/staff/{id}', summary: 'Rename a staff member or change their privileges (applies on their next request)', description: `${priv('staff.manage')} You can't change your own privileges, and at least one person keeps \`staff.manage\`.`, body: Sx.platformStaffUpdateSchema } as OpMeta;
+  await call(update, { url: `/v1/platform/staff/${added.id}`, token: tok, body: { permissions: ['tenants.view'] } }, 200);
+  const me = await DB.user.findUniqueOrThrow({ where: { email: 'admin@tanco.demo' } });
+  await call(update, { url: `/v1/platform/staff/${me.id}`, token: tok, body: { permissions: ['tenants.view'] }, example: 'Changing your own access is refused' }, 422);
+  await call({ ...t, method: 'DELETE', route: '/v1/platform/staff/{id}', summary: 'Remove platform access (business memberships are kept)', description: priv('staff.manage') } as OpMeta, { url: `/v1/platform/staff/${added.id}`, token: tok }, 204);
+  await call({ ...t, method: 'GET', route: '/v1/platform/activity', summary: 'Platform activity log: staff changes and suspensions, newest first (cursor pagination)', description: priv('activity.view') } as OpMeta, { url: '/v1/platform/activity', token: tok, query: { limit: 5 } }, 200);
+  const sup = await raw('POST', '/v1/auth/login', undefined, { email: 'support@tanco.demo', password: 'demo1234' });
+  const supTok = (await raw('POST', '/v1/auth/mfa/verify', undefined, { challengeId: sup.challengeId, code: await mfaCode('support@tanco.demo') })).accessToken as string;
+  await call(suspend, { url: `/v1/platform/tenants/${sushi.id}/suspend`, token: supTok, body: { reason: 'Payment dispute under review' }, example: 'Support level lacks tenants.suspend' }, 403);
+  await billing(tok, supTok);
+}
+
+/* ------------------------------ subscriptions ------------------------------ */
+
+async function billing(admin: string, support: string) {
+  const flat = 'One flat monthly price per plan: no booking fees, no per-guest fees, nothing added on top.';
+  // Public price list (website pricing section).
+  const pub: OpMeta = { tag: 'Billing', auth: 'none', method: 'GET', route: '/v1/billing/plans', summary: 'Public price list: the plans a business type can choose', description: `${flat} A business type with plans of its own sees only those; otherwise the plans for all business types.`, query: Sx.publicPlansQuerySchema } as OpMeta;
+  await call(pub, { url: '/v1/billing/plans', example: 'Default plans' }, 200);
+  await call(pub, { url: '/v1/billing/plans', query: { industry: 'medical' }, example: 'For one business type' }, 200);
+
+  // The business's own plan (owners only).
+  const login = await raw('POST', '/v1/auth/login', undefined, { email: 'sushi.owner@demo.tanco', password: 'demo1234' });
+  const owner = (login.challengeId ? (await raw('POST', '/v1/auth/mfa/verify', undefined, { challengeId: login.challengeId, code: await mfaCode('sushi.owner@demo.tanco') })).accessToken : login.accessToken) as string;
+  const b = { tag: 'Admin · Billing', roles: ['OWNER'] };
+  await call({ ...b, method: 'GET', route: '/v1/admin/billing', summary: 'Current plan, the plans this business can choose, and bills', description: flat } as OpMeta, { url: '/v1/admin/billing', token: owner }, 200);
+  const plans = (await raw('GET', '/v1/billing/plans')).plans as { id: string; name: string }[];
+  const core = plans.find((p) => p.name === 'Core') ?? plans[0]!;
+  const pro = plans.find((p) => p.name === 'Pro') ?? plans[plans.length - 1]!;
+  const preview: OpMeta = { ...b, method: 'POST', route: '/v1/admin/billing/promo-preview', summary: 'Check a promotion code against a plan (nothing is changed)', body: Sx.promoCodeSchema } as OpMeta;
+  await call(preview, { url: '/v1/admin/billing/promo-preview', token: owner, body: { code: 'WELCOME20', planId: core.id } }, 200);
+  await call(preview, { url: '/v1/admin/billing/promo-preview', token: owner, body: { code: 'NOSUCHCODE', planId: core.id }, example: 'Unknown code' }, 400);
+  const choose: OpMeta = { ...b, method: 'POST', route: '/v1/admin/billing/subscription', summary: 'Start a plan, switch plan, or come back after cancelling', description: `${flat} A business's first plan starts with the plan's free trial. A switch applies at once; the new price starts with the next bill (no part-month charges).`, body: Sx.choosePlanSchema } as OpMeta;
+  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: core.id }, example: 'Start a plan (free trial)' }, 200);
+  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: pro.id, promoCode: 'WELCOME20' }, example: 'Switch plan with a promotion code' }, 200);
+  await call(choose, { url: '/v1/admin/billing/subscription', token: owner, body: { planId: pro.id }, example: 'Already on this plan' }, 422);
+  await call({ ...b, method: 'POST', route: '/v1/admin/billing/promo', summary: 'Add a promotion code to the current plan (each code once per business)', body: z.object({ code: z.string() }) } as OpMeta, { url: '/v1/admin/billing/promo', token: owner, body: { code: 'WELCOME20' }, example: 'Code already used' }, 400);
+  await call({ ...b, method: 'POST', route: '/v1/admin/billing/cancel', summary: 'Cancel: the plan keeps working until the end of the paid period, then nothing more is charged' } as OpMeta, { url: '/v1/admin/billing/cancel', token: owner }, 200);
+  await call({ ...b, method: 'POST', route: '/v1/admin/billing/resume', summary: 'Undo a cancellation before the period ends' } as OpMeta, { url: '/v1/admin/billing/resume', token: owner }, 200);
+  const manager = (await raw('POST', '/v1/auth/login', undefined, { email: 'sushi.manager@demo.tanco', password: 'demo1234' })).accessToken as string;
+  await call({ ...b, method: 'GET', route: '/v1/admin/billing', summary: 'Current plan, the plans this business can choose, and bills' } as OpMeta, { url: '/v1/admin/billing', token: manager, example: 'Managers are refused' }, 403);
+
+  // Tanco staff: plans, prices, promotions (billing.manage).
+  const t = { tag: 'Platform (Tanco operators)', roles: ['PLATFORM_ADMIN'] };
+  const priv = 'Tanco staff with MFA and the `billing.manage` privilege. Every change is written to the platform activity log.';
+  await call({ ...t, method: 'GET', route: '/v1/platform/billing', summary: 'Billing overview: monthly revenue, subscribers per plan, every plan and promotion', description: priv } as OpMeta, { url: '/v1/platform/billing', token: admin }, 200);
+  await call({ ...t, method: 'GET', route: '/v1/platform/billing', summary: 'Billing overview: monthly revenue, subscribers per plan, every plan and promotion' } as OpMeta, { url: '/v1/platform/billing', token: support, example: 'Support level lacks billing.manage' }, 403);
+  await call({ ...t, method: 'GET', route: '/v1/platform/billing/subscriptions', summary: 'Business subscriptions (filter by status or plan)', description: priv, query: Sx.subscriptionsQuerySchema } as OpMeta, { url: '/v1/platform/billing/subscriptions', token: admin, query: { status: 'ACTIVE' } }, 200);
+  const createPlan: OpMeta = { ...t, method: 'POST', route: '/v1/platform/billing/plans', summary: 'Add a plan, for every business type or for one (its own plans replace the defaults for that type)', description: priv, body: Sx.planCreateSchema } as OpMeta;
+  const clinic = await call(createPlan, { url: '/v1/platform/billing/plans', token: admin, body: { name: 'Clinic', industry: 'medical', priceMinor: 7500, trialDays: 30, features: ['Online booking', 'Approvals', 'Reminders'], active: false } }, 201);
+  await call({ ...t, method: 'PATCH', route: '/v1/platform/billing/plans/{id}', summary: 'Change a plan (price, trial, features, shown or hidden)', description: `${priv} Businesses already on the plan keep the price they chose it at.`, body: Sx.planUpdateSchema } as OpMeta, { url: `/v1/platform/billing/plans/${clinic.id}`, token: admin, body: { priceMinor: 6900 } }, 200);
+  const del: OpMeta = { ...t, method: 'DELETE', route: '/v1/platform/billing/plans/{id}', summary: 'Delete a plan nobody has used (otherwise hide it)', description: priv } as OpMeta;
+  await call(del, { url: `/v1/platform/billing/plans/${core.id}`, token: admin, example: 'Plan in use' }, 422);
+  await call(del, { url: `/v1/platform/billing/plans/${clinic.id}`, token: admin }, 204);
+  const createPromo: OpMeta = { ...t, method: 'POST', route: '/v1/platform/billing/promotions', summary: 'Create a promotion code (percent or amount off the monthly price, for N bills or every bill)', description: priv, body: Sx.promotionCreateSchema } as OpMeta;
+  const promo = await call(createPromo, { url: '/v1/platform/billing/promotions', token: admin, body: { code: 'SPRING10', kind: 'AMOUNT', value: 1000, durationMonths: 2, maxRedemptions: 100 } }, 201);
+  await call(createPromo, { url: '/v1/platform/billing/promotions', token: admin, body: { code: 'SPRING10', kind: 'PERCENT', value: 10 }, example: 'Code already exists' }, 400);
+  await call({ ...t, method: 'PATCH', route: '/v1/platform/billing/promotions/{id}', summary: 'Change a promotion (plans, dates, limit, on/off); code and discount are fixed', description: priv, body: Sx.promotionUpdateSchema } as OpMeta, { url: `/v1/platform/billing/promotions/${promo.id}`, token: admin, body: { active: false } }, 200);
 }
 
 /* ------------------------------ dev tools ------------------------------ */

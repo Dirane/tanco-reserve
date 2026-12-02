@@ -34,6 +34,40 @@ describe('platform: team roles, GDPR export/erase, reports by service', () => {
   });
 
   describe('team', () => {
+    it('managers add and manage managers and hosts, but never owners or themselves; hosts have no team access', async () => {
+      const mgr = await login(fx.users.MANAGER.email);
+      const list = (await http().get('/v1/admin/members').set(auth(mgr)).expect(200)).body.items as { id: string; role: string; email: string }[];
+      const ownerRow = list.find((m) => m.role === 'OWNER')!;
+      const meRow = list.find((m) => m.email === fx.users.MANAGER.email)!;
+      const hostRow = list.find((m) => m.role === 'HOST')!;
+
+      // Invite: managers and hosts yes, owners no.
+      const added = await http().post('/v1/admin/members').set(auth(mgr)).send({ email: 'new.host@example.com', name: 'New Host', role: 'HOST' }).expect(201);
+      await http().post('/v1/admin/members').set(auth(mgr)).send({ email: 'new.mgr@example.com', name: 'New Manager', role: 'MANAGER' }).expect(201);
+      expect((await http().post('/v1/admin/members').set(auth(mgr)).send({ email: 'boss@example.com', name: 'Boss', role: 'OWNER' }).expect(403)).body.error.message).toBe('Only an owner can add an owner');
+      expect((await ownerDb.simMessage.findFirstOrThrow({ where: { to: 'new.host@example.com' } })).body).toMatch(/Temporary password/);
+
+      // Change roles between manager and host; never to or from owner, never their own.
+      await http().patch(`/v1/admin/members/${hostRow.id}`).set(auth(mgr)).send({ role: 'MANAGER' }).expect(200);
+      await http().patch(`/v1/admin/members/${hostRow.id}`).set(auth(mgr)).send({ role: 'HOST' }).expect(200);
+      expect((await http().patch(`/v1/admin/members/${hostRow.id}`).set(auth(mgr)).send({ role: 'OWNER' }).expect(403)).body.error.message).toBe('Only an owner can make someone an owner');
+      expect((await http().patch(`/v1/admin/members/${ownerRow.id}`).set(auth(mgr)).send({ role: 'HOST' }).expect(403)).body.error.message).toBe('Only an owner can change an owner');
+      expect((await http().patch(`/v1/admin/members/${meRow.id}`).set(auth(mgr)).send({ role: 'HOST' }).expect(422)).body.error.message).toMatch(/own role/);
+
+      // Remove: managers and hosts yes; owners and themselves no.
+      await http().delete(`/v1/admin/members/${added.body.id}`).set(auth(mgr)).expect(204);
+      expect((await http().delete(`/v1/admin/members/${ownerRow.id}`).set(auth(mgr)).expect(403)).body.error.message).toBe('Only an owner can remove an owner');
+      expect((await http().delete(`/v1/admin/members/${meRow.id}`).set(auth(mgr)).expect(422)).body.error.message).toMatch(/yourself/);
+
+      // Hosts still can't see or change the team, and the audit log stays owner-only.
+      const host = await login(fx.users.HOST.email);
+      await http().get('/v1/admin/members').set(auth(host)).expect(403);
+      await http().delete(`/v1/admin/members/${meRow.id}`).set(auth(host)).expect(403);
+      await http().get('/v1/admin/audit').set(auth(mgr)).expect(403);
+      const audit = (await http().get('/v1/admin/audit').set(auth(owner)).expect(200)).body.items as { action: string; actorName?: string }[];
+      expect(audit.filter((a) => a.action.startsWith('member.')).map((a) => a.action)).toEqual(['member.removed', 'member.role_changed', 'member.role_changed', 'member.invited', 'member.invited']);
+    });
+
     it('owner changes roles; cannot change own role; last owner is never demoted or removed; audited', async () => {
       const list = await members();
       const host = list.find((m) => m.role === 'HOST')!;

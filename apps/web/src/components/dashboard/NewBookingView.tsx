@@ -1,4 +1,6 @@
 'use client';
+import type { Occasion } from '@tanco/shared';
+import { OccasionPicker } from '@/components/booking/OccasionPicker';
 import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -29,6 +31,7 @@ function NewBookingForm({ zone }: { zone: string }) {
   const toast = useToast();
   const [kind, setKind] = useState<Kind>('PHONE');
   const [v, setV] = useState({ date: todayIn(zone), time: '19:00', partySize: 2, tableId: '', name: '', phone: '', email: '', note: '' });
+  const [occasion, setOccasion] = useState<Occasion | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const lastAttempt = useRef<{ body: string; key: string } | null>(null);
@@ -60,6 +63,7 @@ function NewBookingForm({ zone }: { zone: string }) {
         ...(v.tableId ? { tableId: v.tableId } : {}),
         guest: { name: v.name.trim(), ...(v.email ? { email: v.email.trim() } : {}), ...(v.phone ? { phone: v.phone.trim() } : {}) },
         ...(v.note.trim() ? { note: v.note.trim() } : {}),
+        ...(occasion ? { occasion } : {}),
       };
       // Same body retried (e.g. after a network blip) reuses its Idempotency-Key; a changed body gets a new one.
       const json = JSON.stringify(body);
@@ -136,6 +140,9 @@ function NewBookingForm({ zone }: { zone: string }) {
               <Input label={t('name')} autoComplete="off" value={v.name} onChange={(e) => set('name', e.target.value)} error={errors.name || undefined} wrapperClassName="sm:col-span-2" />
               <Input label={t('phone')} type="tel" optional={t('optional')} value={v.phone} onChange={(e) => set('phone', e.target.value)} error={errors.phone || undefined} />
               <Input label={t('email')} type="email" optional={t('optional')} value={v.email} onChange={(e) => set('email', e.target.value)} error={errors.email || undefined} />
+              <div className="sm:col-span-2">
+                <OccasionPicker value={occasion} onChange={setOccasion} />
+              </div>
               <Textarea label={t('note')} optional={t('optional')} value={v.note} onChange={(e) => set('note', e.target.value)} wrapperClassName="sm:col-span-2" maxLength={500} />
             </CardBody>
           </Card>

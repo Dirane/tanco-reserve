@@ -8,6 +8,7 @@ import { QuoteBreakdown } from './QuoteSummary';
 import { usePublicT } from './lib/i18n';
 import { timelineSteps } from './lib/timeline';
 import { useServiceLabels } from './lib/useLabels';
+import { OccasionBadge } from '../OccasionBadge';
 
 export function StatusTimeline({ booking, approval }: { booking: PublicServiceBooking; approval: boolean }) {
   const t = usePublicT('svc.timeline');
@@ -93,6 +94,7 @@ export function ServiceBookingCard({ booking }: { booking: PublicServiceBooking 
           <QuoteBreakdown quote={booking.quote} />
         </div>
       )}
+      {booking.occasion && <OccasionBadge occasion={booking.occasion} className="mt-4 px-3 py-1 text-sm" />}
       {booking.note && (
         <p className="mt-4 rounded-xl bg-surface-muted px-4 py-3 text-sm text-ink-muted">
           <span className="font-medium text-ink">{t('note')}: </span>

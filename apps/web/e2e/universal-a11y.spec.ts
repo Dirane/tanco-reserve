@@ -28,7 +28,7 @@ test('keyboard-only TIME_SLOT booking with axe scans at each step', async ({ pag
   await expect(page.getByRole('timer')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Almost done' })).toBeFocused();
   await axe(page);
-  await page.getByLabel('Full name').focus();
+  await page.getByLabel('Name', { exact: true }).focus();
   await page.keyboard.type('Keyboard Tester');
   await page.keyboard.press('Tab');
   await page.keyboard.type(uniqueEmail('kbd-svc'));

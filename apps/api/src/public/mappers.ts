@@ -55,6 +55,7 @@ export function toPublicBooking(
     party_size: r.partySize,
     guest_name: r.guest?.name ?? null,
     note: r.note,
+    occasion: r.occasion,
     can_cancel: s.canCancel,
     can_reschedule: s.canReschedule,
     cancel_cutoff_at: cancelCutoffAt(r.startAt, cutoff).toISOString(),

@@ -42,6 +42,7 @@
       "rules": "Booking rules",
       "widget": "Widget",
       "team": "Team",
+      "billing": "Plan & billing",
       "audit": "Audit log",
       "payments": "Payments",
       "integrations": "Integrations",
@@ -67,6 +68,10 @@
       "team": {
         "title": "Team",
         "subtitle": "Who can sign in, and what they can do."
+      },
+      "billing": {
+        "title": "Plan & billing",
+        "subtitle": "Your monthly plan and bills. One flat price: no booking fees, nothing added on top."
       },
       "audit": {
         "title": "Audit log",
@@ -512,8 +517,8 @@
         "email": "Email",
         "role": "Role",
         "roleHint": {
-          "OWNER": "Full access, including team, widget, audit and going live.",
-          "MANAGER": "Bookings, customers, reports and business settings.",
+          "OWNER": "Full access, including adding owners, widget, audit and going live.",
+          "MANAGER": "Bookings, customers, reports, business settings and the team (managers and hosts).",
           "HOST": "Today, timeline, new bookings and guests."
         },
         "send": "Send invite",
@@ -858,17 +863,17 @@
       "call": "Call {phone}"
     },
     "search": {
-      "partyLabel": "How many guests?",
+      "partyLabel": "Guests",
       "guests": "{count, plural, one {# guest} other {# guests}}",
-      "largerParty": "Larger than {max}? Call us at <phone></phone>.",
-      "depositHint": "Parties of {size} or more pay a refundable deposit to confirm.",
-      "dateLabel": "Which day?",
+      "largerParty": "Over {max}? Call <phone></phone>.",
+      "depositHint": "Groups of {size}+ pay a refundable deposit.",
+      "dateLabel": "Date",
       "today": "Today",
       "tomorrow": "Tmrw",
       "otherDate": "Another date",
-      "areaLabel": "Seating area",
+      "areaLabel": "Area",
       "anyArea": "Any area",
-      "timesFor": "Available times · {date}",
+      "timesFor": "Times · {date}",
       "timesShownIn": "Times shown in {city} time",
       "times": "Times",
       "loadingTimes": "Loading available times",
@@ -920,15 +925,15 @@
       "depositTitle": "A deposit is required",
       "depositBody": "Large parties pay a {amount} deposit to confirm. You'll pay on the next screen. It's refunded in full if you cancel at least {hours} hours before.",
       "heading": "Your details",
-      "name": "Full name",
+      "name": "Name",
       "email": "Email",
-      "emailHint": "We'll send your confirmation and a link to manage your booking.",
-      "phone": "Mobile phone",
-      "optionalIfEmail": "optional if email given",
+      "emailHint": "For your confirmation.",
+      "phone": "Phone",
+      "optionalIfEmail": "or use email",
       "optional": "optional",
-      "note": "Special requests",
-      "noteHint": "Allergies, high chair, celebrations… The restaurant will do its best.",
-      "smsConsent": "Text me a reminder and booking updates",
+      "note": "Notes",
+      "noteHint": "Allergies, high chair, seating…",
+      "smsConsent": "Text me reminders",
       "policyAccept": "I agree to the booking and cancellation policy.",
       "submit": "Confirm booking",
       "submitDeposit": "Continue to deposit",
@@ -1039,6 +1044,7 @@
     "navSolutions": "Who it's for",
     "navHow": "How it works",
     "navDemos": "Live demos",
+    "navPricing": "Pricing",
     "signIn": "Sign in",
     "getStarted": "Get started",
     "openMenu": "Open menu",
@@ -1107,5 +1113,60 @@
     "met": "done",
     "notMet": "not yet",
     "tip": "Tip: a short sentence or three or four unrelated words is easy to remember and hard to guess. Spaces and any language are fine. No symbols, numbers or capitals are required, and you won't be asked to change it on a schedule."
+  },
+  "occasion": {
+    "label": "Special occasion?",
+    "hint": "Optional — let them know so they can prepare.",
+    "none": "None",
+    "title": "Occasion",
+    "options": {
+      "birthday": "Birthday",
+      "anniversary": "Anniversary",
+      "date_night": "Date night",
+      "business": "Business",
+      "celebration": "Celebration",
+      "other": "Other"
+    }
+  },
+  "billing": {
+    "perMonth": "/month",
+    "noFees": "No booking fees. No per-guest fees. Nothing added on top.",
+    "popular": "Most popular",
+    "trial": "{days}-day free trial",
+    "choose": "Choose {plan}",
+    "current": "Your plan",
+    "switchTo": "Switch to {plan}",
+    "startFree": "Start free",
+    "pricing": {
+      "eyebrow": "Pricing",
+      "title": "One flat monthly price",
+      "body": "Pick a plan. That's the whole bill: no booking fees, no per-guest fees and no extra charges after your subscription. Change or cancel any time.",
+      "faqTitle": "Questions",
+      "faq": {
+        "feesQ": "Are there booking or per-guest fees?",
+        "feesA": "No. You pay the monthly price of your plan and nothing else, however many bookings you take.",
+        "changeQ": "Can I change plans?",
+        "changeA": "Yes, from Plan & billing in your dashboard. The change applies at once and the new price starts with your next bill.",
+        "cancelQ": "How do I cancel?",
+        "cancelA": "Cancel any time. Your plan keeps working until the end of the month you've paid for, and nothing more is charged.",
+        "typesQ": "Is the price the same for every business?",
+        "typesA": "Most businesses see these plans. Some business types have plans of their own, which you'll see when you sign up."
+      }
+    },
+    "compare": {
+      "title": "Compare plans",
+      "body": "Everything each plan includes, and everything you pay.",
+      "showPlan": "Show plan",
+      "included": "Included",
+      "notIncluded": "Not included",
+      "pricing": "What you pay",
+      "monthly": "Monthly price",
+      "perGuest": "Booking or per-guest fees",
+      "website": "Bookings from your website",
+      "serviceFees": "Tanco fees on deposits and prepayments",
+      "none": "None",
+      "includedShort": "Included",
+      "processing": "Card processing is charged by your payment provider (for example Stripe), not by Tanco."
+    }
   }
 }

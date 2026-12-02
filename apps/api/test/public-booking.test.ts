@@ -185,6 +185,20 @@ describe('public booking API', () => {
   });
 
   describe('bookings', () => {
+    it('a special occasion is optional, stored, shown to the guest and in the confirmation email; unknown values are rejected', async () => {
+      const { tenant } = await createRestaurantTenant({ slug: 'occ-1' });
+      const h = await hold('occ-1', at('19:00')).expect(201);
+      const bad = await http.post('/v1/public/bookings').send({ ...bookingBody(h.body.hold_token), occasion: 'wedding-party' }).expect(400);
+      expect(bad.body.error.details.issues[0].path).toBe('occasion');
+      const b = await http.post('/v1/public/bookings').send({ ...bookingBody(h.body.hold_token), occasion: 'birthday' }).expect(201);
+      expect(b.body.booking.occasion).toBe('birthday');
+      expect((await http.get(`/v1/public/bookings/${b.body.manage_token}`).expect(200)).body.occasion).toBe('birthday');
+      expect((await sys.reservation.findFirstOrThrow({ where: { tenantId: tenant.id } })).occasion).toBe('birthday');
+      // Without one, nothing is stored.
+      const { booking } = await book('occ-1', at('20:00'));
+      expect(booking.booking.occasion).toBeNull();
+    });
+
     it('confirm without deposit -> CONFIRMED, guest stored, outbox event, PublicBooking shape', async () => {
       const { tenant } = await createRestaurantTenant({ slug: 'b-1' });
       const { booking } = await book('b-1', at('19:00'));
